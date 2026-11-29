@@ -22,6 +22,10 @@ same commit.
 
 | Document | What it answers |
 |---|---|
+| [docs/architecture.md](docs/architecture.md) | Source directories, UI and native boundaries, and the path of an offline reading. |
+| [docs/issue.md](docs/issue.md) | Investigation findings, evidence and follow-up status. |
+| [docker/DEPLOY.md](docker/DEPLOY.md) | Container deployment procedure and nginx configuration. |
+| [README.md](README.md) | Setup, features, build commands and troubleshooting. |
 | **[docs/sync.md](docs/sync.md)** | How data moves to and from the server: the push sequence, every submission outcome, the separate attachment queue, and the conflict rules. |
 | **[docs/storage.md](docs/storage.md)** | The Dexie/IndexedDB schema, every store and index, what survives what, and the rules for changing it. |
 | **[docs/deployment.md](docs/deployment.md)** | Putting it on a plant network: the build, nginx as a service (WinSW on Windows, systemd on Linux), certificates with mkcert or openssl, and getting the CA onto every tablet. |

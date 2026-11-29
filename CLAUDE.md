@@ -1,5 +1,14 @@
 # Read this first
 
+## Engineering and documentation contract
+
+For every change, follow the dependency boundaries in [docs/architecture.md](docs/architecture.md). Keep business rules in their owning module and reuse its validation. Use descriptive names, small cohesive functions and explicit error handling. Review access scope, sensitive data in logs and storage, bounded I/O, memory use and performance on representative data. Add or update regression tests for changed behavior, including failure, retry and older data where applicable.
+
+The plant must operate without public internet. Serve scripts, fonts, icons, styles and other UI assets from the installation or app bundle. Test the operator flow with external access blocked. For offline-capable flows also disconnect the site server, reopen stored work, reconnect and verify delivery. Server-only actions must show their connectivity requirement and preserve permitted pending work.
+
+Update the relevant architecture, behavior, schema/storage, security, performance, deployment and operator references with the change. Maintain the README document map when a document is added or moved and check both repositories when the wire contract changes.
+
+
 React + TypeScript + Vite offline-first PWA for industrial field data collection. Persian (RTL),
 MUI, Dexie/IndexedDB. Its backend lives at
 `H:\Project\offline-first-project\backend-offline-first` — the sibling directory

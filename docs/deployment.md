@@ -851,7 +851,9 @@ curl -s http://127.0.0.1:8081/actuator/health/readiness
 
 ## Related
 
-- [Backend deployment — the Java service, database, backups](../../backend-offline-first/docs/deployment.md)
+- [Backend service and database deployment](../../backend-offline-first/docs/deployment.md)
+- [Backend Docker installation](../../backend-offline-first/deploy/README.md)
+- [Database and application file backup and restore](../../backend-offline-first/docs/backup.md)
 - [README § Production Deployment](../README.md#production-deployment)
 - [docs/storage.md § Changing the schema](storage.md#changing-the-schema)
 - [docs/device-features.md](device-features.md) — what each device capability needs
