@@ -60,40 +60,89 @@ export function AssetFieldInput({
       return
     }
     let cancelled = false
+    const controller = new AbortController()
     const timer = setTimeout(() => {
-      void resolve(input).then(found => {
-        if (!cancelled) setOptions(found)
-      })
+      void (async () => {
+        // The directory is shown before any request. Another Wi-Fi still looks online, and
+        // waiting for the site server — then cancelling that wait on the next keystroke —
+        // hid every asset the tablet already held.
+        if (!onlineOnly) {
+          const local = await searchAssetDirectory(formId, fieldKey, input, column)
+          if (cancelled) return
+          setProblem(null)
+          setOptions(local)
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) return
+        } else if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          setProblem('انتخاب این تجهیز فقط وقتی سرور سایت در دسترس است انجام می‌شود.')
+          setOptions([])
+          return
+        }
+        try {
+          const found = await searchFormAssets(formId, fieldKey, input, controller.signal, column)
+          if (cancelled) return
+          setProblem(null)
+          // An empty answer must not wipe the directory. A foreign network can fail open
+          // with nothing, and the assets already on the device stay searchable.
+          if (!onlineOnly && (!found || found.length === 0)) return
+          setOptions(found ?? [])
+        } catch {
+          if (cancelled || !onlineOnly) return
+          setProblem('انتخاب این تجهیز فقط وقتی سرور سایت در دسترس است انجام می‌شود.')
+          setOptions([])
+        }
+      })()
     }, 200)
-    return () => { cancelled = true; clearTimeout(timer) }
+    return () => {
+      cancelled = true
+      controller.abort()
+      clearTimeout(timer)
+    }
   }, [formId, fieldKey, column, input, onlineOnly, selectedLabel])
 
   async function resolve(term: string): Promise<AssetFieldHit[]> {
     if (!formId) return []
-    const offline = typeof navigator !== 'undefined' && navigator.onLine === false
-    if (offline) {
-      if (onlineOnly) {
-        setProblem('انتخاب این تجهیز فقط وقتی سرور سایت در دسترس است انجام می‌شود.')
-        return []
+    if (!onlineOnly) {
+      const local = await searchAssetDirectory(formId, fieldKey, term, column)
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setProblem(null)
+        return local
       }
-      setProblem(null)
-      return searchAssetDirectory(formId, fieldKey, term, column)
+      try {
+        const found = await searchFormAssets(formId, fieldKey, term, undefined, column)
+        setProblem(null)
+        return found?.length ? found : local
+      } catch {
+        setProblem(null)
+        return local
+      }
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      setProblem('انتخاب این تجهیز فقط وقتی سرور سایت در دسترس است انجام می‌شود.')
+      return []
     }
     try {
       const found = await searchFormAssets(formId, fieldKey, term, undefined, column)
       setProblem(null)
       return found ?? []
     } catch {
-      if (onlineOnly) {
-        setProblem('انتخاب این تجهیز فقط وقتی سرور سایت در دسترس است انجام می‌شود.')
-        return []
-      }
-      setProblem(null)
-      return searchAssetDirectory(formId, fieldKey, term, column)
+      setProblem('انتخاب این تجهیز فقط وقتی سرور سایت در دسترس است انجام می‌شود.')
+      return []
     }
   }
 
   async function applyScan(payload: string) {
+    if (!onlineOnly && formId) {
+      const local = await searchAssetDirectory(formId, fieldKey, payload, column)
+      const localHit = matchScannedAsset(payload, local)
+      if (localHit) {
+        setProblem(null)
+        const answer = asAnswer(localHit, 'SCAN')
+        onChange(answer)
+        setOptions([])
+        setInput(assetDisplay(answer) ?? payload)
+        return
+      }
+    }
     const found = await resolve(payload)
     const hit = matchScannedAsset(payload, found)
     if (!hit) {

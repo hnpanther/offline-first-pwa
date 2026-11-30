@@ -56,6 +56,22 @@ describe('asset directory cache', () => {
     expect(await db.lookupLists.count()).toBe(0)
   })
 
+  it('reads a class brief through the asset that belongs to that class', async () => {
+    await db.formAssetDirectory.put({
+      id: '7:pump',
+      formId: '7',
+      fieldKey: 'pump',
+      assets: [{ assetId: 2541, code: 'ASET-P-0101A', label: 'پمپ', classId: 4 }],
+      definitions: {
+        '4': [{ key: 'pressure', label: 'فشار', dataType: 'number', unit: 'bar' }]
+      },
+      syncedAt: 1
+    })
+    expect(await parametersForAsset('7', 'pump', 2541)).toEqual([
+      expect.objectContaining({ key: 'pressure', label: 'فشار' })
+    ])
+  })
+
   it('does not throw when the directory request fails', async () => {
     await db.formDefinitions.put({
       id: '7',

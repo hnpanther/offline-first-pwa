@@ -81,14 +81,24 @@ export interface StoredAssetParameter {
   validation?: Record<string, unknown>
 }
 
-/** Parameters the offline directory kept for one asset, when the field asked for them. */
+/**
+ * Parameters kept for one asset.
+ *
+ * The directory stores one brief per class, under that class id. An older copy may have
+ * used the asset id. Either key is accepted. The asset's own class is what joins them.
+ */
 export async function parametersForAsset(
   formId: string,
   assetFieldKey: string,
   assetId: number
 ): Promise<StoredAssetParameter[]> {
   const row = await db.formAssetDirectory.get(assetDirectoryId(formId, assetFieldKey))
-  return row?.definitions?.[String(assetId)] ?? []
+  if (!row?.definitions) return []
+  const own = row.definitions[String(assetId)]
+  if (own?.length) return own
+  const asset = row.assets.find(hit => hit.assetId === assetId)
+  if (asset?.classId == null) return []
+  return row.definitions[String(asset.classId)] ?? []
 }
 
 async function readPages(

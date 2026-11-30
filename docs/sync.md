@@ -455,7 +455,9 @@ stay.
 definitions and downloads a directory only for an asset field whose capture is `OFFLINE`.
 It is a separate request (`GET /api/forms/{id}/fields/{key}/assets`) and a separate Dexie
 store (`formAssetDirectory`, version 6). When the author included definitions, each page's
-parameter briefs are kept on that row (no schema version change). It does not page
+parameter briefs are kept on that row, keyed by class id (no schema version change).
+The chosen asset is joined to its class on the device. Search and that parameter list
+use the directory at once. A network that is not the site server must not hide it. It does not page
 `GET /api/lookups/{code}/items` and it does not call `syncRequiredLookups`. A failure is
 logged and swallowed. Sign-out clears the store with `clearAssetDirectories`. While the
 device is offline, a field that is not online-only searches that directory immediately.

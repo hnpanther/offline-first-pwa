@@ -81,19 +81,26 @@ export function LineGroupInput({
     }
     const controller = new AbortController()
     const assetFieldKey = typeof validation?.assetFieldKey === 'string' ? validation.assetFieldKey : ''
-    const offline = typeof navigator !== 'undefined' && navigator.onLine === false
-    const remote = offline
-      ? Promise.reject(new Error('offline'))
-      : fetchLineParameters(formId, fieldKey, assetId, controller.signal)
-    remote
-      .then(rows => { if (!controller.signal.aborted) setParameters(rows) })
+    let fromServer = false
+    if (assetFieldKey) {
+      void parametersForAsset(formId, assetFieldKey, assetId).then(rows => {
+        if (!controller.signal.aborted && !fromServer && rows.length > 0) setParameters(rows)
+      })
+    }
+    // A foreign network still reports the device as online. The saved brief is shown at once;
+    // a later answer from the site server may replace it with that asset's own bands.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      return () => controller.abort()
+    }
+    fetchLineParameters(formId, fieldKey, assetId, controller.signal)
+      .then(rows => {
+        fromServer = true
+        if (!controller.signal.aborted) setParameters(rows)
+      })
       .catch(() => {
-        if (controller.signal.aborted || !assetFieldKey) {
-          if (!controller.signal.aborted) setParameters([])
-          return
-        }
+        if (controller.signal.aborted || !assetFieldKey) return
         void parametersForAsset(formId, assetFieldKey, assetId).then(rows => {
-          if (!controller.signal.aborted) setParameters(rows)
+          if (!controller.signal.aborted && !fromServer) setParameters(rows)
         })
       })
     return () => controller.abort()
