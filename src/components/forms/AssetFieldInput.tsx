@@ -4,7 +4,7 @@ import { searchFormAssets, type AssetFieldHit } from '@/services/api'
 import { searchAssetDirectory } from '@/services/forms/formAssetDirectory'
 import { ScanFieldAdornment } from './ScanFieldAdornment'
 import type { ScanFieldConfig } from '@/services/scan/scanFieldFill'
-import { assetAnswer, assetDisplay, type AssetAnswer } from '@/utils/assetValue'
+import { assetAnswer, assetDisplay, assetHitForAnswer, type AssetAnswer } from '@/utils/assetValue'
 
 export interface AssetFieldInputProps {
   label: string
@@ -41,12 +41,21 @@ export function AssetFieldInput({
   label, formId, fieldKey, column, onlineOnly, value, onChange, error, disabled, scan
 }: AssetFieldInputProps) {
   const current = assetAnswer(value)
-  const [input, setInput] = useState('')
+  const [input, setInput] = useState(() => assetDisplay(value) ?? '')
   const [options, setOptions] = useState<AssetFieldHit[]>([])
   const [problem, setProblem] = useState<string | null>(null)
 
+  const selected = assetHitForAnswer(value, options)
+  const selectedLabel = selected ? (assetDisplay(value) ?? '') : ''
+
   useEffect(() => {
-    if (!formId || !input.trim()) {
+    setInput(selectedLabel)
+  }, [selectedLabel])
+
+  useEffect(() => {
+    // A settled choice is not a query. Searching it again replaces the list, the choice falls
+    // out of that list, and the field looks empty — online and offline do this the same way.
+    if (!formId || !input.trim() || (selectedLabel !== '' && input === selectedLabel)) {
       setOptions([])
       return
     }
@@ -57,7 +66,7 @@ export function AssetFieldInput({
       })
     }, 200)
     return () => { cancelled = true; clearTimeout(timer) }
-  }, [formId, fieldKey, input, onlineOnly])
+  }, [formId, fieldKey, column, input, onlineOnly, selectedLabel])
 
   async function resolve(term: string): Promise<AssetFieldHit[]> {
     if (!formId) return []
@@ -79,21 +88,33 @@ export function AssetFieldInput({
     ?? problem
     ?? (onlineOnly ? 'جستجو و اسکن از سرور سایت انجام می‌شود.' : 'بدون اتصال، جستجو از نسخهٔ ذخیره‌شده روی دستگاه است.')
 
+  const choices = selected && !options.some(hit => String(hit.assetId) === String(selected.assetId))
+    ? [selected, ...options]
+    : options
   return (
     <Autocomplete
-      options={options}
+      options={choices}
       filterOptions={rows => rows}
-      getOptionLabel={hit => hit.label ? `${hit.label} · ${hit.code}` : hit.code}
+      isOptionEqualToValue={(hit, chosen) => String(hit.assetId) === String(chosen.assetId)}
+      getOptionLabel={hit => assetDisplay(asAnswer(hit, 'SEARCH')) ?? hit.code}
       inputValue={input}
-      onInputChange={(_, next) => setInput(next)}
-      value={current?.assetId != null
-        ? options.find(hit => String(hit.assetId) === String(current.assetId)) ?? null
-        : null}
+      onInputChange={(_, next, reason) => {
+        // `reset` fires when the result list arrives and the value is not in it. Following it
+        // deletes the query and the choice. The stored answer owns the text once it is settled.
+        if (reason === 'reset') return
+        if (String(reason) === 'blur' && selectedLabel) {
+          setInput(selectedLabel)
+          return
+        }
+        setInput(next)
+      }}
+      value={selected}
       disabled={disabled || !formId}
       noOptionsText={input.trim() ? 'تجهیزی در محدودهٔ این فیلد پیدا نشد.' : 'نام، کد یا شناسه را بنویسید'}
       onChange={(_, hit) => {
         setProblem(null)
         onChange(hit ? asAnswer(hit, 'SEARCH') : null)
+        setInput(hit ? assetDisplay(asAnswer(hit, 'SEARCH')) ?? '' : '')
       }}
       renderInput={params => (
         <TextField

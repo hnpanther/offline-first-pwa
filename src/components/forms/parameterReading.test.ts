@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parameterBand, parameterSeverity } from './parameterReading'
+import { parameterBand, parameterSeverity, parameterValueKind } from './parameterReading'
 
 const pressure = {
   warning: { min: 10, max: 20 },
@@ -21,6 +21,15 @@ describe('parameterBand', () => {
     expect(band.warningText).toBe('≤ 27.7')
     expect(band.dangerText).toBeNull()
     expect(parameterSeverity(band, 101)).toBe('warning')
+  })
+
+  it('a select parameter is a choice and a number stays a number', () => {
+    expect(parameterValueKind('select')).toBe('choice')
+    expect(parameterValueKind('multiselect')).toBe('choice')
+    expect(parameterValueKind('checkbox')).toBe('checkbox')
+    expect(parameterValueKind('number')).toBe('number')
+    expect(parameterValueKind(undefined)).toBe('number')
+    expect(parameterValueKind('text')).toBe('text')
   })
 
   it('a state gate still shows the range and does not colour the value', () => {

@@ -25,10 +25,10 @@ function formatBound(value: number): string {
 }
 
 function formatRange(min: number | null, max: number | null): string | null {
-  if (min === null && max === null) return null
   if (min !== null && max !== null) return `${formatBound(min)}–${formatBound(max)}`
   if (min !== null) return `≥ ${formatBound(min)}`
-  return `≤ ${formatBound(max)}`
+  if (max !== null) return `≤ ${formatBound(max)}`
+  return null
 }
 
 function nested(validation: Record<string, unknown> | undefined, key: string): { min: number | null, max: number | null } {
@@ -55,6 +55,14 @@ export function parameterBand(validation?: Record<string, unknown>): ParameterBa
     dangerMin: gated ? null : danger.min,
     dangerMax: gated ? null : danger.max,
   }
+}
+
+/** How the parameter's own value is entered. A missing type stays a number, as a class band is. */
+export function parameterValueKind(dataType: string | undefined): 'number' | 'choice' | 'checkbox' | 'text' {
+  if (dataType === 'select' || dataType === 'multiselect') return 'choice'
+  if (dataType === 'checkbox') return 'checkbox'
+  if (dataType == null || dataType === '' || dataType === 'number') return 'number'
+  return 'text'
 }
 
 export function parameterSeverity(band: ParameterBand, raw: unknown): 'danger' | 'warning' | 'ok' | null {

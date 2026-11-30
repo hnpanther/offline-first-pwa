@@ -34,6 +34,30 @@ export function isAssetBlank(value: unknown): boolean {
   return !hasId && !text(answer.code) && !text(answer.tag) && !text(answer.rawCode) && !text(answer.rawTag)
 }
 
+/**
+ * The hit the asset field should display.
+ *
+ * A search list is replaced on every keystroke and dropped when the request finishes, so a
+ * value taken only from the current results becomes empty the moment the operator picks one.
+ * The stored answer is itself a hit: code, label and tag were copied onto it at selection.
+ */
+export function assetHitForAnswer<T extends { assetId: number | string }>(
+  value: unknown,
+  options: T[]
+): T | null {
+  const answer = assetAnswer(value)
+  if (!answer || answer.assetId == null || String(answer.assetId).trim() === '') return null
+  const found = options.find(hit => String(hit.assetId) === String(answer.assetId))
+  if (found) return found
+  const numeric = typeof answer.assetId === 'number' ? answer.assetId : Number(answer.assetId)
+  return {
+    assetId: Number.isFinite(numeric) ? numeric : answer.assetId,
+    code: answer.code ?? '',
+    label: answer.label ?? answer.code ?? String(answer.assetId),
+    tag: answer.tag ?? null
+  } as unknown as T
+}
+
 export function assetDisplay(value: unknown): string | null {
   const answer = assetAnswer(value)
   if (!answer) return null

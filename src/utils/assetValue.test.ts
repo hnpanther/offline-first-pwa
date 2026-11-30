@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { assetDisplay, isAssetBlank } from '@/utils/assetValue'
+import { assetDisplay, assetHitForAnswer, isAssetBlank } from '@/utils/assetValue'
 import { isFieldValueBlank } from '@/utils/formDataValidation'
 
 describe('asset answers', () => {
@@ -10,6 +10,16 @@ describe('asset answers', () => {
     expect(isAssetBlank(true)).toBe(false)
     expect(isFieldValueBlank(true, 'asset')).toBe(false)
     expect(isFieldValueBlank(null, 'asset')).toBe(true)
+  })
+
+  it('keeps the chosen asset after the search list has gone', () => {
+    const answer = { type: 'asset' as const, assetId: 2541, code: 'ASET-P-0101A', label: 'پمپ' }
+    const kept = assetHitForAnswer(answer, [])
+    expect(kept).toMatchObject({ assetId: 2541, code: 'ASET-P-0101A', label: 'پمپ' })
+    expect(assetDisplay(kept)).toBe('پمپ · ASET-P-0101A')
+    const listed = { assetId: 2541, code: 'ASET-P-0101A', label: 'پمپ از فهرست' }
+    expect(assetHitForAnswer(answer, [listed])).toBe(listed)
+    expect(assetHitForAnswer({ code: 'P-1' }, [])).toBeNull()
   })
 
   it('shows an awaiting answer as still needing identification', () => {

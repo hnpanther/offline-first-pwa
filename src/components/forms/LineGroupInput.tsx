@@ -1,10 +1,12 @@
 import { Box, Button, MenuItem, TextField, Typography } from '@mui/material'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { v4 as uuidv4 } from 'uuid'
 import { fetchLineParameters, type ClassParameterHit } from '@/services/api'
 import type { FieldValidation, LineColumn } from '@/types/sync'
+import { normalizeFieldOptions, resolveOptionLabel } from '@/utils/fieldOptions'
+import { evaluateFieldSeverity, optionSeverityMessage, optionSeveritySummaryFa } from '@/utils/fieldValidation'
 import { AssetFieldInput } from './AssetFieldInput'
-import { parameterBand, parameterSeverity } from './parameterReading'
+import { parameterBand, parameterSeverity, parameterValueKind } from './parameterReading'
 import { AttachmentFieldInput } from './AttachmentFieldInput'
 import { LookupFieldInput } from './LookupFieldInput'
 
@@ -49,7 +51,9 @@ function selectOptions(validation?: LineColumn['validation']): string[] {
 function assetIdOf(value: unknown): number | null {
   if (value == null || typeof value !== 'object') return null
   const id = (value as { assetId?: unknown }).assetId
-  return typeof id === 'number' ? id : null
+  if (typeof id === 'number' && Number.isFinite(id)) return id
+  if (typeof id === 'string' && id.trim() !== '' && Number.isFinite(Number(id))) return Number(id)
+  return null
 }
 
 /**
@@ -79,7 +83,22 @@ export function LineGroupInput({
     return () => controller.abort()
   }, [assetParameters, formId, fieldKey, assetId])
 
+  const rowsRef = useRef(rows)
+  rowsRef.current = rows
+  const seenAsset = useRef(assetId)
+  useEffect(() => {
+    if (!assetParameters || readOnly || seenAsset.current === assetId) return
+    seenAsset.current = assetId
+    const cleared = rowsRef.current.map(row => {
+      const reading = row[readingKey]
+      if ((row.parameterKey == null || row.parameterKey === '') && (reading == null || reading === '')) return row
+      return { ...row, parameterKey: '', parameterLabel: '', [readingKey]: null }
+    })
+    if (cleared.some((row, index) => row !== rowsRef.current[index])) onChange(cleared)
+  }, [assetId, assetParameters, readOnly, readingKey, onChange])
+
   const write = (next: Row[]) => onChange(next)
+  const assetReady = !assetParameters || assetId != null
 
   if (readOnly) {
     return (
@@ -105,16 +124,23 @@ export function LineGroupInput({
             <Box component="tbody">
               {rows.map(row => {
                 const parameter = parameters.find(item => item.key === row.parameterKey)
+                const kind = parameterValueKind(parameter?.dataType)
                 const band = parameterBand(parameter?.validation)
                 const raw = row[readingKey]
+                const storedTone = row.parameterSeverity === 'DANGER' ? 'danger'
+                  : row.parameterSeverity === 'WARNING' ? 'warning' : null
+                const choiceSummary = kind === 'choice' ? optionSeveritySummaryFa(parameter?.validation) : null
                 const hasLimit = band.warningText != null || band.dangerText != null
-                const severity = hasLimit && !band.gated ? parameterSeverity(band, raw) : null
-                const range = typeof row.parameterBand === 'string' && row.parameterBand !== ''
-                  ? row.parameterBand
-                  : [band.warningText ? `هشدار: ${band.warningText}` : '', band.dangerText ? `خطر: ${band.dangerText}` : '']
-                    .filter(Boolean).join(' · ')
-                const tone = severity ?? (row.parameterSeverity === 'DANGER' ? 'danger'
-                  : row.parameterSeverity === 'WARNING' ? 'warning' : null)
+                const severity = kind === 'choice'
+                  ? (raw == null || raw === '' ? null : evaluateFieldSeverity(parameter?.dataType, raw, parameter?.validation))
+                  : (kind === 'number' && hasLimit && !band.gated ? parameterSeverity(band, raw) : null)
+                const range = kind === 'choice'
+                  ? (choiceSummary ?? (typeof row.parameterBand === 'string' ? row.parameterBand : ''))
+                  : (typeof row.parameterBand === 'string' && row.parameterBand !== ''
+                    ? row.parameterBand
+                    : [band.warningText ? `هشدار: ${band.warningText}` : '', band.dangerText ? `خطر: ${band.dangerText}` : '']
+                      .filter(Boolean).join(' · '))
+                const tone = severity === 'danger' || severity === 'warning' ? severity : storedTone
                 return (
                   <Box component="tr" key={row.rowId} sx={{
                     backgroundColor: tone === 'danger' ? 'rgba(239,68,68,.1)'
@@ -125,11 +151,12 @@ export function LineGroupInput({
                         {String(row.parameterLabel ?? row.parameterKey ?? 'ردیف')}
                       </Box>
                     )}
-                    <Box component="td">{raw == null || raw === '' ? '—' : String(raw)}</Box>
+                    <Box component="td">{readingText(parameter, raw)}</Box>
                     <Box component="td">{String(row.parameterUnit ?? parameter?.unit ?? '')}</Box>
                     <Box component="td" sx={{ color: 'text.secondary' }}>{range}</Box>
                     <Box component="td">
-                      {tone === 'danger' ? 'خطر' : tone === 'warning' ? 'هشدار' : range ? 'در بازه' : '—'}
+                      {tone === 'danger' ? 'خطر' : tone === 'warning' ? 'هشدار'
+                        : kind === 'choice' && range ? 'عادی' : range ? 'در بازه' : '—'}
                     </Box>
                   </Box>
                 )
@@ -148,6 +175,11 @@ export function LineGroupInput({
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
       <Typography variant="subtitle2">{label}</Typography>
+      {assetParameters && !assetReady && (
+        <Typography variant="caption" color="text.secondary">
+          تا انتخاب تجهیز سربرگ، پارامترها قابل ثبت نیستند.
+        </Typography>
+      )}
       {rows.map(row => (
         <Box key={row.rowId} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1, p: 1, display: 'flex', flexDirection: 'column', gap: 1 }}>
           {assetParameters && (
@@ -155,13 +187,15 @@ export function LineGroupInput({
               select
               size="small"
               label="پارامتر"
-              disabled={readOnly}
+              disabled={!assetReady}
               value={typeof row.parameterKey === 'string' ? row.parameterKey : ''}
               onChange={event => {
                 const chosen = parameters.find(item => item.key === event.target.value)
+                const nextKey = event.target.value
                 update(row.rowId, {
-                  parameterKey: event.target.value,
-                  parameterLabel: chosen?.label ?? event.target.value
+                  parameterKey: nextKey,
+                  parameterLabel: chosen?.label ?? nextKey,
+                  ...(nextKey !== row.parameterKey ? { [readingKey]: null } : {})
                 })
               }}
             >
@@ -181,7 +215,7 @@ export function LineGroupInput({
             <ParameterReading
               parameter={parameters.find(item => item.key === row.parameterKey)}
               value={row[readingKey]}
-              readOnly={readOnly}
+              readOnly={!assetReady}
               onChange={next => update(row.rowId, { [readingKey]: next })}
             />
           )}
@@ -193,7 +227,7 @@ export function LineGroupInput({
               formId={formId}
               fieldKey={fieldKey}
               attachmentContext={attachmentContext}
-              readOnly={readOnly}
+              readOnly={!assetReady}
               onCell={cell => update(row.rowId, { [column.key]: cell })}
             />
           ))}
@@ -205,7 +239,8 @@ export function LineGroupInput({
         </Box>
       ))}
       {!readOnly && rows.length < max && (
-        <Button size="small" variant="outlined" onClick={() => write([...rows, { rowId: uuidv4() }])}>
+        <Button size="small" variant="outlined" disabled={!assetReady}
+          onClick={() => write([...rows, { rowId: uuidv4() }])}>
           افزودن ردیف
         </Button>
       )}
@@ -214,16 +249,74 @@ export function LineGroupInput({
   )
 }
 
+function readingText(parameter: ClassParameterHit | undefined, raw: unknown): string {
+  if (raw == null || raw === '') return '—'
+  const kind = parameterValueKind(parameter?.dataType)
+  if (kind === 'choice') return resolveOptionLabel(normalizeFieldOptions(parameter?.validation?.options), raw)
+  if (kind === 'checkbox') return raw === true || raw === 'true' ? 'بله' : raw === false || raw === 'false' ? 'خیر' : String(raw)
+  return String(raw)
+}
+
 function ParameterReading({
   parameter, value, readOnly, onChange
 }: {
-  parameter?: { dataType?: string, validation?: Record<string, unknown> }
+  parameter?: ClassParameterHit
   value: unknown
   readOnly?: boolean
   onChange: (value: unknown) => void
 }) {
+  const kind = parameterValueKind(parameter?.dataType)
+  if (kind === 'choice') {
+    const multiple = parameter?.dataType === 'multiselect'
+    const options = normalizeFieldOptions(parameter?.validation?.options)
+    const empty = value == null || value === '' || (Array.isArray(value) && value.length === 0)
+    const severity = empty ? null : evaluateFieldSeverity(parameter?.dataType, value, parameter?.validation)
+    const alert = severity ? optionSeverityMessage(severity) : null
+    const summary = optionSeveritySummaryFa(parameter?.validation)
+    const current = multiple
+      ? (Array.isArray(value) ? value.map(String) : [])
+      : (value == null ? '' : String(value))
+    return (
+      <TextField
+        select
+        size="small"
+        label="مقدار"
+        disabled={readOnly}
+        value={current}
+        SelectProps={{ multiple }}
+        error={severity === 'danger'}
+        color={severity === 'warning' ? 'warning' : 'primary'}
+        helperText={alert ?? summary ?? ' '}
+        onChange={event => {
+          const next = event.target.value
+          onChange(multiple ? (typeof next === 'string' ? next.split(',') : next) : next)
+        }}
+      >
+        {!multiple && <MenuItem value="">—</MenuItem>}
+        {options.map(option => (
+          <MenuItem key={option.value} value={option.value}>{option.label}</MenuItem>
+        ))}
+      </TextField>
+    )
+  }
+  if (kind === 'checkbox') {
+    return (
+      <TextField
+        select
+        size="small"
+        label="مقدار"
+        disabled={readOnly}
+        value={value === true || value === 'true' ? 'true' : value === false || value === 'false' ? 'false' : ''}
+        onChange={event => onChange(event.target.value === '' ? null : event.target.value === 'true')}
+      >
+        <MenuItem value="">—</MenuItem>
+        <MenuItem value="true">بله</MenuItem>
+        <MenuItem value="false">خیر</MenuItem>
+      </TextField>
+    )
+  }
   const band = parameterBand(parameter?.validation)
-  const numeric = !parameter?.dataType || parameter.dataType === 'number'
+  const numeric = kind === 'number'
   const severity = numeric ? parameterSeverity(band, value) : null
   const range = [
     band.warningText ? `هشدار ${band.warningText}` : '',
@@ -240,6 +333,7 @@ function ParameterReading({
       label="مقدار"
       disabled={readOnly}
       type={numeric ? 'number' : 'text'}
+      multiline={parameter?.dataType === 'textarea'}
       value={value == null ? '' : String(value)}
       error={severity === 'danger'}
       color={severity === 'warning' ? 'warning' : 'primary'}
