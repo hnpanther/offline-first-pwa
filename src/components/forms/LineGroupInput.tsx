@@ -6,7 +6,8 @@ import type { FieldValidation, LineColumn } from '@/types/sync'
 import { normalizeFieldOptions, resolveOptionLabel } from '@/utils/fieldOptions'
 import { evaluateFieldSeverity, optionSeverityMessage, optionSeveritySummaryFa } from '@/utils/fieldValidation'
 import { AssetFieldInput } from './AssetFieldInput'
-import { parameterBand, parameterMediaKind, parameterSeverity, parameterValueKind, mediaReadingLabel } from './parameterReading'
+import { parameterBand, parameterMediaKind, parameterReadingText, parameterSeverity, parameterValueKind } from './parameterReading'
+import { parametersForAsset } from '@/services/forms/formAssetDirectory'
 import { attachmentKindForDataType } from '@/services/storage/attachments'
 import { AttachmentFieldInput } from './AttachmentFieldInput'
 import { LookupFieldInput } from './LookupFieldInput'
@@ -78,11 +79,24 @@ export function LineGroupInput({
       return
     }
     const controller = new AbortController()
-    fetchLineParameters(formId, fieldKey, assetId, controller.signal)
-      .then(setParameters)
-      .catch(() => setParameters([]))
+    const assetFieldKey = typeof validation?.assetFieldKey === 'string' ? validation.assetFieldKey : ''
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false
+    const remote = offline
+      ? Promise.reject(new Error('offline'))
+      : fetchLineParameters(formId, fieldKey, assetId, controller.signal)
+    remote
+      .then(rows => { if (!controller.signal.aborted) setParameters(rows) })
+      .catch(() => {
+        if (controller.signal.aborted || !assetFieldKey) {
+          if (!controller.signal.aborted) setParameters([])
+          return
+        }
+        void parametersForAsset(formId, assetFieldKey, assetId).then(rows => {
+          if (!controller.signal.aborted) setParameters(rows)
+        })
+      })
     return () => controller.abort()
-  }, [assetParameters, formId, fieldKey, assetId])
+  }, [assetParameters, formId, fieldKey, assetId, validation?.assetFieldKey])
 
   const rowsRef = useRef(rows)
   rowsRef.current = rows
@@ -181,6 +195,12 @@ export function LineGroupInput({
           تا انتخاب تجهیز سربرگ، پارامترها قابل ثبت نیستند.
         </Typography>
       )}
+      {assetParameters && assetReady && parameters.length === 0
+        && typeof navigator !== 'undefined' && navigator.onLine === false && (
+        <Typography variant="caption" color="text.secondary">
+          فهرست پارامترهای این تجهیز روی دستگاه نیست. برای کار آفلاین، فیلد تجهیز باید «آنلاین و آفلاین» باشد و «کلاس، پارامترها و بازه‌های مؤثر هم روی تبلت بروند» روشن شده باشد.
+        </Typography>
+      )}
       {rows.map(row => (
         <Box key={row.rowId} sx={{ border: '1px solid', borderColor: 'divider', borderRadius: 1, p: 1, display: 'flex', flexDirection: 'column', gap: 1 }}>
           {assetParameters && (
@@ -191,8 +211,11 @@ export function LineGroupInput({
               disabled={!assetReady}
               value={typeof row.parameterKey === 'string' ? row.parameterKey : ''}
               onChange={event => {
-                const chosen = parameters.find(item => item.key === event.target.value)
                 const nextKey = event.target.value
+                const duplicate = nextKey !== '' && rows.some(item =>
+                  item.rowId !== row.rowId && String(item.parameterKey ?? '').toLowerCase() === nextKey.toLowerCase())
+                if (duplicate) return
+                const chosen = parameters.find(item => item.key === nextKey)
                 update(row.rowId, {
                   parameterKey: nextKey,
                   parameterLabel: chosen?.label ?? nextKey,
@@ -202,11 +225,15 @@ export function LineGroupInput({
               }}
             >
               <MenuItem value="">—</MenuItem>
-              {parameters.map(item => (
-                <MenuItem key={item.key} value={item.key}>
-                  {item.label}{item.unit ? ` ${item.unit}` : ''}
-                </MenuItem>
-              ))}
+              {parameters.map(item => {
+                const taken = rows.some(other =>
+                  other.rowId !== row.rowId && String(other.parameterKey ?? '').toLowerCase() === item.key.toLowerCase())
+                return (
+                  <MenuItem key={item.key} value={item.key} disabled={taken}>
+                    {item.label}{item.unit ? ` ${item.unit}` : ''}{taken ? ' — ثبت شده' : ''}
+                  </MenuItem>
+                )
+              })}
               {typeof row.parameterKey === 'string' && row.parameterKey !== ''
                 && !parameters.some(item => item.key === row.parameterKey) && (
                 <MenuItem value={row.parameterKey}>{String(row.parameterLabel ?? row.parameterKey)}</MenuItem>
@@ -267,12 +294,8 @@ function storedParameter(row: Row): ClassParameterHit | undefined {
 }
 
 function readingText(parameter: ClassParameterHit | undefined, raw: unknown): string {
-  if (raw == null || raw === '') return '—'
-  const kind = parameterValueKind(parameter?.dataType)
-  if (kind === 'media') return mediaReadingLabel(parameter?.dataType, raw)
-  if (kind === 'choice') return resolveOptionLabel(normalizeFieldOptions(parameter?.validation?.options), raw)
-  if (kind === 'checkbox') return raw === true || raw === 'true' ? 'بله' : raw === false || raw === 'false' ? 'خیر' : String(raw)
-  return String(raw)
+  return parameterReadingText(parameter?.dataType, raw, value =>
+    resolveOptionLabel(normalizeFieldOptions(parameter?.validation?.options), value))
 }
 
 function ParameterReading({

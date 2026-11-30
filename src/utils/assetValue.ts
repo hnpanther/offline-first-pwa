@@ -58,6 +58,30 @@ export function assetHitForAnswer<T extends { assetId: number | string }>(
   } as unknown as T
 }
 
+/**
+ * The one equipment a scan named.
+ *
+ * An exact tag or code wins. Several exact hits are not a guess. A search that returned
+ * exactly one row is that row. Anything else stays for the operator to pick.
+ */
+export function matchScannedAsset<T extends { code: string; tag?: string | null }>(
+  payload: string,
+  hits: T[]
+): T | null {
+  const needle = compactIdentity(payload)
+  if (!needle || hits.length === 0) return null
+  const exact = hits.filter(hit =>
+    compactIdentity(hit.tag) === needle || compactIdentity(hit.code) === needle
+  )
+  if (exact.length === 1) return exact[0]
+  if (exact.length > 1) return null
+  return hits.length === 1 ? hits[0] : null
+}
+
+function compactIdentity(value: string | null | undefined): string {
+  return (value ?? '').trim().toLowerCase().replace(/[\s:-]/g, '')
+}
+
 export function assetDisplay(value: unknown): string | null {
   const answer = assetAnswer(value)
   if (!answer) return null

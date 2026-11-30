@@ -51,6 +51,14 @@ class AppDatabase extends Dexie {
       classId?: number | null
       positionId?: number | null
     }>
+    /** Class parameters kept with an offline asset field that asked for them. Keyed by asset id. */
+    definitions?: Record<string, Array<{
+      key: string
+      label: string
+      dataType: string
+      unit?: string | null
+      validation?: Record<string, unknown>
+    }>>
     syncedAt: number
   }>
 

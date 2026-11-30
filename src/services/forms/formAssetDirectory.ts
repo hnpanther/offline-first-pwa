@@ -24,12 +24,13 @@ export async function pullAssetDirectories(signal?: AbortSignal): Promise<void> 
         for (const target of targets) {
           const id = assetDirectoryId(form.id, field.key, target.column)
           keep.add(id)
-          const assets = await readPages(form.id, field.key, signal, target.column)
+          const page = await readPages(form.id, field.key, signal, target.column)
           await db.formAssetDirectory.put({
             id,
             formId: form.id,
             fieldKey: field.key,
-            assets,
+            assets: page.assets,
+            definitions: page.definitions,
             syncedAt: Date.now()
           })
         }
@@ -72,17 +73,78 @@ function offlineAssetTargets(field: { dataType?: string; validation?: { capture?
     .map(column => ({ column: column.key }))
 }
 
-async function readPages(formId: string, fieldKey: string, signal?: AbortSignal, column?: string): Promise<AssetFieldHit[]> {
-  const out: AssetFieldHit[] = []
+export interface StoredAssetParameter {
+  key: string
+  label: string
+  dataType: string
+  unit?: string | null
+  validation?: Record<string, unknown>
+}
+
+/** Parameters the offline directory kept for one asset, when the field asked for them. */
+export async function parametersForAsset(
+  formId: string,
+  assetFieldKey: string,
+  assetId: number
+): Promise<StoredAssetParameter[]> {
+  const row = await db.formAssetDirectory.get(assetDirectoryId(formId, assetFieldKey))
+  return row?.definitions?.[String(assetId)] ?? []
+}
+
+async function readPages(
+  formId: string,
+  fieldKey: string,
+  signal?: AbortSignal,
+  column?: string
+): Promise<{ assets: AssetFieldHit[]; definitions: Record<string, StoredAssetParameter[]> }> {
+  const assets: AssetFieldHit[] = []
+  const definitions: Record<string, StoredAssetParameter[]> = {}
   let afterId = 0
   for (let page = 0; page < MAX_PAGES; page++) {
     const body = column
       ? await fetchAssetDirectoryPage(formId, fieldKey, afterId, signal, column)
       : await fetchAssetDirectoryPage(formId, fieldKey, afterId, signal)
-    const assets = body.assets ?? []
-    out.push(...assets)
-    if (!body.hasMore || assets.length === 0 || body.nextAfterId <= afterId) break
+    const rows = body.assets ?? []
+    assets.push(...rows)
+    mergeDefinitions(definitions, body.definitions)
+    if (!body.hasMore || rows.length === 0 || body.nextAfterId <= afterId) break
     afterId = body.nextAfterId
   }
-  return out
+  return { assets, definitions }
+}
+
+function mergeDefinitions(
+  into: Record<string, StoredAssetParameter[]>,
+  raw: Record<string, unknown> | undefined
+) {
+  if (!raw) return
+  for (const [assetId, value] of Object.entries(raw)) {
+    if (!Array.isArray(value)) continue
+    const parameters = value.flatMap(item => {
+      const hit = parameterOf(item)
+      return hit ? [hit] : []
+    })
+    if (parameters.length) into[assetId] = parameters
+  }
+}
+
+function parameterOf(item: unknown): StoredAssetParameter | null {
+  if (!item || typeof item !== 'object') return null
+  const row = item as Record<string, unknown>
+  const key = typeof row.key === 'string' ? row.key : ''
+  if (!key) return null
+  const validation: Record<string, unknown> = {}
+  if (row.warningMin != null || row.warningMax != null) {
+    validation.warning = { min: row.warningMin ?? null, max: row.warningMax ?? null }
+  }
+  if (row.dangerMin != null || row.dangerMax != null) {
+    validation.danger = { min: row.dangerMin ?? null, max: row.dangerMax ?? null }
+  }
+  return {
+    key,
+    label: typeof row.label === 'string' ? row.label : key,
+    dataType: typeof row.dataType === 'string' ? row.dataType : 'number',
+    unit: typeof row.unit === 'string' ? row.unit : null,
+    ...(Object.keys(validation).length ? { validation } : {})
+  }
 }

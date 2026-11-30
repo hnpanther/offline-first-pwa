@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { parameterBand, parameterSeverity, parameterValueKind } from './parameterReading'
+import { parameterBand, parameterReadingText, parameterSeverity, parameterValueKind } from './parameterReading'
 
 const pressure = {
   warning: { min: 10, max: 20 },
@@ -33,6 +33,11 @@ describe('parameterBand', () => {
     expect(parameterValueKind('image')).toBe('media')
     expect(parameterValueKind('audio')).toBe('media')
     expect(parameterValueKind('video')).toBe('media')
+    expect(parameterReadingText('number', 12)).toBe('12')
+    expect(parameterReadingText('lookup', { code: 'P-1', label: 'پمپ' })).toBe('پمپ · P-1')
+    expect(parameterReadingText('asset', { assetId: 4, code: 'A-1', label: 'پمپ' })).toBe('پمپ · A-1')
+    expect(parameterReadingText('image', { ids: ['a', 'b'] })).toBe('2 تصویر')
+    expect(parameterReadingText(undefined, { ids: ['a'] })).not.toContain('object')
   })
 
   it('a state gate still shows the range and does not colour the value', () => {

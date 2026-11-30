@@ -75,6 +75,37 @@ export function parameterMediaKind(dataType: string | undefined): 'IMAGE' | 'AUD
   return null
 }
 
+/**
+ * Text for a stored parameter reading. An object is a lookup, an asset or a file
+ * reference; stringifying it is the `[object Object]` the operator must not see.
+ */
+export function parameterReadingText(
+  dataType: string | undefined,
+  raw: unknown,
+  optionLabel?: (value: unknown) => string
+): string {
+  if (raw == null || raw === '') return '—'
+  const kind = parameterValueKind(dataType)
+  if (kind === 'media' || mediaCount(raw) > 0) return mediaReadingLabel(dataType, raw)
+  if (kind === 'checkbox') {
+    return raw === true || raw === 'true' ? 'بله' : raw === false || raw === 'false' ? 'خیر' : String(raw)
+  }
+  if (kind === 'choice' && optionLabel) return optionLabel(raw)
+  if (raw && typeof raw === 'object') return objectReadingText(raw)
+  return String(raw)
+}
+
+function objectReadingText(raw: object): string {
+  const record = raw as { label?: unknown; code?: unknown; assetId?: unknown; name?: unknown }
+  const label = typeof record.label === 'string' ? record.label.trim() : ''
+  const code = typeof record.code === 'string' ? record.code.trim() : ''
+  if (label && code && label !== code) return `${label} · ${code}`
+  if (label || code) return label || code
+  if (typeof record.name === 'string' && record.name.trim()) return record.name.trim()
+  if (record.assetId != null && String(record.assetId).trim()) return String(record.assetId)
+  return '—'
+}
+
 /** A stored media reading is a count, never the raw object. */
 export function mediaReadingLabel(dataType: string | undefined, raw: unknown): string {
   const count = mediaCount(raw)

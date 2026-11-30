@@ -5,6 +5,7 @@ import { getSessionUserId } from '@/services/auth/sessionContext'
 import {
   applyFormDraftSyncResult,
   deleteLocalFormDraft,
+  getFormSubmission,
   getPendingFormDiscards,
   getPendingFormDrafts,
   updateFormSubmission
@@ -32,7 +33,10 @@ export async function pushPendingFormDrafts(signal?: AbortSignal): Promise<FormD
 
   for (const row of pending) {
     if (signal?.aborted) break
-    const editedAt = row.locallyEditedAt
+    const fresh = await getFormSubmission(row.localId)
+    // Cancelled while this pass was waiting, or after the snapshot was taken.
+    if (!fresh || fresh.pendingDiscard || fresh.status !== 'draft') continue
+    const editedAt = fresh.locallyEditedAt
     try {
       const result = await upsertFormDraft(
         {
@@ -85,9 +89,10 @@ async function pushPendingFormDiscards(userId: string | null, signal?: AbortSign
       }
     } catch (err) {
       if (err instanceof ApiError && err.status === 0) return
-      if (err instanceof ApiError && err.status === 404) {
-        await deleteLocalFormDraft(row.localId)
-      }
+      await updateFormSubmission(row.localId, {
+        pendingDiscard: false,
+        draftSyncError: err instanceof Error ? err.message : 'لغو پیش‌نویس به سرور نرسید.'
+      })
     }
   }
 }
@@ -99,6 +104,28 @@ async function settleDraft(
 ): Promise<void> {
   const serverId =
     result.submissionId != null ? String(result.submissionId) : undefined
+  const current = await getFormSubmission(row.localId)
+  // The operator cancelled while this save was in flight. Drop the server row it just created
+  // instead of leaving a draft that a later pass could finalise.
+  if (current?.pendingDiscard) {
+    if (result.outcome === 'OK' && serverId) {
+      await updateFormSubmission(row.localId, { serverId, pendingDiscard: true, status: 'draft' })
+      try {
+        const discarded = await discardFormDraft(serverId)
+        if (discarded.outcome === 'OK' || discarded.outcome === 'NOT_FOUND') {
+          await deleteLocalFormDraft(row.localId)
+        }
+      } catch (err) {
+        if (!(err instanceof ApiError) || err.status !== 0) {
+          await updateFormSubmission(row.localId, {
+            pendingDiscard: false,
+            draftSyncError: err instanceof Error ? err.message : 'لغو پیش‌نویس به سرور نرسید.'
+          })
+        }
+      }
+    }
+    return
+  }
   await applyFormDraftSyncResult(row.localId, {
     serverId,
     outcome: result.outcome,

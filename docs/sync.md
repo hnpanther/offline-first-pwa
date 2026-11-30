@@ -419,6 +419,11 @@ if (hasPermission(session, PERM_FORMS_DRAFT)) {
 - Ownership is `createdByUserId` (shared tablet).
 - Once the server answers `OK` with a `submissionId`, `bindAttachmentsToServerForm` stamps
   form-owned media so the attachment queue can upload.
+- لغو marks `pendingDiscard` before the row is deleted. The draft lane discards first.
+  A save that returns while that flag is set calls `POST /api/forms/drafts/discard` for the
+  id it just created and does not leave the filing for the final-submit lane. A local final
+  that has not reached the server is turned back into that discard. A filing the server
+  already accepted stays submitted.
 
 Final submit (`POST /api/forms/submit`) runs later in the same pass, after fault reports and
 the log-sheet batch — idempotent via `clientActionId` (`DUPLICATE` = accepted). It does **not**
@@ -448,18 +453,23 @@ stay.
 **Asset directory:** after that lookup pass, `pullAssetDirectories` reads cached form
 definitions and downloads a directory only for an asset field whose capture is `OFFLINE`.
 It is a separate request (`GET /api/forms/{id}/fields/{key}/assets`) and a separate Dexie
-store (`formAssetDirectory`, version 6). It does not page `GET /api/lookups/{code}/items`
-and it does not call `syncRequiredLookups`. A failure is logged and swallowed. Sign-out
-clears the store with `clearAssetDirectories`. An online-only asset or lookup field searches
-live and, when the site server cannot be reached, says so instead of inventing an answer.
-A scan on those fields is a code or a tag; it does not check a chip serial and it does not
-use the round's asset matcher.
+store (`formAssetDirectory`, version 6). When the author included definitions, each page's
+parameter briefs are kept on that row (no schema version change). It does not page
+`GET /api/lookups/{code}/items` and it does not call `syncRequiredLookups`. A failure is
+logged and swallowed. Sign-out clears the store with `clearAssetDirectories`. While the
+device is offline, a field that is not online-only searches that directory immediately.
+An online-only asset or lookup field searches live and, when the site server cannot be
+reached, says so instead of inventing an answer. A scan on those fields is a code or a tag;
+the one exact match is stored as the asset answer. Several matches are not guessed. It
+does not check a chip serial and it does not use the round's asset matcher.
 
 **Line groups:** a form field of type `lines` is a list of rows. A lookup or asset column
 uses the same `capture` flag as a header field. An offline asset column is another
 directory, keyed `formId:groupKey:columnKey`, from the same assets URL with `column`.
 Parameters of an asset-parameter group are
-`GET /api/forms/{id}/fields/{key}/parameters?assetId=`. A photo on a row uploads with
+`GET /api/forms/{id}/fields/{key}/parameters?assetId=`. Offline, that list is the brief
+kept with the header asset's directory, and a key already chosen on another row is not
+offered again. A stored lookup, asset or file is shown as its label or a count. A photo on a row uploads with
 `lineRowId` and `lineColumnKey` beside `fieldKey`. Lookup item paging is unchanged.
 
 **History:** The PWA merges pages from `GET /api/form-submissions/changes` and commits each page with its per-user checkpoint. Submitted, approved and voided filings, and a final the server refused, are listed under سوابق فرم‌ها (`/forms/history`),

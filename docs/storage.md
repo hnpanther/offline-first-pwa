@@ -28,7 +28,7 @@ Current version: **6**.
 | 3 | `createdByUserId` backfill on attachments (no store change) |
 | 4 | `lookupLists` + `lookupItems` |
 | 5 | `formDefinitions` + `formSubmissions`; attachment indexes `formSubmissionLocalId`, `formSubmissionId` |
-| 6 | `formAssetDirectory` — cache of equipment for an offline asset form field. Cleared on sign-out. Not unsynced work. Lookup stores are unchanged |
+| 6 | `formAssetDirectory` — cache of equipment for an offline asset form field. An optional `definitions` map (parameter briefs keyed by asset id) rides on the same row when the field asked for them; it is not indexed and needs no version bump. Cleared on sign-out. Not unsynced work. Lookup stores are unchanged |
 
 ### Server-owned reference data
 

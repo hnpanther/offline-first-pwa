@@ -43,10 +43,11 @@ export function isFormDraftOwnedByUser(
 
 /** Final-submit lane — finished work waiting for a server outcome. */
 export function isFormFinalOwnedByUser(
-  row: Pick<LocalFormSubmission, 'status' | 'syncStatus' | 'lastSubmitOutcome' | 'createdByUserId' | 'clientActionId' | 'syncConflict'>,
+  row: Pick<LocalFormSubmission, 'status' | 'syncStatus' | 'lastSubmitOutcome' | 'createdByUserId' | 'clientActionId' | 'syncConflict' | 'pendingDiscard'>,
   userId: string | null
 ): boolean {
   if (!isFormSubmissionOutboundOwnedByUser(row, userId)) return false
+  if (row.pendingDiscard) return false
   if (row.status !== 'submitted' || row.syncConflict) return false
   if (row.syncStatus === 'failed' && row.lastSubmitOutcome === 'VALIDATION_ERROR') return false
   // SyncManager serializes final passes; syncing may survive an interrupted attempt.
@@ -105,17 +106,28 @@ export async function deleteLocalFormDraft(localId: string): Promise<void> {
 }
 
 /**
- * Author cancel. No server id means the draft never left the tablet, so it goes now.
- * A server draft is marked and removed when the discard call succeeds.
+ * Author cancel. The row is marked before it is deleted, so a save already in flight can
+ * still see the cancel and drop the server draft it creates. Offline, a draft that never
+ * left the tablet is deleted now. A filing the server already accepted is left alone.
  */
 export async function queueFormDraftDiscard(localId: string): Promise<'gone' | 'queued'> {
   const row = await getFormSubmission(localId)
-  if (!row || row.status !== 'draft') return 'gone'
-  if (!row.serverId) {
+  if (!row) return 'gone'
+  // A filing the server already accepted as final is not a draft to drop.
+  if (row.status === 'submitted' && row.syncStatus === 'synced') return 'gone'
+  if (row.status !== 'draft' && row.status !== 'submitted') return 'gone'
+  await updateFormSubmission(localId, {
+    pendingDiscard: true,
+    status: 'draft',
+    syncStatus: 'pending',
+    clientActionId: undefined,
+    locallyEditedAt: undefined
+  })
+  // Offline and never sent: nothing on the server can appear later.
+  if (!row.serverId && typeof navigator !== 'undefined' && navigator.onLine === false) {
     await deleteLocalFormDraft(localId)
     return 'gone'
   }
-  await updateFormSubmission(localId, { pendingDiscard: true })
   return 'queued'
 }
 
@@ -274,7 +286,7 @@ export async function markFormSubmissionLocallyFinal(
 ): Promise<LocalFormSubmission | undefined> {
   return db.transaction('rw', db.formSubmissions, db.attachments, async () => {
     const existing = await getFormSubmission(localId)
-    if (!existing || existing.status !== 'draft' || existing.syncConflict) return existing
+    if (!existing || existing.pendingDiscard || existing.status !== 'draft' || existing.syncConflict) return existing
     await reconcileRemovedMedia(existing, formData)
     const now = Date.now()
     const next: LocalFormSubmission = {

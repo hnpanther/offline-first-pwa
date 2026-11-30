@@ -4,7 +4,7 @@ import { searchFormAssets, type AssetFieldHit } from '@/services/api'
 import { searchAssetDirectory } from '@/services/forms/formAssetDirectory'
 import { ScanFieldAdornment } from './ScanFieldAdornment'
 import type { ScanFieldConfig } from '@/services/scan/scanFieldFill'
-import { assetAnswer, assetDisplay, assetHitForAnswer, type AssetAnswer } from '@/utils/assetValue'
+import { assetAnswer, assetDisplay, assetHitForAnswer, matchScannedAsset, type AssetAnswer } from '@/utils/assetValue'
 
 export interface AssetFieldInputProps {
   label: string
@@ -70,6 +70,15 @@ export function AssetFieldInput({
 
   async function resolve(term: string): Promise<AssetFieldHit[]> {
     if (!formId) return []
+    const offline = typeof navigator !== 'undefined' && navigator.onLine === false
+    if (offline) {
+      if (onlineOnly) {
+        setProblem('انتخاب این تجهیز فقط وقتی سرور سایت در دسترس است انجام می‌شود.')
+        return []
+      }
+      setProblem(null)
+      return searchAssetDirectory(formId, fieldKey, term, column)
+    }
     try {
       const found = await searchFormAssets(formId, fieldKey, term, undefined, column)
       setProblem(null)
@@ -82,6 +91,24 @@ export function AssetFieldInput({
       setProblem(null)
       return searchAssetDirectory(formId, fieldKey, term, column)
     }
+  }
+
+  async function applyScan(payload: string) {
+    const found = await resolve(payload)
+    const hit = matchScannedAsset(payload, found)
+    if (!hit) {
+      setInput(payload)
+      setOptions(found)
+      setProblem(found.length
+        ? 'چند تجهیز با این شناسه پیدا شد؛ یکی را انتخاب کنید.'
+        : 'تجهیزی با این شناسه در محدودهٔ این فیلد پیدا نشد.')
+      return
+    }
+    setProblem(null)
+    const answer = asAnswer(hit, 'SCAN')
+    onChange(answer)
+    setOptions([])
+    setInput(assetDisplay(answer) ?? payload)
   }
 
   const helper = error
@@ -132,7 +159,7 @@ export function AssetFieldInput({
                     config={scan}
                     onError={setProblem}
                     onValue={payload => {
-                      setInput(payload)
+                      void applyScan(payload)
                     }}
                   />
                 ) : null}

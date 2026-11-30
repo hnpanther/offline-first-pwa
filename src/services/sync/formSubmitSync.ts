@@ -63,7 +63,7 @@ export async function pushPendingFormFinals(signal?: AbortSignal): Promise<FormS
     await setFormSubmissionSyncStatus(row.localId, 'syncing')
     // Upload may have re-minted a file and rewritten the stored answers.
     const fresh = await getFormSubmission(row.localId)
-    if (!fresh || fresh.syncConflict || fresh.status !== 'submitted' || !fresh.clientActionId) continue
+    if (!fresh || fresh.pendingDiscard || fresh.syncConflict || fresh.status !== 'submitted' || !fresh.clientActionId) continue
     try {
       const result = await submitFormFinal(
         {

@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/services/storage/db'
-import { clearAssetDirectories, pullAssetDirectories, searchAssetDirectory } from '@/services/forms/formAssetDirectory'
+import { clearAssetDirectories, parametersForAsset, pullAssetDirectories, searchAssetDirectory } from '@/services/forms/formAssetDirectory'
 
 vi.mock('@/services/api', () => ({
   fetchAssetDirectoryPage: vi.fn()
@@ -32,7 +32,10 @@ describe('asset directory cache', () => {
       ]
     })
     vi.mocked(fetchAssetDirectoryPage).mockResolvedValue({
-      assets: [{ assetId: 9, code: 'P-1', label: 'پمپ' }],
+      assets: [{ assetId: 9, code: 'P-1', label: 'پمپ', tag: '04:AA' }],
+      definitions: {
+        '9': [{ key: 'pressure', label: 'فشار', dataType: 'number', unit: 'bar', warningMax: 10, dangerMax: 20 }]
+      },
       nextAfterId: 9,
       hasMore: false
     })
@@ -42,6 +45,14 @@ describe('asset directory cache', () => {
     expect(fetchAssetDirectoryPage).toHaveBeenCalledTimes(1)
     expect(fetchAssetDirectoryPage).toHaveBeenCalledWith('7', 'pump', 0, undefined)
     expect(await searchAssetDirectory('7', 'pump', 'پمپ')).toHaveLength(1)
+    expect(await searchAssetDirectory('7', 'pump', '04:aa')).toHaveLength(1)
+    expect(await parametersForAsset('7', 'pump', 9)).toEqual([
+      expect.objectContaining({
+        key: 'pressure',
+        dataType: 'number',
+        validation: { warning: { min: null, max: 10 }, danger: { min: null, max: 20 } }
+      })
+    ])
     expect(await db.lookupLists.count()).toBe(0)
   })
 
