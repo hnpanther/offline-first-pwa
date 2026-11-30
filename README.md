@@ -134,26 +134,16 @@ The backend has the same arrangement — see its `README.md`, `AGENTS.md` and `d
 
 ---
 
-### گزارش پیشرفت حین کار
+### Progress updates during a round
 
-هر بار که اپراتور یک دارایی را ذخیره می‌کند، مقدارش در اولین فرصتِ اتصال به سرور گزارش می‌شود —
-بدون اینکه کار «ارسال نهایی» شود. نتیجه‌اش دو چیز است: سرپرست در پنل «N از M دارایی» را می‌بیند
-بدون آنکه منتظر پایان کار بماند، و اگر کار به اپراتور دوم واگذار شود، فرم با داده‌های اپراتور اول
-باز می‌شود نه خالی.
+When an operator saves an asset, the tablet reports its changed readings at the next opportunity to connect. The supervisor can see how many assets are complete before final submission. A second operator who receives the reassigned round starts with the first operator's readings.
 
-- **صفی جدا از ارسال کار.** رد شدن یک گزارش پیشرفت هیچ چیزی از دست نمی‌دهد و هرگز روی وضعیت ارسالِ
-  کار اثر نمی‌گذارد؛ داده روی دستگاه است و از مسیر عادی ارسال می‌شود.
-- **فقط تغییرات ارسال می‌شود**، نه کل شیت — پس هزینه‌اش به اندازه‌ی کارِ انجام‌شده است، نه به اندازه‌ی
-  شیت ضربدر تعداد tick.
-- **در شمارنده‌ی «در انتظار ارسال» شمرده نمی‌شود.** آن عدد یعنی «کاری که هنوز روی سرور نیست»، و یک
-  راند در حال انجام همیشه چنین چیزی دارد. به‌جایش «آخرین ارسال پیشرفت به سرور» در صفحه‌ی تکمیل
-  نمایش داده می‌شود.
-- **آفلاین هیچ فرقی نمی‌کند.** گزارش در صف می‌ماند و با برگشت شبکه ارسال می‌شود.
-- **پاسخ «پرسش‌های این کار» بلافاصله ارسال می‌شود.** ذخیره‌ی دارایی‌ها با tick بعدی گزارش می‌شود،
-  ولی «ذخیره پرسش‌ها» اگر دستگاه آنلاین باشد همان لحظه به سرور می‌رود و زیر دکمه نوشته می‌شود که
-  پاسخ‌ها در صف‌اند، به سرور رسیده‌اند یا سرور آن‌ها را نپذیرفته است.
+- Progress has a separate queue. A rejected update leaves local readings and normal final delivery intact.
+- Each tick sends only changes. Pending progress is excluded from the pending submissions count. The fill page shows when progress last reached the server.
+- Offline changes stay queued until connectivity returns.
+- Saving round-level questions sends them immediately when online. The status below the button shows queued, delivered or refused.
 
-جزئیات: [docs/sync.md](docs/sync.md) و در بک‌اند `docs/log-sheets.md` §3.5.
+See [sync.md](docs/sync.md) and the backend's [log-sheet guide](../backend-offline-first/docs/log-sheets.md), §3.5.
 
 ---
 

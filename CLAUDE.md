@@ -1,5 +1,7 @@
 # Read this first
 
+Write documentation and code comments in English in both repositories. Preserve Persian verbatim when it is the actual value being documented or tested, such as a UI label, error message, operator input or stored sample. Explain those values in English.
+
 ## Engineering and documentation contract
 
 For every change, follow the dependency boundaries in [docs/architecture.md](docs/architecture.md). Keep business rules in their owning module and reuse its validation. Use descriptive names, small cohesive functions and explicit error handling. Review access scope, sensitive data in logs and storage, bounded I/O, memory use and performance on representative data. Add or update regression tests for changed behavior, including failure, retry and older data where applicable.
