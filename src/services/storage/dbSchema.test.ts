@@ -22,6 +22,7 @@ const EXPECTED_STORES = [
   'attachments',
   'fieldDefinitions',
   'formDefinitions',
+  'formAssetDirectory',
   'formSubmissions',
   'locations',
   'logSheetTemplates',
@@ -93,7 +94,7 @@ describe('IndexedDB schema', () => {
     // block is a decision with consequences on every tablet — a forced upgrade that cannot be
     // rolled back — so it should take a deliberate edit here, in a file whose whole subject is
     // the schema, rather than passing silently because the check said "1 or more".
-    expect(db.verno).toBe(5)
+    expect(db.verno).toBe(6)
   })
 
   it('declares exactly the stores the app uses', () => {

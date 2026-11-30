@@ -1,6 +1,8 @@
 import { Autocomplete, Box, Button, Chip, TextField } from '@mui/material'
 import { useEffect, useMemo, useRef, useState, type HTMLAttributes } from 'react'
 import { availability, searchList, type LookupAvailability } from '@/services/lookups/lookupStore'
+import { searchLookupItems } from '@/services/api'
+import { ScanFieldAdornment } from './ScanFieldAdornment'
 import { refreshLookup } from '@/services/lookups/lookupSync'
 import {
   COMBOBOX_POPPER_STRATEGY,
@@ -71,6 +73,9 @@ export interface LookupFieldInputProps {
   disabled?: boolean
   /** `validation.lookupAcceptsUnlistedCode` — offer «use this code» when a search finds nothing. */
   acceptsUnlistedCode?: boolean
+  /** Explicit ONLINE: search the server and do not use the device lease. */
+  onlineOnly?: boolean
+  scan?: import('@/services/scan/scanFieldFill').ScanFieldConfig | null
 }
 
 /** The «use this code» row — not an item of the list, so it carries a marker of its own. */
@@ -104,7 +109,9 @@ export function LookupFieldInput({
   error,
   disabled,
   acceptsUnlistedCode = false,
-  parentCodes
+  parentCodes,
+  onlineOnly = false,
+  scan
 }: LookupFieldInputProps) {
   const parentKey = parentCodes == null ? null : [...parentCodes].sort().join('\u0000')
   const previousParent = useRef(parentKey)
@@ -136,9 +143,13 @@ export function LookupFieldInput({
       setMode('absent')
       return
     }
+    if (onlineOnly) {
+      setMode('ready')
+      return
+    }
     void availability(listCode).then(a => { if (!cancelled) setMode(a) })
     return () => { cancelled = true }
-  }, [listCode, generation])
+  }, [listCode, generation, onlineOnly])
 
   const refresh = async () => {
     if (!listCode || refreshing) return
@@ -155,6 +166,29 @@ export function LookupFieldInput({
   }
 
   useEffect(() => {
+    if (onlineOnly) {
+      if (!listCode || !input.trim()) {
+        setOptions([])
+        return
+      }
+      const ticket = ++latest.current
+      let cancelled = false
+      const timer = setTimeout(() => {
+        void searchLookupItems(listCode, input).then(found => {
+          if (cancelled || ticket !== latest.current) return
+          setProblem(null)
+          setOptions((found ?? []).filter(item => item.active !== false).map(item => ({
+            code: item.code,
+            label: item.label
+          })))
+        }).catch(() => {
+          if (cancelled || ticket !== latest.current) return
+          setOptions([])
+          setProblem('این فهرست فقط وقتی سرور سایت در دسترس است جستجو می‌شود.')
+        })
+      }, 150)
+      return () => { clearTimeout(timer); cancelled = true }
+    }
     if (mode !== 'ready' || !listCode) {
       setOptions([])
       return
@@ -174,10 +208,10 @@ export function LookupFieldInput({
       })
     }, 150)
     return () => { clearTimeout(timer); cancelled = true }
-  }, [mode, listCode, input, generation, parentKey])
+  }, [mode, listCode, input, generation, parentKey, onlineOnly])
 
   const searching = mode === 'ready'
-  const unlistedCode = searching ? unlistedCodeFor(input, options.length, acceptsUnlistedCode) : null
+  const unlistedCode = searching && !onlineOnly ? unlistedCodeFor(input, options.length, acceptsUnlistedCode) : null
   const shownOptions: Option[] = unlistedCode ? [{ code: unlistedCode, unlisted: true }] : options
 
   const commit = (next: LookupChoiceValue[]) => {
@@ -215,6 +249,7 @@ export function LookupFieldInput({
   const helper = (parentCodes?.length === 0 ? 'ابتدا والد را انتخاب کنید.' : undefined) ?? error
     ?? problem
     ?? refreshNote
+    ?? (onlineOnly ? 'جستجو از سرور سایت انجام می‌شود و فهرست روی دستگاه نمی‌ماند.' : undefined)
     ?? (showLookupAvailabilityHint(mode)
       ? AVAILABILITY_TEXT[mode as Exclude<LookupAvailability, 'ready'>]
       : undefined)
@@ -255,6 +290,15 @@ export function LookupFieldInput({
         error={!!error || !!problem}
         helperText={helper}
         inputProps={{ ...(params as { inputProps?: object }).inputProps, dir: 'auto' }}
+        InputProps={{
+          ...(params as { InputProps?: object }).InputProps,
+          endAdornment: (
+            <>
+              {(params as { InputProps?: { endAdornment?: unknown } }).InputProps?.endAdornment as never}
+              {scan ? <ScanFieldAdornment config={scan} onValue={setInput} onError={setProblem} /> : null}
+            </>
+          )
+        }}
       />
     ),
     // Absolute popper hangs past the end of a window-scrolled form and the page jumps when it
@@ -264,7 +308,7 @@ export function LookupFieldInput({
 
   // Online only, and only when there is a list to ask for. Offline the field already says why it
   // has nothing and takes a code.
-  const refreshButton = listCode && typeof navigator !== 'undefined' && navigator.onLine ? (
+  const refreshButton = !onlineOnly && listCode && typeof navigator !== 'undefined' && navigator.onLine ? (
     <Button size="small" variant="text" onClick={() => void refresh()} disabled={refreshing || disabled}
       sx={{ mt: 0.5, alignSelf: 'flex-start' }}>
       {refreshing ? 'در حال به‌روزرسانی فهرست…' : 'به‌روزرسانی فهرست'}

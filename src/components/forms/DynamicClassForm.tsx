@@ -35,8 +35,10 @@ import {
 } from '@/utils/signatureVerdict'
 import { LocationFieldInput } from './LocationFieldInput'
 import { LookupFieldInput } from './LookupFieldInput'
+import { AssetFieldInput } from './AssetFieldInput'
 import { isLookupDataType, isLookupMulti, lookupChoices, lookupDisplayValue } from '@/utils/lookupValue'
-import { scanFieldConfig } from '@/services/scan/scanFieldFill'
+import { assetDisplay, isAssetBlank, isAssetDataType } from '@/utils/assetValue'
+import { identityScanConfig, scanFieldConfig } from '@/services/scan/scanFieldFill'
 import { formatCoordinate, parseCoordinate } from '@/services/device/geolocation'
 import { dateTimeBoundsError } from '@/utils/dateTimeBounds'
 import { DateTimeFieldInput } from './DateTimeFieldInput'
@@ -123,6 +125,10 @@ function formatReadOnlyValue(def: FieldDefinition, val: unknown): { value: strin
     return { value: lookupDisplayValue(val) ?? '—' }
   }
 
+  if (isAssetDataType(def.dataType)) {
+    return { value: assetDisplay(val) ?? '—' }
+  }
+
   const options = normalizeFieldOptions(def.validation?.options)
 
   if (def.dataType === 'checkbox') {
@@ -178,6 +184,12 @@ export function buildValidationRules(def: FieldDefinition): RegisterOptions {
   if (isLookupDataType(def.dataType)) {
     return def.required
       ? { validate: value => lookupChoices(value).length > 0 || 'این فیلد الزامی است' }
+      : {}
+  }
+
+  if (isAssetDataType(def.dataType)) {
+    return def.required
+      ? { validate: value => !isAssetBlank(value) || 'این فیلد الزامی است' }
       : {}
   }
 
@@ -278,6 +290,8 @@ interface DynamicClassFormProps {
      */
     assetId?: string
   }
+  /** Form whose asset fields should search. Absent on a log sheet, which has no asset questions. */
+  formDefinitionId?: string
   /**
    * Where this form's signatures stand (backend roadmap §32): the server's verdicts and this
    * device's baselines, keyed by `owner` — `"sheet"` for the round's own questions, the asset id
@@ -381,6 +395,7 @@ export function DynamicClassForm({
   readOnlyValues,
   attachmentContext,
   signatureContext,
+  formDefinitionId
 }: DynamicClassFormProps) {
   // Memoised, and that is load-bearing rather than tidy: `DynamicFormField` watches an ARRAY of
   // names built from the gate plan, and react-hook-form keys its subscription effect on that
@@ -562,7 +577,32 @@ export function DynamicClassForm({
                   listCode={def.validation?.lookupList}
                   parentCodes={lookupParentCodes(def, sorted, answers)}
                   acceptsUnlistedCode={def.validation?.lookupAcceptsUnlistedCode === true}
+                  onlineOnly={def.validation?.capture === 'ONLINE'}
+                  scan={readOnly ? undefined : identityScanConfig(def)}
                   multi={isLookupMulti(def.dataType)}
+                  value={f.value}
+                  onChange={f.onChange}
+                  error={error}
+                />
+              )}
+            />
+          )
+        }
+
+        if (isAssetDataType(def.dataType)) {
+          return (
+            <Controller
+              key={fieldName}
+              name={fieldName}
+              control={control}
+              rules={rules}
+              render={({ field: f }) => (
+                <AssetFieldInput
+                  label={def.label + (def.required ? ' *' : '')}
+                  formId={formDefinitionId}
+                  fieldKey={def.key}
+                  onlineOnly={def.validation?.capture !== 'OFFLINE'}
+                  scan={readOnly ? undefined : identityScanConfig(def)}
                   value={f.value}
                   onChange={f.onChange}
                   error={error}

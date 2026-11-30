@@ -4,6 +4,7 @@ import type { FieldDefinition } from '@/types/sync'
 import { sheetFieldDefinitions } from '@/utils/sheetFieldDefinitions'
 import { entryLimitError } from '@/utils/fieldValidation'
 import { isLookupDataType, lookupChoices } from '@/utils/lookupValue'
+import { isAssetBlank, isAssetDataType } from '@/utils/assetValue'
 import { isUsableDateTime } from '@/utils/dateTimeValue'
 
 /**
@@ -33,6 +34,7 @@ import { isUsableDateTime } from '@/utils/dateTimeValue'
 export function isFieldValueBlank(value: unknown, dataType: string | undefined): boolean {
   // A reference-list answer: blank when it names no code (backend FormDataValidationSupport).
   if (isLookupDataType(dataType)) return lookupChoices(value).length === 0
+  if (isAssetDataType(dataType)) return isAssetBlank(value)
   if (value === undefined || value === null) return true
   if (typeof value === 'string') return value.trim() === ''
   if (Array.isArray(value)) return value.length === 0

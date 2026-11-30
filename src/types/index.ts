@@ -76,6 +76,7 @@ export type FormFieldType =
   // Backend roadmap §31 Phase 2 — rendered by LookupFieldInput, never by DynamicFormField.
   | 'lookup'
   | 'lookupmulti'
+  | 'asset'
 
 export interface FormFieldOption {
   value: string

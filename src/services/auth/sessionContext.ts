@@ -4,6 +4,7 @@
  */
 
 import { clearAllLookups } from '@/services/lookups/lookupStore'
+import { clearAssetDirectories } from '@/services/forms/formAssetDirectory'
 import { clearRequiredFormLookups } from '@/services/forms/formLookups'
 import { v4 as uuidv4 } from 'uuid'
 import { db } from '@/services/storage/db'
@@ -263,6 +264,7 @@ export async function clearUserSessionContext(): Promise<void> {
   // Nothing recorded is lost: each answer carries its own label, and drafts, finals and
   // signature bytes are not in these stores.
   await clearAllLookups()
+  await clearAssetDirectories()
   await clearRequiredFormLookups()
 }
 

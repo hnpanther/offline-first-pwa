@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { scanFieldConfig, scannedFieldValue, supportsScanFill } from '@/services/scan/scanFieldFill'
+import { identityScanConfig, scanFieldConfig, scannedFieldValue, supportsScanFill } from '@/services/scan/scanFieldFill'
 import { toBatchPayload } from '@/services/sync/logSheetSync'
 import type { FieldDefinition } from '@/types/sync'
 import type { LogSheet } from '@/types'
@@ -153,5 +153,24 @@ describe('the stored shape', () => {
 
     expect(payload.entries?.[0].entrySource).toBe('PWA_MANUAL')
     expect(payload.entries?.[0].manualEntry).toBe(true)
+  })
+})
+
+describe('identity scan for a lookup or an asset', () => {
+  it('does not change the text-field scan config', () => {
+    const text = field({ dataType: 'text', validation: { scan: { sources: ['QR'] } } })
+    expect(scanFieldConfig(text)?.sources).toEqual(['QR'])
+    expect(identityScanConfig(text)).toBeNull()
+  })
+
+  it('reads the same scan object for lookup and asset without a serial check', () => {
+    for (const dataType of ['lookup', 'asset'] as const) {
+      const config = identityScanConfig(field({
+        dataType,
+        validation: { scan: { sources: ['NFC', 'BARCODE'] } }
+      }))
+      expect(config?.sources).toEqual(['NFC', 'BARCODE'])
+    }
+    expect(identityScanConfig(field({ dataType: 'lookup' }))).toBeNull()
   })
 })

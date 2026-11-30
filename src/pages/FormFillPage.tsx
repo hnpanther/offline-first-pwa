@@ -414,6 +414,7 @@ export function FormFillPage() {
       ) : (
         <DynamicClassForm
           fields={fields}
+          formDefinitionId={definition?.id}
           control={form.control}
           errors={fieldErrors}
           readOnly={readOnly}

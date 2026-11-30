@@ -35,6 +35,24 @@ class AppDatabase extends Dexie {
   formDefinitions!: Table<CachedFormDefinition>
   /** Ad-hoc form drafts / submissions — separate carrier from log sheets (V5). */
   formSubmissions!: Table<LocalFormSubmission>
+  /**
+   * Offline equipment for an asset form field (V6). A cache, not work: cleared on sign-out
+   * and never part of the unsynced-work count. Lookup lists stay in their own stores.
+   */
+  formAssetDirectory!: Table<{
+    id: string
+    formId: string
+    fieldKey: string
+    assets: Array<{
+      assetId: number
+      code: string
+      label: string
+      tag?: string | null
+      classId?: number | null
+      positionId?: number | null
+    }>
+    syncedAt: number
+  }>
 
   constructor() {
     super(DB_NAME)
@@ -263,6 +281,36 @@ class AppDatabase extends Dexie {
       lookupItems: 'id, listId',
       formDefinitions: 'id, code',
       formSubmissions: 'id, localId, serverId, formDefinitionId, status, syncStatus, createdByUserId, createdAt'
+    })
+
+    /**
+     * Version 6 — offline equipment directory for an asset form field.
+     *
+     * One new store. Lookup paging, log sheets and form submissions are unchanged. No upgrade
+     * callback: existing rows are not rewritten. The store is a cache and is cleared on sign-out.
+     */
+    this.version(6).stores({
+      assetClasses: 'id, createdAt',
+      assetEntries: 'id, nfcTagId, nfcSerial, classId, subFunctionId',
+      locations: 'id, code, parentId',
+      plantSystems: 'id, code, locationId',
+      mainFunctions: 'id, code, systemId, locationId',
+      subFunctions: 'id, code, tag, mainFunctionId, systemId, locationId',
+      logSheetTemplates: 'id, scopeType, scopeId',
+      logSheets: 'id, localId, serverId, templateId, status, createdAt',
+      settings: 'key',
+      fieldDefinitions: 'id, classId, order',
+      syncMeta: 'key',
+      operationalUnits: 'id, code, parentId',
+      logSheetUserArchives: 'id, serverId, userId',
+      nfcFaultReports: 'id, logSheetServerId, assetId, syncStatus, createdAt',
+      attachments:
+        'id, logSheetLocalId, logSheetServerId, formSubmissionLocalId, formSubmissionId, assetId, fieldKey, syncStatus, createdAt',
+      lookupLists: 'id',
+      lookupItems: 'id, listId',
+      formDefinitions: 'id, code',
+      formSubmissions: 'id, localId, serverId, formDefinitionId, status, syncStatus, createdByUserId, createdAt',
+      formAssetDirectory: 'id, formId'
     })
   }
 }

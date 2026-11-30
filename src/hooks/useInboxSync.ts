@@ -6,6 +6,7 @@ import { mergeInboxIntoLocalSheets } from '@/services/sync/logSheetSync'
 import { syncManager } from '@/services/sync'
 import { pullBootstrapIfStale, waitForBootstrapInFlight } from '@/services/sync/pullBootstrap'
 import { pullFillableForms } from '@/services/sync/formCatalogSync'
+import { pullAssetDirectories } from '@/services/forms/formAssetDirectory'
 import { pullOwnFormHistory } from '@/services/sync/formHistorySync'
 import { loadRequiredFormLookups, loginLookupLease } from '@/services/forms/formLookups'
 import { saveInboxSnapshot, loadInboxSnapshot } from '@/services/storage/inboxCache'
@@ -55,6 +56,9 @@ export async function pullAndMergeInbox(setInbox: SetInbox): Promise<void> {
     await syncRequiredLookups(
       loginLookupLease(requiredFromBundles(assigned), formLookups)
     )
+    // After lookup paging, in its own function that swallows errors. An asset-directory
+    // failure must not change which lists were downloaded.
+    await pullAssetDirectories()
   }
   const syncAt = Date.now()
   await saveInboxSnapshot({

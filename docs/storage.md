@@ -19,7 +19,7 @@ Dexie sits on top because raw IndexedDB's cursor API is unusable at this scale.
 
 ## The stores
 
-Current version: **5**.
+Current version: **6**.
 
 | Version | What |
 |---|---|
@@ -28,6 +28,7 @@ Current version: **5**.
 | 3 | `createdByUserId` backfill on attachments (no store change) |
 | 4 | `lookupLists` + `lookupItems` |
 | 5 | `formDefinitions` + `formSubmissions`; attachment indexes `formSubmissionLocalId`, `formSubmissionId` |
+| 6 | `formAssetDirectory` — cache of equipment for an offline asset form field. Cleared on sign-out. Not unsynced work. Lookup stores are unchanged |
 
 ### Server-owned reference data
 

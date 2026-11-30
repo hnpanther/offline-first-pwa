@@ -68,6 +68,10 @@ export type FieldDataType =
   // utils/lookupValue.ts and services/lookups.
   | 'lookup'
   | 'lookupmulti'
+  // One piece of equipment. The stored answer is an object the server stamps
+  // ({ assetId, code, label, tag, resolution }), never a bare string. A class parameter
+  // cannot be this type: it already belongs to the asset being read.
+  | 'asset'
 
 export interface FieldValidationRange {
   min?: number
@@ -234,6 +238,15 @@ export interface FieldValidation {
   dateTimeRange?: { min?: number; max?: number }
   dateTimeRelative?: { beforeMinutes?: number; afterMinutes?: number }
   lookupList?: string
+  /**
+   * ONLINE means a lookup is searched live and left out of the device lease. Absent keeps
+   * today's lease. An asset field downloads a directory only when this is OFFLINE.
+   */
+  capture?: 'ONLINE' | 'OFFLINE'
+  /** Equipment an asset field may name. Online search and the offline copy use the same value. */
+  assetCoverage?: 'HIERARCHY' | 'TEMPLATES' | 'BOTH'
+  /** With an offline asset field, also keep class parameters and bands on the tablet. */
+  assetIncludeDefinitions?: boolean
   /**
    * The picker may record a code its list does not offer (backend roadmap §31, «A code the device
    * copy does not have yet»): when a search finds nothing, one explicit row «استفاده از کد «…»».

@@ -1,0 +1,72 @@
+import 'fake-indexeddb/auto'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { db } from '@/services/storage/db'
+import { clearAssetDirectories, pullAssetDirectories, searchAssetDirectory } from '@/services/forms/formAssetDirectory'
+
+vi.mock('@/services/api', () => ({
+  fetchAssetDirectoryPage: vi.fn()
+}))
+
+import { fetchAssetDirectoryPage } from '@/services/api'
+
+describe('asset directory cache', () => {
+  beforeEach(async () => {
+    await db.formAssetDirectory.clear()
+    await db.formDefinitions.clear()
+    vi.mocked(fetchAssetDirectoryPage).mockReset()
+  })
+
+  it('downloads only an offline asset field and leaves lookup stores alone', async () => {
+    await db.formDefinitions.put({
+      id: '7',
+      code: 'F',
+      title: 'فرم',
+      active: true,
+      subjectUnitIds: [],
+      fetchedAt: 1,
+      requiredLookups: [],
+      fields: [
+        { id: '1', classId: '', key: 'who', label: 'who', dataType: 'lookup', order: 0, version: 1, required: false, deleted: false, synced: true, createdAt: 0, updatedAt: 0, validation: { capture: 'ONLINE', lookupList: 'people' } },
+        { id: '2', classId: '', key: 'pump', label: 'pump', dataType: 'asset', order: 1, version: 1, required: false, deleted: false, synced: true, createdAt: 0, updatedAt: 0, validation: { capture: 'OFFLINE', assetCoverage: 'HIERARCHY' } },
+        { id: '3', classId: '', key: 'online', label: 'online', dataType: 'asset', order: 2, version: 1, required: false, deleted: false, synced: true, createdAt: 0, updatedAt: 0, validation: { capture: 'ONLINE' } }
+      ]
+    })
+    vi.mocked(fetchAssetDirectoryPage).mockResolvedValue({
+      assets: [{ assetId: 9, code: 'P-1', label: 'پمپ' }],
+      nextAfterId: 9,
+      hasMore: false
+    })
+
+    await pullAssetDirectories()
+
+    expect(fetchAssetDirectoryPage).toHaveBeenCalledTimes(1)
+    expect(fetchAssetDirectoryPage).toHaveBeenCalledWith('7', 'pump', 0, undefined)
+    expect(await searchAssetDirectory('7', 'pump', 'پمپ')).toHaveLength(1)
+    expect(await db.lookupLists.count()).toBe(0)
+  })
+
+  it('does not throw when the directory request fails', async () => {
+    await db.formDefinitions.put({
+      id: '7',
+      code: 'F',
+      title: 'فرم',
+      active: true,
+      subjectUnitIds: [],
+      fetchedAt: 1,
+      requiredLookups: [],
+      fields: [
+        { id: '2', classId: '', key: 'pump', label: 'pump', dataType: 'asset', order: 1, version: 1, required: false, deleted: false, synced: true, createdAt: 0, updatedAt: 0, validation: { capture: 'OFFLINE' } }
+      ]
+    })
+    vi.mocked(fetchAssetDirectoryPage).mockRejectedValue(new Error('offline'))
+    await expect(pullAssetDirectories()).resolves.toBeUndefined()
+  })
+
+  it('is cleared with the session cache', async () => {
+    await db.formAssetDirectory.put({
+      id: '7:pump', formId: '7', fieldKey: 'pump', assets: [], syncedAt: 1
+    })
+    await clearAssetDirectories()
+    expect(await db.formAssetDirectory.count()).toBe(0)
+  })
+})

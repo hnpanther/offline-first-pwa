@@ -299,6 +299,57 @@ export async function fetchLookupPage(
   return apiClient.get<LookupDevicePage>(`/api/lookups/${encodeURIComponent(code)}/items?${query}`, signal)
 }
 
+/** Live search of a reference list. Does not download or page the lease. */
+export async function searchLookupItems(
+  code: string,
+  q: string,
+  signal?: AbortSignal
+): Promise<Array<{ code: string; label: string; active: boolean }>> {
+  const query = `q=${encodeURIComponent(q)}`
+  return apiClient.get(`/api/lookups/${encodeURIComponent(code)}/search?${query}`, signal)
+}
+
+export interface AssetFieldHit {
+  assetId: number
+  code: string
+  label: string
+  tag?: string | null
+  classId?: number | null
+  positionId?: number | null
+}
+
+export interface AssetDirectoryPage {
+  assets: AssetFieldHit[]
+  definitions?: Record<string, unknown>
+  nextAfterId: number
+  hasMore: boolean
+}
+
+export async function searchFormAssets(
+  formId: string,
+  fieldKey: string,
+  q: string,
+  signal?: AbortSignal
+): Promise<AssetFieldHit[]> {
+  const query = `q=${encodeURIComponent(q)}`
+  return apiClient.get(
+    `/api/forms/${encodeURIComponent(formId)}/fields/${encodeURIComponent(fieldKey)}/assets?${query}`,
+    signal
+  )
+}
+
+export async function fetchAssetDirectoryPage(
+  formId: string,
+  fieldKey: string,
+  afterId: number,
+  signal?: AbortSignal
+): Promise<AssetDirectoryPage> {
+  return apiClient.get(
+    `/api/forms/${encodeURIComponent(formId)}/fields/${encodeURIComponent(fieldKey)}/assets?afterId=${afterId}&limit=100`,
+    signal
+  )
+}
+
 export async function claimLogSheet(
   serverId: number | string,
   signal?: AbortSignal

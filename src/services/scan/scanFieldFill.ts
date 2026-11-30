@@ -85,3 +85,29 @@ export function scannedFieldValue(payload: string | null | undefined): string | 
   const value = (payload ?? '').trim()
   return value.length > 0 ? value : null
 }
+
+/** Lookup and asset fields identify a row from a scan. They do not store the raw payload. */
+export function supportsIdentityScan(dataType: string | undefined): boolean {
+  return dataType === 'lookup' || dataType === 'lookupmulti' || dataType === 'asset'
+}
+
+/**
+ * Scan readers for a lookup or asset field. Separate from {@link scanFieldConfig} so a text
+ * field's stored shape and tests stay exactly as they are. The payload is a code or a tag;
+ * it never goes through the round's asset matcher and the chip serial is not checked.
+ */
+export function identityScanConfig(field: FieldDefinition | undefined): ScanFieldConfig | null {
+  if (!field || !supportsIdentityScan(field.dataType)) return null
+  const raw = (field.validation as { scan?: unknown } | undefined)?.scan
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const declared = (raw as { sources?: unknown }).sources
+  if (!Array.isArray(declared)) return null
+  const sources: ScanFieldSource[] = []
+  for (const candidate of declared) {
+    if (typeof candidate !== 'string') continue
+    const name = candidate.trim().toUpperCase() as ScanFieldSource
+    if (KNOWN.includes(name) && !sources.includes(name)) sources.push(name)
+  }
+  if (sources.length === 0) return null
+  return { sources, manual: (raw as { manual?: unknown }).manual !== false }
+}

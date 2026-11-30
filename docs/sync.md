@@ -445,6 +445,16 @@ closed until that form's own lists are on the device. Sign-out deletes those cop
 stores — and deletes the `requiredFormLookups` key. Drafts, queued finals and signature bytes
 stay.
 
+**Asset directory:** after that lookup pass, `pullAssetDirectories` reads cached form
+definitions and downloads a directory only for an asset field whose capture is `OFFLINE`.
+It is a separate request (`GET /api/forms/{id}/fields/{key}/assets`) and a separate Dexie
+store (`formAssetDirectory`, version 6). It does not page `GET /api/lookups/{code}/items`
+and it does not call `syncRequiredLookups`. A failure is logged and swallowed. Sign-out
+clears the store with `clearAssetDirectories`. An online-only asset or lookup field searches
+live and, when the site server cannot be reached, says so instead of inventing an answer.
+A scan on those fields is a code or a tag; it does not check a chip serial and it does not
+use the round's asset matcher.
+
 **History:** The PWA merges pages from `GET /api/form-submissions/changes` and commits each page with its per-user checkpoint. Submitted, approved and voided filings, and a final the server refused, are listed under سوابق فرم‌ها (`/forms/history`),
 separate from open drafts. A draft with unsynced edits, and a final the server has not accepted,
 are not overwritten by that merge. The name on the card and on the fill page is
