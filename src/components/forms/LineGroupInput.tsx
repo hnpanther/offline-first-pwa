@@ -67,6 +67,7 @@ export function LineGroupInput({
 }: Props) {
   const columns = validation?.columns ?? []
   const readingKey = columns.find(column => column.followsParameter)?.key ?? 'parameterValue'
+  const extraColumns = columns.filter(column => !column.followsParameter && column.key !== readingKey)
   const rows = rowsOf(value)
   const max = validation?.maxRows ?? 20
   const assetParameters = validation?.lineKind === 'ASSET_PARAMETERS'
@@ -130,10 +131,17 @@ export function LineGroupInput({
             <Box component="thead">
               <Box component="tr">
                 {assetParameters && <Box component="th">پارامتر</Box>}
-                <Box component="th">مقدار</Box>
-                <Box component="th">واحد</Box>
-                <Box component="th">بازه</Box>
-                <Box component="th">وضعیت</Box>
+                {assetParameters
+                  ? <Box component="th">مقدار</Box>
+                  : columns.map(column => (
+                    <Box component="th" key={column.key}>{column.label || column.key}</Box>
+                  ))}
+                {assetParameters && extraColumns.map(column => (
+                  <Box component="th" key={column.key}>{column.label || column.key}</Box>
+                ))}
+                {assetParameters && <Box component="th">واحد</Box>}
+                {assetParameters && <Box component="th">بازه</Box>}
+                {assetParameters && <Box component="th">وضعیت</Box>}
               </Box>
             </Box>
             <Box component="tbody">
@@ -166,13 +174,28 @@ export function LineGroupInput({
                         {String(row.parameterLabel ?? row.parameterKey ?? 'ردیف')}
                       </Box>
                     )}
-                    <Box component="td">{readingText(parameter, raw)}</Box>
-                    <Box component="td">{String(row.parameterUnit ?? parameter?.unit ?? '')}</Box>
-                    <Box component="td" sx={{ color: 'text.secondary' }}>{range}</Box>
-                    <Box component="td">
-                      {tone === 'danger' ? 'خطر' : tone === 'warning' ? 'هشدار'
-                        : kind === 'choice' && range ? 'عادی' : range ? 'در بازه' : '—'}
-                    </Box>
+                    {assetParameters
+                      ? <Box component="td">{readingText(parameter, raw)}</Box>
+                      : columns.map(column => (
+                        <Box component="td" key={column.key}>
+                          {parameterReadingText(column.dataType, row[column.key])}
+                        </Box>
+                      ))}
+                    {assetParameters && extraColumns.map(column => (
+                      <Box component="td" key={column.key}>
+                        {parameterReadingText(column.dataType, row[column.key])}
+                      </Box>
+                    ))}
+                    {assetParameters && (
+                      <Box component="td">{String(row.parameterUnit ?? parameter?.unit ?? '')}</Box>
+                    )}
+                    {assetParameters && <Box component="td" sx={{ color: 'text.secondary' }}>{range}</Box>}
+                    {assetParameters && (
+                      <Box component="td">
+                        {tone === 'danger' ? 'خطر' : tone === 'warning' ? 'هشدار'
+                          : kind === 'choice' && range ? 'عادی' : range ? 'در بازه' : '—'}
+                      </Box>
+                    )}
                   </Box>
                 )
               })}

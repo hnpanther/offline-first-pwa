@@ -43,6 +43,8 @@ import { listKey } from '@/services/lookups/lookupStore'
 import { formFilingUnits, defaultFilingUnit } from '@/utils/formFilingUnits'
 import { offlineFormFillBlocked } from '@/utils/formFillGate'
 import { persianFormTitle } from '@/utils/persianFormTitle'
+import { useNFC } from '@/hooks/useNFC'
+import { offerTagToField, releaseFieldTagClaim } from '@/services/scan/nfcFieldCapture'
 import { useAppStore } from '@/store'
 import { hasPlantWideScope } from '@/types/auth'
 import type { CachedFormDefinition, LocalFormSubmission, OperationalUnit } from '@/types'
@@ -71,6 +73,16 @@ export function FormFillPage() {
   const [fillBlocked, setFillBlocked] = useState(false)
 
   const readOnly = submission?.status === 'submitted' || fillBlocked
+  // A form has no round asset list. The field claims the next tag, but nothing else on this
+  // page was watching the reader, so the button spun after a successful read. The round page
+  // already hands the tag to the claim; this is that same hand-off.
+  const { lastTag, isScanning } = useNFC()
+  const setLastScannedTag = useAppStore(s => s.setLastScannedTag)
+  useEffect(() => {
+    if (!lastTag || !isScanning) return
+    if (offerTagToField(lastTag)) setLastScannedTag(null)
+  }, [lastTag, isScanning, setLastScannedTag])
+  useEffect(() => () => releaseFieldTagClaim(), [])
 
   const form = useForm<Record<string, unknown>>({
     defaultValues: {},

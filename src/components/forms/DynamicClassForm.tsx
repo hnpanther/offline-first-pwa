@@ -131,6 +131,11 @@ function formatReadOnlyValue(def: FieldDefinition, val: unknown): { value: strin
     return { value: assetDisplay(val) ?? '—' }
   }
 
+  if (def.dataType === 'lines') {
+    const count = Array.isArray(val) ? val.length : 0
+    return { value: count === 0 ? '—' : `${count} ردیف` }
+  }
+
   const options = normalizeFieldOptions(def.validation?.options)
 
   if (def.dataType === 'checkbox') {
@@ -492,6 +497,26 @@ export function DynamicClassForm({
                   value={rawValue}
                   onChange={() => {}}
                   readOnly
+                />
+              </Box>
+            )
+          }
+
+          // A line group is a list of row objects. The generic formatter would print that list
+          // as `[object Object]`. The same table used while filling shows each parameter.
+          if (def.dataType === 'lines') {
+            return (
+              <Box key={def.key} sx={{ py: 1.25, px: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}>
+                <LineGroupInput
+                  label={def.label}
+                  formId={formDefinitionId}
+                  fieldKey={def.key}
+                  validation={def.validation}
+                  assetValue={readOnlyValues[def.validation?.assetFieldKey ?? '']}
+                  attachmentContext={attachmentContext}
+                  readOnly
+                  value={rawValue}
+                  onChange={() => {}}
                 />
               </Box>
             )

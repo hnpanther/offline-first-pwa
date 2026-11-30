@@ -419,7 +419,8 @@ if (hasPermission(session, PERM_FORMS_DRAFT)) {
 - Ownership is `createdByUserId` (shared tablet).
 - Once the server answers `OK` with a `submissionId`, `bindAttachmentsToServerForm` stamps
   form-owned media so the attachment queue can upload.
-- لغو marks `pendingDiscard` before the row is deleted. The draft lane discards first.
+- لغو پیش‌نویس deletes the author's draft on the server as well. It does not submit the filing.
+  The tablet marks `pendingDiscard` before the row is deleted. The draft lane discards first.
   A save that returns while that flag is set calls `POST /api/forms/drafts/discard` for the
   id it just created and does not leave the filing for the final-submit lane. A local final
   that has not reached the server is turned back into that discard. A filing the server
@@ -459,9 +460,11 @@ parameter briefs are kept on that row (no schema version change). It does not pa
 logged and swallowed. Sign-out clears the store with `clearAssetDirectories`. While the
 device is offline, a field that is not online-only searches that directory immediately.
 An online-only asset or lookup field searches live and, when the site server cannot be
-reached, says so instead of inventing an answer. A scan on those fields is a code or a tag;
-the one exact match is stored as the asset answer. Several matches are not guessed. It
-does not check a chip serial and it does not use the round's asset matcher.
+reached, says so instead of inventing an answer. A scan on those fields is a code or a tag. On a form, the fill page hands the NFC read to
+the field that asked for it; without that hand-off the button keeps spinning after a
+successful read. QR and barcode write the field directly. An asset scan stores the one
+exact match. Several matches are not guessed. It does not check a chip serial and it does
+not use the round's asset matcher.
 
 **Line groups:** a form field of type `lines` is a list of rows. A lookup or asset column
 uses the same `capture` flag as a header field. An offline asset column is another
