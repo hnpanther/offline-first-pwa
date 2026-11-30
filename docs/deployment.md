@@ -759,6 +759,13 @@ The install is a one-time cost paid where there is a network; the offline render
 **Do not lower `maximumFileSizeToCacheInBytes` to trim the precache.** Anything it excludes is
 simply missing offline, silently — the app installs successfully and then fails somewhere else.
 
+**`npm run build:apk` still succeeds when Rollup prints "Some chunks are larger than 500 kB".**
+That line is the default `build.chunkSizeWarningLimit`, measured after minification and before
+gzip. The chunk over the line is the application file `assets/index-*.js`. Splitting it with a
+dynamic `import()`, or raising the limit, does not shrink the install: the service worker
+precaches every chunk before the app can be used. The ZXing `.wasm` file is larger and is not
+this warning.
+
 ### If it is still slow after both
 
 Then it is not the payload. Check, in this order:
