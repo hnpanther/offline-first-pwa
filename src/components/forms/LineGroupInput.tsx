@@ -4,6 +4,7 @@ import { v4 as uuidv4 } from 'uuid'
 import { fetchLineParameters, type ClassParameterHit } from '@/services/api'
 import type { FieldValidation, LineColumn } from '@/types/sync'
 import { AssetFieldInput } from './AssetFieldInput'
+import { parameterBand, parameterSeverity } from './parameterReading'
 import { AttachmentFieldInput } from './AttachmentFieldInput'
 import { LookupFieldInput } from './LookupFieldInput'
 
@@ -59,6 +60,7 @@ export function LineGroupInput({
   label, formId, fieldKey, validation, assetValue, attachmentContext, readOnly, value, onChange, error
 }: Props) {
   const columns = validation?.columns ?? []
+  const readingKey = columns.find(column => column.followsParameter)?.key ?? 'parameterValue'
   const rows = rowsOf(value)
   const max = validation?.maxRows ?? 20
   const assetParameters = validation?.lineKind === 'ASSET_PARAMETERS'
@@ -115,7 +117,15 @@ export function LineGroupInput({
               )}
             </TextField>
           )}
-          {columns.map(column => (
+          {assetParameters && (
+            <ParameterReading
+              parameter={parameters.find(item => item.key === row.parameterKey)}
+              value={row[readingKey]}
+              readOnly={readOnly}
+              onChange={next => update(row.rowId, { [readingKey]: next })}
+            />
+          )}
+          {columns.filter(column => !column.followsParameter).map(column => (
             <ColumnCell
               key={column.key}
               column={column}
@@ -141,6 +151,44 @@ export function LineGroupInput({
       )}
       {error && <Typography variant="caption" color="error">{error}</Typography>}
     </Box>
+  )
+}
+
+function ParameterReading({
+  parameter, value, readOnly, onChange
+}: {
+  parameter?: { dataType?: string, validation?: Record<string, unknown> }
+  value: unknown
+  readOnly?: boolean
+  onChange: (value: unknown) => void
+}) {
+  const band = parameterBand(parameter?.validation)
+  const numeric = !parameter?.dataType || parameter.dataType === 'number'
+  const severity = numeric ? parameterSeverity(band, value) : null
+  const range = [
+    band.warningText ? `هشدار ${band.warningText}` : '',
+    band.dangerText ? `خطر ${band.dangerText}` : '',
+  ].filter(Boolean).join(' · ')
+  const message = severity === 'danger'
+    ? 'مقدار خارج از بازه خطر است.'
+    : severity === 'warning'
+      ? 'مقدار خارج از بازه هشدار است.'
+      : range
+  return (
+    <TextField
+      size="small"
+      label="مقدار"
+      disabled={readOnly}
+      type={numeric ? 'number' : 'text'}
+      value={value == null ? '' : String(value)}
+      error={severity === 'danger'}
+      color={severity === 'warning' ? 'warning' : 'primary'}
+      helperText={message || ' '}
+      onChange={event => {
+        const raw = event.target.value
+        onChange(numeric && raw !== '' ? Number(raw) : raw)
+      }}
+    />
   )
 }
 

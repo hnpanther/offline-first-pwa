@@ -1,0 +1,69 @@
+/**
+ * The band shown under a parameter reading on an asset-parameter line.
+ * Same rule as the panel's `line-group.js` and the log-sheet fill page:
+ * the standard range is always shown, and a state gate withholds the live colour.
+ */
+
+export interface ParameterBand {
+  gated: boolean
+  warningText: string | null
+  dangerText: string | null
+  warningMin: number | null
+  warningMax: number | null
+  dangerMin: number | null
+  dangerMax: number | null
+}
+
+function bound(raw: unknown): number | null {
+  if (raw === undefined || raw === null || raw === '') return null
+  const number = Number(raw)
+  return Number.isFinite(number) ? number : null
+}
+
+function formatBound(value: number): string {
+  return value === Math.trunc(value) ? String(Math.trunc(value)) : String(value)
+}
+
+function formatRange(min: number | null, max: number | null): string | null {
+  if (min === null && max === null) return null
+  if (min !== null && max !== null) return `${formatBound(min)}–${formatBound(max)}`
+  if (min !== null) return `≥ ${formatBound(min)}`
+  return `≤ ${formatBound(max)}`
+}
+
+function nested(validation: Record<string, unknown> | undefined, key: string): { min: number | null, max: number | null } {
+  const raw = validation?.[key]
+  if (!raw || typeof raw !== 'object') return { min: null, max: null }
+  const range = raw as { min?: unknown, max?: unknown }
+  return { min: bound(range.min), max: bound(range.max) }
+}
+
+export function parameterBand(validation?: Record<string, unknown>): ParameterBand {
+  let warning = nested(validation, 'warning')
+  if (warning.min === null && warning.max === null) {
+    warning = { min: bound(validation?.min), max: bound(validation?.max) }
+  }
+  const danger = nested(validation, 'danger')
+  const conditions = validation?.conditions
+  const gated = Array.isArray(conditions) && conditions.length > 0
+  return {
+    gated,
+    warningText: formatRange(warning.min, warning.max),
+    dangerText: formatRange(danger.min, danger.max),
+    warningMin: gated ? null : warning.min,
+    warningMax: gated ? null : warning.max,
+    dangerMin: gated ? null : danger.min,
+    dangerMax: gated ? null : danger.max,
+  }
+}
+
+export function parameterSeverity(band: ParameterBand, raw: unknown): 'danger' | 'warning' | 'ok' | null {
+  if (band.gated) return null
+  const value = bound(raw)
+  if (raw === '' || raw == null || value === null) return null
+  if (band.dangerMin !== null && value < band.dangerMin) return 'danger'
+  if (band.dangerMax !== null && value > band.dangerMax) return 'danger'
+  if (band.warningMin !== null && value < band.warningMin) return 'warning'
+  if (band.warningMax !== null && value > band.warningMax) return 'warning'
+  return 'ok'
+}
