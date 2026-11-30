@@ -30,6 +30,9 @@ describe('parameterBand', () => {
     expect(parameterValueKind('number')).toBe('number')
     expect(parameterValueKind(undefined)).toBe('number')
     expect(parameterValueKind('text')).toBe('text')
+    expect(parameterValueKind('image')).toBe('media')
+    expect(parameterValueKind('audio')).toBe('media')
+    expect(parameterValueKind('video')).toBe('media')
   })
 
   it('a state gate still shows the range and does not colour the value', () => {

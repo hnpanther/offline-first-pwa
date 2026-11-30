@@ -868,6 +868,11 @@ export interface LocalFormSubmission {
   draftSyncedAt?: number
   /** Stamped on every local save so the draft lane knows the row is dirty. */
   locallyEditedAt?: number
+  /**
+   * The author asked to drop this draft. The draft lane must not upsert it.
+   * Cleared only if the server refuses the discard.
+   */
+  pendingDiscard?: boolean
   createdAt: number
   updatedAt: number
   submittedAt?: number

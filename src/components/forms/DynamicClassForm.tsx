@@ -727,6 +727,13 @@ export function DynamicClassForm({
         }
 
         const attachmentKind = attachmentKindForDataType(def.dataType)
+        if ((isSignatureDataType(def.dataType) || attachmentKind) && !hasAttachmentOwner(attachmentContext)) {
+          return (
+            <Alert key={fieldName} severity="info">
+              برای ثبت «{def.label}» ابتدا پیش‌نویس را ذخیره کنید.
+            </Alert>
+          )
+        }
         if (attachmentKind && hasAttachmentOwner(attachmentContext)) {
           return (
             <Controller

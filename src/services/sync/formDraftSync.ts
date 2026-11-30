@@ -1,10 +1,13 @@
-import { upsertFormDraft, type FormSubmitResult } from '@/services/api'
+import { discardFormDraft, upsertFormDraft, type FormSubmitResult } from '@/services/api'
 import { formSchemaEvidence } from '@/services/forms/mapFormFields'
 import { ApiError } from '@/services/api/client'
 import { getSessionUserId } from '@/services/auth/sessionContext'
 import {
   applyFormDraftSyncResult,
-  getPendingFormDrafts
+  deleteLocalFormDraft,
+  getPendingFormDiscards,
+  getPendingFormDrafts,
+  updateFormSubmission
 } from '@/services/storage/formSubmissions'
 import { bindAttachmentsToServerForm } from '@/services/storage/attachments'
 import type { LocalFormSubmission } from '@/types'
@@ -22,6 +25,7 @@ export interface FormDraftSyncResult {
  */
 export async function pushPendingFormDrafts(signal?: AbortSignal): Promise<FormDraftSyncResult> {
   const userId = await getSessionUserId()
+  await pushPendingFormDiscards(userId, signal)
   const pending = await getPendingFormDrafts(userId)
   let pushed = 0
   let refused = 0
@@ -59,6 +63,33 @@ export async function pushPendingFormDrafts(signal?: AbortSignal): Promise<FormD
   }
 
   return { pushed, refused }
+}
+
+async function pushPendingFormDiscards(userId: string | null, signal?: AbortSignal): Promise<void> {
+  const pending = await getPendingFormDiscards(userId)
+  for (const row of pending) {
+    if (signal?.aborted) return
+    if (!row.serverId) {
+      await deleteLocalFormDraft(row.localId)
+      continue
+    }
+    try {
+      const result = await discardFormDraft(row.serverId, signal)
+      if (result.outcome === 'OK' || result.outcome === 'NOT_FOUND') {
+        await deleteLocalFormDraft(row.localId)
+      } else {
+        await updateFormSubmission(row.localId, {
+          pendingDiscard: false,
+          draftSyncError: result.message ?? 'لغو پیش‌نویس پذیرفته نشد.'
+        })
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 0) return
+      if (err instanceof ApiError && err.status === 404) {
+        await deleteLocalFormDraft(row.localId)
+      }
+    }
+  }
 }
 
 async function settleDraft(

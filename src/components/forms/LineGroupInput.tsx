@@ -6,7 +6,8 @@ import type { FieldValidation, LineColumn } from '@/types/sync'
 import { normalizeFieldOptions, resolveOptionLabel } from '@/utils/fieldOptions'
 import { evaluateFieldSeverity, optionSeverityMessage, optionSeveritySummaryFa } from '@/utils/fieldValidation'
 import { AssetFieldInput } from './AssetFieldInput'
-import { parameterBand, parameterSeverity, parameterValueKind } from './parameterReading'
+import { parameterBand, parameterMediaKind, parameterSeverity, parameterValueKind, mediaReadingLabel } from './parameterReading'
+import { attachmentKindForDataType } from '@/services/storage/attachments'
 import { AttachmentFieldInput } from './AttachmentFieldInput'
 import { LookupFieldInput } from './LookupFieldInput'
 
@@ -123,7 +124,7 @@ export function LineGroupInput({
             </Box>
             <Box component="tbody">
               {rows.map(row => {
-                const parameter = parameters.find(item => item.key === row.parameterKey)
+                const parameter = parameters.find(item => item.key === row.parameterKey) ?? storedParameter(row)
                 const kind = parameterValueKind(parameter?.dataType)
                 const band = parameterBand(parameter?.validation)
                 const raw = row[readingKey]
@@ -195,6 +196,7 @@ export function LineGroupInput({
                 update(row.rowId, {
                   parameterKey: nextKey,
                   parameterLabel: chosen?.label ?? nextKey,
+                  parameterDataType: chosen?.dataType ?? '',
                   ...(nextKey !== row.parameterKey ? { [readingKey]: null } : {})
                 })
               }}
@@ -213,9 +215,13 @@ export function LineGroupInput({
           )}
           {assetParameters && (
             <ParameterReading
-              parameter={parameters.find(item => item.key === row.parameterKey)}
+              parameter={parameters.find(item => item.key === row.parameterKey) ?? storedParameter(row)}
               value={row[readingKey]}
               readOnly={!assetReady}
+              rowId={row.rowId}
+              fieldKey={fieldKey}
+              readingKey={readingKey}
+              attachmentContext={attachmentContext}
               onChange={next => update(row.rowId, { [readingKey]: next })}
             />
           )}
@@ -249,23 +255,66 @@ export function LineGroupInput({
   )
 }
 
+function storedParameter(row: Row): ClassParameterHit | undefined {
+  const dataType = typeof row.parameterDataType === 'string' ? row.parameterDataType : undefined
+  if (!dataType) return undefined
+  return {
+    key: typeof row.parameterKey === 'string' ? row.parameterKey : '',
+    label: typeof row.parameterLabel === 'string' ? row.parameterLabel : '',
+    dataType,
+    unit: typeof row.parameterUnit === 'string' ? row.parameterUnit : undefined
+  }
+}
+
 function readingText(parameter: ClassParameterHit | undefined, raw: unknown): string {
   if (raw == null || raw === '') return '—'
   const kind = parameterValueKind(parameter?.dataType)
+  if (kind === 'media') return mediaReadingLabel(parameter?.dataType, raw)
   if (kind === 'choice') return resolveOptionLabel(normalizeFieldOptions(parameter?.validation?.options), raw)
   if (kind === 'checkbox') return raw === true || raw === 'true' ? 'بله' : raw === false || raw === 'false' ? 'خیر' : String(raw)
   return String(raw)
 }
 
 function ParameterReading({
-  parameter, value, readOnly, onChange
+  parameter, value, readOnly, rowId, fieldKey, readingKey, attachmentContext, onChange
 }: {
   parameter?: ClassParameterHit
   value: unknown
   readOnly?: boolean
+  rowId: string
+  fieldKey: string
+  readingKey: string
+  attachmentContext?: Props['attachmentContext']
   onChange: (value: unknown) => void
 }) {
   const kind = parameterValueKind(parameter?.dataType)
+  const mediaKind = parameterMediaKind(parameter?.dataType)
+  if (kind === 'media' && mediaKind) {
+    const owned = !!(attachmentContext?.formSubmissionLocalId || attachmentContext?.logSheetLocalId)
+    if (!owned) {
+      return (
+        <Typography variant="caption" color="text.secondary">
+          برای ثبت این فایل، ابتدا پیش‌نویس را ذخیره کنید.
+        </Typography>
+      )
+    }
+    return (
+      <AttachmentFieldInput
+        kind={mediaKind}
+        label="مقدار"
+        value={value}
+        readOnly={readOnly}
+        fieldKey={fieldKey}
+        lineRowId={rowId}
+        lineColumnKey={readingKey}
+        logSheetLocalId={attachmentContext?.logSheetLocalId}
+        logSheetServerId={attachmentContext?.logSheetServerId}
+        formSubmissionLocalId={attachmentContext?.formSubmissionLocalId}
+        formSubmissionId={attachmentContext?.formSubmissionId}
+        onChange={onChange}
+      />
+    )
+  }
   if (kind === 'choice') {
     const multiple = parameter?.dataType === 'multiselect'
     const options = normalizeFieldOptions(parameter?.validation?.options)
@@ -386,18 +435,29 @@ function ColumnCell({
       />
     )
   }
-  if (column.dataType === 'image' && attachmentContext) {
+  const mediaKind = attachmentKindForDataType(column.dataType)
+  if (mediaKind && column.dataType !== 'signature') {
+    const owned = !!(attachmentContext?.formSubmissionLocalId || attachmentContext?.logSheetLocalId)
+    if (!owned) {
+      return (
+        <Typography variant="caption" color="text.secondary">
+          برای ثبت این فایل، ابتدا پیش‌نویس را ذخیره کنید.
+        </Typography>
+      )
+    }
     return (
       <AttachmentFieldInput
-        kind="IMAGE"
+        kind={mediaKind}
         label={label}
         value={cell}
         readOnly={readOnly}
         fieldKey={fieldKey}
         lineRowId={row.rowId}
         lineColumnKey={column.key}
-        formSubmissionLocalId={attachmentContext.formSubmissionLocalId}
-        formSubmissionId={attachmentContext.formSubmissionId}
+        logSheetLocalId={attachmentContext?.logSheetLocalId}
+        logSheetServerId={attachmentContext?.logSheetServerId}
+        formSubmissionLocalId={attachmentContext?.formSubmissionLocalId}
+        formSubmissionId={attachmentContext?.formSubmissionId}
         onChange={onCell}
       />
     )

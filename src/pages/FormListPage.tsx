@@ -19,7 +19,7 @@ import { useNavigate } from 'react-router-dom'
 import { t } from '@/i18n'
 import { useAppStore } from '@/store'
 import { getAllFormDefinitions } from '@/services/storage/formDefinitions'
-import { getFormSubmissionsForUser } from '@/services/storage/formSubmissions'
+import { getFormSubmissionsForUser, queueFormDraftDiscard } from '@/services/storage/formSubmissions'
 import { getSessionUserId } from '@/services/auth/sessionContext'
 import { loadAccessibleUnitIds } from '@/services/forms/formLookups'
 import { pullFillableForms } from '@/services/sync/formCatalogSync'
@@ -88,7 +88,7 @@ export function FormListPage({ mode = 'active' }: { mode?: 'active' | 'history' 
     void reload()
   }, [reload])
 
-  const drafts = mine.filter(r => isActiveFormSubmission(r) && r.status === 'draft')
+  const drafts = mine.filter(r => isActiveFormSubmission(r) && r.status === 'draft' && !r.pendingDiscard)
   const pendingFinals = mine.filter(r => isActiveFormSubmission(r) && r.status === 'submitted')
   const history = mine.filter(r => isHistoryFormSubmission(r))
 
@@ -186,21 +186,43 @@ export function FormListPage({ mode = 'active' }: { mode?: 'active' | 'history' 
                       const chip = statusChip(row)
                       return (
                         <Card key={row.localId} variant="outlined">
-                          <CardActionArea onClick={() => navigate(`/forms/${row.localId}`)}>
-                            <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
-                              <Stack direction="row" alignItems="center" spacing={1}>
-                                <Box sx={{ flex: 1, minWidth: 0 }}>
-                                  <Typography fontWeight={600} sx={titleSx}>
-                                    {cardTitle(row.formTitle)}
-                                  </Typography>
-                                  <Typography variant="caption" color="text.secondary">
-                                    {new Date(row.updatedAt).toLocaleString('fa-IR')}
-                                  </Typography>
-                                </Box>
-                                <Chip size="small" label={chip.label} color={chip.color} />
-                              </Stack>
-                            </CardContent>
-                          </CardActionArea>
+                          <Stack direction="row" alignItems="stretch">
+                            <CardActionArea sx={{ flex: 1 }} onClick={() => navigate(`/forms/${row.localId}`)}>
+                              <CardContent sx={{ py: 1.5, '&:last-child': { pb: 1.5 } }}>
+                                <Stack direction="row" alignItems="center" spacing={1}>
+                                  <Box sx={{ flex: 1, minWidth: 0 }}>
+                                    <Typography fontWeight={600} sx={titleSx}>
+                                      {cardTitle(row.formTitle)}
+                                    </Typography>
+                                    <Typography variant="caption" color="text.secondary">
+                                      {new Date(row.updatedAt).toLocaleString('fa-IR')}
+                                    </Typography>
+                                    {row.serverId && (
+                                      <Typography variant="caption" color="text.secondary" display="block">
+                                        {t.forms.serverId}: <bdi>{row.serverId}</bdi>
+                                      </Typography>
+                                    )}
+                                  </Box>
+                                  <Chip size="small" label={chip.label} color={chip.color} />
+                                </Stack>
+                              </CardContent>
+                            </CardActionArea>
+                            {row.status === 'draft' && (
+                              <Button
+                                color="error"
+                                disabled={loading}
+                                onClick={() => {
+                                  if (!window.confirm('این پیش‌نویس لغو شود؟ اگر روی سرور باشد، آنجا هم حذف می‌شود.')) return
+                                  void queueFormDraftDiscard(row.localId).then(outcome => {
+                                    if (outcome === 'queued') void syncManager.pushFormDraftsNow()
+                                    void reload()
+                                  })
+                                }}
+                              >
+                                {t.forms.discardDraft}
+                              </Button>
+                            )}
+                          </Stack>
                         </Card>
                       )
                     })}
@@ -233,6 +255,11 @@ export function FormListPage({ mode = 'active' }: { mode?: 'active' | 'history' 
                                 <Typography variant="caption" color="text.secondary">
                                   {new Date(row.submittedAt ?? row.updatedAt).toLocaleString('fa-IR')}
                                 </Typography>
+                                {row.serverId && (
+                                  <Typography variant="caption" color="text.secondary" display="block">
+                                    {t.forms.serverId}: <bdi>{row.serverId}</bdi>
+                                  </Typography>
+                                )}
                                 {row.syncError && (
                                   <Typography variant="caption" color="error" display="block" sx={titleSx}>
                                     {row.syncError}

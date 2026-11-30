@@ -975,6 +975,18 @@ export async function fetchFillableForm(
   return apiClient.get<FormDefinitionDto>(`/api/forms/${id}`, signal)
 }
 
+/** POST /api/forms/drafts/discard — author-only. Same authority as saving a draft. */
+export async function discardFormDraft(
+  submissionId: string,
+  signal?: AbortSignal
+): Promise<FormSubmitResult> {
+  return apiClient.post<FormSubmitResult>(
+    '/api/forms/drafts/discard',
+    { submissionId: Number(submissionId) },
+    signal
+  )
+}
+
 /** POST /api/forms/drafts — partial upsert; required fields do not block. */
 export async function upsertFormDraft(
   body: FormDraftRequest,

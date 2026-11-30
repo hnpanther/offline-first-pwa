@@ -58,11 +58,35 @@ export function parameterBand(validation?: Record<string, unknown>): ParameterBa
 }
 
 /** How the parameter's own value is entered. A missing type stays a number, as a class band is. */
-export function parameterValueKind(dataType: string | undefined): 'number' | 'choice' | 'checkbox' | 'text' {
+export function parameterValueKind(
+  dataType: string | undefined
+): 'number' | 'choice' | 'checkbox' | 'media' | 'text' {
   if (dataType === 'select' || dataType === 'multiselect') return 'choice'
   if (dataType === 'checkbox') return 'checkbox'
+  if (parameterMediaKind(dataType)) return 'media'
   if (dataType == null || dataType === '' || dataType === 'number') return 'number'
   return 'text'
+}
+
+export function parameterMediaKind(dataType: string | undefined): 'IMAGE' | 'AUDIO' | 'VIDEO' | null {
+  if (dataType === 'image') return 'IMAGE'
+  if (dataType === 'audio') return 'AUDIO'
+  if (dataType === 'video') return 'VIDEO'
+  return null
+}
+
+/** A stored media reading is a count, never the raw object. */
+export function mediaReadingLabel(dataType: string | undefined, raw: unknown): string {
+  const count = mediaCount(raw)
+  if (count === 0) return '—'
+  const noun = dataType === 'audio' ? 'صوت' : dataType === 'video' ? 'ویدئو' : 'تصویر'
+  return `${count} ${noun}`
+}
+
+function mediaCount(raw: unknown): number {
+  if (!raw || typeof raw !== 'object') return 0
+  const ids = (raw as { ids?: unknown }).ids
+  return Array.isArray(ids) ? ids.length : 0
 }
 
 export function parameterSeverity(band: ParameterBand, raw: unknown): 'danger' | 'warning' | 'ok' | null {

@@ -29,10 +29,11 @@ export function isFormSubmissionOutboundOwnedByUser(
 
 /** Draft upsert lane — open drafts this operator dirtied, not yet mirrored / remirrored. */
 export function isFormDraftOwnedByUser(
-  row: Pick<LocalFormSubmission, 'status' | 'createdByUserId' | 'locallyEditedAt' | 'draftSyncedAt' | 'syncConflict'>,
+  row: Pick<LocalFormSubmission, 'status' | 'createdByUserId' | 'locallyEditedAt' | 'draftSyncedAt' | 'syncConflict' | 'pendingDiscard'>,
   userId: string | null
 ): boolean {
   if (!isFormSubmissionOutboundOwnedByUser(row, userId)) return false
+  if (row.pendingDiscard) return false
   if (row.status !== 'draft' || row.syncConflict) return false
   if (row.locallyEditedAt == null) return false
   // Already mirrored at this exact edit stamp — wait for a newer save.
@@ -91,6 +92,36 @@ export async function deleteFormSubmission(localId: string): Promise<void> {
   const row = await getFormSubmission(localId)
   if (!row) return
   await db.formSubmissions.delete(row.id)
+}
+
+/** Drop a draft and the files that belong only to it. The server discard removes its copies. */
+export async function deleteLocalFormDraft(localId: string): Promise<void> {
+  const row = await getFormSubmission(localId)
+  const files = await db.attachments.where('formSubmissionLocalId').equals(localId).toArray()
+  await db.transaction('rw', db.formSubmissions, db.attachments, async () => {
+    for (const file of files) await db.attachments.delete(file.id)
+    if (row) await db.formSubmissions.delete(row.id)
+  })
+}
+
+/**
+ * Author cancel. No server id means the draft never left the tablet, so it goes now.
+ * A server draft is marked and removed when the discard call succeeds.
+ */
+export async function queueFormDraftDiscard(localId: string): Promise<'gone' | 'queued'> {
+  const row = await getFormSubmission(localId)
+  if (!row || row.status !== 'draft') return 'gone'
+  if (!row.serverId) {
+    await deleteLocalFormDraft(localId)
+    return 'gone'
+  }
+  await updateFormSubmission(localId, { pendingDiscard: true })
+  return 'queued'
+}
+
+export async function getPendingFormDiscards(userId: string | null): Promise<LocalFormSubmission[]> {
+  const drafts = await db.formSubmissions.where('status').equals('draft').toArray()
+  return drafts.filter(row => row.pendingDiscard === true && isFormSubmissionOutboundOwnedByUser(row, userId))
 }
 
 export async function getPendingFormDrafts(userId: string | null): Promise<LocalFormSubmission[]> {

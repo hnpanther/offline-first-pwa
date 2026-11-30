@@ -26,6 +26,7 @@ import {
   saveReviewedFormDraft,
   getFormSubmission,
   markFormSubmissionLocallyFinal,
+  queueFormDraftDiscard,
   saveLocalFormDraft
 } from '@/services/storage/formSubmissions'
 import { db } from '@/services/storage/db'
@@ -242,6 +243,23 @@ export function FormFillPage() {
     }
   }
 
+  const handleDiscard = async () => {
+    if (!submission || submission.status !== 'draft') return
+    if (!window.confirm('این پیش‌نویس لغو شود؟ اگر روی سرور باشد، آنجا هم حذف می‌شود.')) return
+    setBusy(true)
+    setError(null)
+    setInfo(null)
+    try {
+      const outcome = await queueFormDraftDiscard(submission.localId)
+      if (outcome === 'queued') void syncManager.pushFormDraftsNow()
+      navigate('/forms')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'خطا در لغو پیش‌نویس')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const handleFinalSubmit = async () => {
     setBusy(true)
     setError(null)
@@ -307,6 +325,11 @@ export function FormFillPage() {
         {title}
       </Typography>
 
+      {submission?.serverId && (
+        <Typography variant="body2" color="text.secondary" sx={{ mb: 1 }}>
+          {t.forms.serverId}: <bdi>{submission.serverId}</bdi>
+        </Typography>
+      )}
       {submission?.lastSavedByName && (
         <Typography variant="body2" sx={{ mb: 2 }}>آخرین ذخیره‌کنندهٔ پاسخ‌ها: {submission.lastSavedByName}</Typography>
       )}
@@ -358,14 +381,9 @@ export function FormFillPage() {
       {submission && !submission.schemaVersionId && definition && (submission.draftSyncError || submission.syncError) && (
         <Button onClick={() => navigate(`/forms/new/${definition.id}`)}>شروع فرم جدید برای بازبینی پاسخ‌ها</Button>
       )}
-      {error && (!submission || readOnly) && (
+      {error && (readOnly || (!definition && !submission)) && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
           {error}
-        </Alert>
-      )}
-      {info && (
-        <Alert severity="success" sx={{ mb: 2 }} onClose={() => setInfo(null)}>
-          {info}
         </Alert>
       )}
       {submission?.syncStatus === 'failed' && submission.lastSubmitOutcome === 'VALIDATION_ERROR' && (
@@ -397,19 +415,13 @@ export function FormFillPage() {
             getOptionLabel={unit => `${unit.name} · ${unit.code}`}
             isOptionEqualToValue={(a, b) => a.id === b.id}
             noOptionsText="واحد مجازی برای ثبت این فرم در دسترس نیست."
-            disabled={busy}
+            disabled={busy || !!submission}
             renderInput={params => <TextField {...params} label={t.forms.reporterUnit} size="small" />}
           />
-          {!submission && (
-            <Button sx={{ mt: 2 }} variant="contained" disabled={busy || !reporterUnitId || fillBlocked}
-              onClick={() => void handleSaveDraft()}>
-              شروع تکمیل فرم
-            </Button>
-          )}
         </Box>
       )}
 
-      {submission && (fields.length === 0 ? (
+      {(submission || reporterUnitId) && (fields.length === 0 ? (
         <Alert severity="warning">فیلدی برای این فرم تعریف نشده است.</Alert>
       ) : (
         <DynamicClassForm
@@ -434,17 +446,22 @@ export function FormFillPage() {
         />
       ))}
 
-      {submission && !readOnly && (error || issues.length > 0) && (
-        <Alert severity="error" sx={{ mt: 2 }}>
-          {error || describeFormSubmitBlockingIssues(issues)}
-        </Alert>
-      )}
-      {submission && !readOnly && (
-        <Stack direction="row" spacing={1} sx={{ mt: 3 }} justifyContent="flex-end">
+      {!readOnly && !!reporterUnitId && (
+        <Stack direction="row" spacing={1} sx={{ mt: 3 }} justifyContent="flex-end" flexWrap="wrap">
+          {submission?.status === 'draft' && (
+            <Button
+              variant="outlined"
+              color="error"
+              disabled={busy}
+              onClick={() => void handleDiscard()}
+            >
+              {t.forms.discardDraft}
+            </Button>
+          )}
           <Button
             variant="outlined"
             startIcon={<SaveIcon />}
-            disabled={busy}
+            disabled={busy || fillBlocked}
             onClick={() => void handleSaveDraft()}
           >
             {busy ? t.forms.saving : t.forms.saveDraft}
@@ -452,12 +469,21 @@ export function FormFillPage() {
           <Button
             variant="contained"
             startIcon={<SendIcon />}
-            disabled={busy}
+            disabled={busy || fillBlocked}
             onClick={() => void handleFinalSubmit()}
           >
             {busy ? t.forms.submitting : t.forms.submitFinal}
           </Button>
         </Stack>
+      )}
+      {!readOnly && !!reporterUnitId && (info || error || issues.length > 0) && (
+        <Alert
+          severity={error || issues.length > 0 ? 'error' : 'success'}
+          sx={{ mt: 2 }}
+          onClose={error ? () => setError(null) : info ? () => setInfo(null) : undefined}
+        >
+          {error || (issues.length > 0 ? describeFormSubmitBlockingIssues(issues) : info)}
+        </Alert>
       )}
     </Box>
   )

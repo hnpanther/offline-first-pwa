@@ -36,8 +36,9 @@ export function isTerminalFormServerStatus(
  * still waiting for the server. A delivered row may take the server's later review status.
  */
 export function formHistoryMustKeepLocal(
-  row: Pick<LocalFormSubmission, 'status' | 'syncStatus' | 'locallyEditedAt' | 'draftSyncedAt' | 'syncConflict'>
+  row: Pick<LocalFormSubmission, 'status' | 'syncStatus' | 'locallyEditedAt' | 'draftSyncedAt' | 'syncConflict' | 'pendingDiscard'>
 ): boolean {
+  if (row.pendingDiscard) return true
   if (row.syncConflict) return true
   if (row.status === 'draft' && row.locallyEditedAt != null &&
       (row.draftSyncedAt == null || row.locallyEditedAt > row.draftSyncedAt)) return true
