@@ -375,6 +375,8 @@ async function uploadOne(
         : { logSheetServerId: serverOwnerId }),
       assetId: formOwner ? undefined : attachment.assetId,
       fieldKey: attachment.fieldKey,
+      lineRowId: attachment.lineRowId,
+      lineColumnKey: attachment.lineColumnKey,
       blob: attachment.blob,
       width: attachment.width,
       height: attachment.height,

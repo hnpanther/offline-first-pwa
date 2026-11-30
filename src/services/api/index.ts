@@ -329,11 +329,32 @@ export async function searchFormAssets(
   formId: string,
   fieldKey: string,
   q: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  column?: string
 ): Promise<AssetFieldHit[]> {
-  const query = `q=${encodeURIComponent(q)}`
+  const query = `q=${encodeURIComponent(q)}${column ? `&column=${encodeURIComponent(column)}` : ''}`
   return apiClient.get(
     `/api/forms/${encodeURIComponent(formId)}/fields/${encodeURIComponent(fieldKey)}/assets?${query}`,
+    signal
+  )
+}
+
+export interface ClassParameterHit {
+  key: string
+  label: string
+  dataType: string
+  unit?: string | null
+  validation?: Record<string, unknown>
+}
+
+export async function fetchLineParameters(
+  formId: string,
+  fieldKey: string,
+  assetId: number,
+  signal?: AbortSignal
+): Promise<ClassParameterHit[]> {
+  return apiClient.get(
+    `/api/forms/${encodeURIComponent(formId)}/fields/${encodeURIComponent(fieldKey)}/parameters?assetId=${assetId}`,
     signal
   )
 }
@@ -342,10 +363,12 @@ export async function fetchAssetDirectoryPage(
   formId: string,
   fieldKey: string,
   afterId: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  column?: string
 ): Promise<AssetDirectoryPage> {
+  const columnQuery = column ? `&column=${encodeURIComponent(column)}` : ''
   return apiClient.get(
-    `/api/forms/${encodeURIComponent(formId)}/fields/${encodeURIComponent(fieldKey)}/assets?afterId=${afterId}&limit=100`,
+    `/api/forms/${encodeURIComponent(formId)}/fields/${encodeURIComponent(fieldKey)}/assets?afterId=${afterId}&limit=100${columnQuery}`,
     signal
   )
 }
@@ -578,6 +601,8 @@ export async function uploadAttachment(params: {
   /** Omitted for media answering the round's own question — see `LocalAttachment.assetId`. */
   assetId?: string | number
   fieldKey: string
+  lineRowId?: string
+  lineColumnKey?: string
   blob: Blob
   width?: number
   height?: number
@@ -597,6 +622,8 @@ export async function uploadAttachment(params: {
   // "this belongs to the round's own form", and a literal string would fail to parse as a Long.
   if (params.assetId != null) form.append('assetId', String(params.assetId))
   form.append('fieldKey', params.fieldKey)
+  if (params.lineRowId) form.append('lineRowId', params.lineRowId)
+  if (params.lineColumnKey) form.append('lineColumnKey', params.lineColumnKey)
   if (params.width != null) form.append('width', String(params.width))
   if (params.height != null) form.append('height', String(params.height))
   if (params.durationMs != null) form.append('durationMs', String(Math.round(params.durationMs)))

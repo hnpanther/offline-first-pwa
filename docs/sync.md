@@ -455,6 +455,13 @@ live and, when the site server cannot be reached, says so instead of inventing a
 A scan on those fields is a code or a tag; it does not check a chip serial and it does not
 use the round's asset matcher.
 
+**Line groups:** a form field of type `lines` is a list of rows. A lookup or asset column
+uses the same `capture` flag as a header field. An offline asset column is another
+directory, keyed `formId:groupKey:columnKey`, from the same assets URL with `column`.
+Parameters of an asset-parameter group are
+`GET /api/forms/{id}/fields/{key}/parameters?assetId=`. A photo on a row uploads with
+`lineRowId` and `lineColumnKey` beside `fieldKey`. Lookup item paging is unchanged.
+
 **History:** The PWA merges pages from `GET /api/form-submissions/changes` and commits each page with its per-user checkpoint. Submitted, approved and voided filings, and a final the server refused, are listed under سوابق فرم‌ها (`/forms/history`),
 separate from open drafts. A draft with unsynced edits, and a final the server has not accepted,
 are not overwritten by that merge. The name on the card and on the fill page is

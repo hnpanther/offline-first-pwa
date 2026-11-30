@@ -413,6 +413,19 @@ export function attachmentIdsOf(value: unknown): string[] {
   const out: string[] = []
   if (value == null) return out
   if (Array.isArray(value)) {
+    // A repeating group is a list of row objects. A list of id strings stays a list of ids.
+    if (value.some(item => item != null && typeof item === 'object' && 'rowId' in item)) {
+      for (const row of value) {
+        if (row == null || typeof row !== 'object') continue
+        for (const [key, cell] of Object.entries(row as Record<string, unknown>)) {
+          if (key === 'rowId' || key.startsWith('parameter')) continue
+          // A text or number cell is not an attachment. Only a reference object carries ids.
+          if (cell == null || typeof cell !== 'object' || Array.isArray(cell) || !('ids' in cell)) continue
+          for (const id of attachmentIdsOf(cell)) push(out, id)
+        }
+      }
+      return out
+    }
     value.forEach(v => push(out, v))
     return out
   }

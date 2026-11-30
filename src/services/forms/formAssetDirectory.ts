@@ -2,8 +2,8 @@ import { fetchAssetDirectoryPage, type AssetFieldHit } from '@/services/api'
 import { db } from '@/services/storage/db'
 
 /** Cache key for one asset field on one form. Not a lookup list. */
-export function assetDirectoryId(formId: string, fieldKey: string): string {
-  return `${formId}:${fieldKey}`
+export function assetDirectoryId(formId: string, fieldKey: string, column?: string): string {
+  return column ? `${formId}:${fieldKey}:${column}` : `${formId}:${fieldKey}`
 }
 
 const MAX_PAGES = 30
@@ -20,17 +20,19 @@ export async function pullAssetDirectories(signal?: AbortSignal): Promise<void> 
     const keep = new Set<string>()
     for (const form of forms) {
       for (const field of form.fields ?? []) {
-        if (field.dataType !== 'asset' || field.validation?.capture !== 'OFFLINE') continue
-        const id = assetDirectoryId(form.id, field.key)
-        keep.add(id)
-        const assets = await readPages(form.id, field.key, signal)
-        await db.formAssetDirectory.put({
-          id,
-          formId: form.id,
-          fieldKey: field.key,
-          assets,
-          syncedAt: Date.now()
-        })
+        const targets = offlineAssetTargets(field)
+        for (const target of targets) {
+          const id = assetDirectoryId(form.id, field.key, target.column)
+          keep.add(id)
+          const assets = await readPages(form.id, field.key, signal, target.column)
+          await db.formAssetDirectory.put({
+            id,
+            formId: form.id,
+            fieldKey: field.key,
+            assets,
+            syncedAt: Date.now()
+          })
+        }
       }
     }
     const existing = await db.formAssetDirectory.toArray()
@@ -48,9 +50,10 @@ export async function clearAssetDirectories(): Promise<void> {
 export async function searchAssetDirectory(
   formId: string,
   fieldKey: string,
-  query: string
+  query: string,
+  column?: string
 ): Promise<AssetFieldHit[]> {
-  const row = await db.formAssetDirectory.get(assetDirectoryId(formId, fieldKey))
+  const row = await db.formAssetDirectory.get(assetDirectoryId(formId, fieldKey, column))
   if (!row) return []
   const needle = query.trim().toLowerCase()
   return row.assets
@@ -61,11 +64,21 @@ export async function searchAssetDirectory(
     .slice(0, 20)
 }
 
-async function readPages(formId: string, fieldKey: string, signal?: AbortSignal): Promise<AssetFieldHit[]> {
+function offlineAssetTargets(field: { dataType?: string; validation?: { capture?: string; columns?: { key: string; dataType: string; validation?: { capture?: string } }[] } }): { column?: string }[] {
+  if (field.dataType === 'asset' && field.validation?.capture === 'OFFLINE') return [{}]
+  if (field.dataType !== 'lines') return []
+  return (field.validation?.columns ?? [])
+    .filter(column => column.dataType === 'asset' && column.validation?.capture === 'OFFLINE')
+    .map(column => ({ column: column.key }))
+}
+
+async function readPages(formId: string, fieldKey: string, signal?: AbortSignal, column?: string): Promise<AssetFieldHit[]> {
   const out: AssetFieldHit[] = []
   let afterId = 0
   for (let page = 0; page < MAX_PAGES; page++) {
-    const body = await fetchAssetDirectoryPage(formId, fieldKey, afterId, signal)
+    const body = column
+      ? await fetchAssetDirectoryPage(formId, fieldKey, afterId, signal, column)
+      : await fetchAssetDirectoryPage(formId, fieldKey, afterId, signal)
     const assets = body.assets ?? []
     out.push(...assets)
     if (!body.hasMore || assets.length === 0 || body.nextAfterId <= afterId) break

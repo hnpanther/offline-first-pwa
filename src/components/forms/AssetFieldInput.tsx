@@ -10,6 +10,8 @@ export interface AssetFieldInputProps {
   label: string
   formId?: string
   fieldKey: string
+  /** Set when this picker is one column of a repeating group. */
+  column?: string
   /** True when the field must not fall back to a downloaded directory. */
   onlineOnly: boolean
   value: unknown
@@ -36,7 +38,7 @@ function asAnswer(hit: AssetFieldHit, method: string): AssetAnswer {
  * open the round's asset matcher.
  */
 export function AssetFieldInput({
-  label, formId, fieldKey, onlineOnly, value, onChange, error, disabled, scan
+  label, formId, fieldKey, column, onlineOnly, value, onChange, error, disabled, scan
 }: AssetFieldInputProps) {
   const current = assetAnswer(value)
   const [input, setInput] = useState('')
@@ -60,7 +62,7 @@ export function AssetFieldInput({
   async function resolve(term: string): Promise<AssetFieldHit[]> {
     if (!formId) return []
     try {
-      const found = await searchFormAssets(formId, fieldKey, term)
+      const found = await searchFormAssets(formId, fieldKey, term, undefined, column)
       setProblem(null)
       return found ?? []
     } catch {
@@ -69,7 +71,7 @@ export function AssetFieldInput({
         return []
       }
       setProblem(null)
-      return searchAssetDirectory(formId, fieldKey, term)
+      return searchAssetDirectory(formId, fieldKey, term, column)
     }
   }
 

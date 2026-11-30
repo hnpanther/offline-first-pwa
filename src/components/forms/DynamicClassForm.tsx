@@ -36,8 +36,10 @@ import {
 import { LocationFieldInput } from './LocationFieldInput'
 import { LookupFieldInput } from './LookupFieldInput'
 import { AssetFieldInput } from './AssetFieldInput'
+import { LineGroupInput } from './LineGroupInput'
 import { isLookupDataType, isLookupMulti, lookupChoices, lookupDisplayValue } from '@/utils/lookupValue'
 import { assetDisplay, isAssetBlank, isAssetDataType } from '@/utils/assetValue'
+import { isFieldValueBlank } from '@/utils/formDataValidation'
 import { identityScanConfig, scanFieldConfig } from '@/services/scan/scanFieldFill'
 import { formatCoordinate, parseCoordinate } from '@/services/device/geolocation'
 import { dateTimeBoundsError } from '@/utils/dateTimeBounds'
@@ -191,6 +193,21 @@ export function buildValidationRules(def: FieldDefinition): RegisterOptions {
     return def.required
       ? { validate: value => !isAssetBlank(value) || 'این فیلد الزامی است' }
       : {}
+  }
+
+  if (def.dataType === 'lines') {
+    const minimum = def.required || (def.validation?.minRows ?? 0) > 0
+      ? Math.max(def.validation?.minRows ?? 0, def.required ? 1 : 0)
+      : 0
+    if (minimum === 0) return {}
+    return {
+      validate: value => {
+        const answered = Array.isArray(value)
+          ? value.filter(row => !isFieldValueBlank([row], 'lines')).length
+          : 0
+        return answered >= minimum || `حداقل ${minimum} ردیف لازم است`
+      }
+    }
   }
 
   // Same reason as media: a coordinate is an object, and an object is truthy even when it
@@ -401,7 +418,7 @@ export function DynamicClassForm({
   // names built from the gate plan, and react-hook-form keys its subscription effect on that
   // array by reference. A plan rebuilt on every render would tear down and re-create one
   // subscription per gated field on every keystroke in the form.
-  const liveAnswers = useWatch({ control, disabled: readOnly || !fields.some(f => f.validation?.lookupFilterByParent) }) as Record<string, unknown> | undefined
+  const liveAnswers = useWatch({ control, disabled: readOnly || !fields.some(f => f.validation?.lookupFilterByParent || f.dataType === 'lines') }) as Record<string, unknown> | undefined
   const answers = (fieldPrefix ? liveAnswers?.[fieldPrefix] : liveAnswers) as Record<string, unknown> | undefined
   const sorted = useMemo(() => [...fields].sort((a, b) => a.order - b.order), [fields])
   const gatePlans = useMemo(() => {
@@ -580,6 +597,31 @@ export function DynamicClassForm({
                   onlineOnly={def.validation?.capture === 'ONLINE'}
                   scan={readOnly ? undefined : identityScanConfig(def)}
                   multi={isLookupMulti(def.dataType)}
+                  value={f.value}
+                  onChange={f.onChange}
+                  error={error}
+                />
+              )}
+            />
+          )
+        }
+
+        if (def.dataType === 'lines') {
+          return (
+            <Controller
+              key={fieldName}
+              name={fieldName}
+              control={control}
+              rules={rules}
+              render={({ field: f }) => (
+                <LineGroupInput
+                  label={def.label + (def.required ? ' *' : '')}
+                  formId={formDefinitionId}
+                  fieldKey={def.key}
+                  validation={def.validation}
+                  assetValue={answers?.[def.validation?.assetFieldKey ?? '']}
+                  attachmentContext={attachmentContext}
+                  readOnly={readOnly}
                   value={f.value}
                   onChange={f.onChange}
                   error={error}

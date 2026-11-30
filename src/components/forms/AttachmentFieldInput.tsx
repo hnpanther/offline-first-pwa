@@ -168,6 +168,9 @@ interface Props {
   /** Absent for a round-level question: the media then belongs to the sheet, not to an asset. */
   assetId?: string
   fieldKey: string
+  /** Both set when the file belongs to one cell of a repeating group. */
+  lineRowId?: string
+  lineColumnKey?: string
   onChange: (value: ReturnType<typeof buildAttachmentRef>) => void
 }
 
@@ -194,28 +197,37 @@ export function AttachmentFieldInput({
   formSubmissionId,
   assetId,
   fieldKey,
+  lineRowId,
+  lineColumnKey,
   onChange
 }: Props) {
   const isFormOwner = !!formSubmissionLocalId
-  const listForField = async (ownerUserId: string | null) =>
-    isFormOwner
-      ? getAttachmentsForFormField(formSubmissionLocalId!, fieldKey, ownerUserId)
-      : getAttachmentsForEntry(logSheetLocalId ?? '', assetId, fieldKey, ownerUserId)
+  const listForField = async (ownerUserId: string | null) => {
+    const rows = isFormOwner
+      ? await getAttachmentsForFormField(formSubmissionLocalId!, fieldKey, ownerUserId)
+      : await getAttachmentsForEntry(logSheetLocalId ?? '', assetId, fieldKey, ownerUserId)
+    if (!lineRowId) return rows
+    return rows.filter(row => row.lineRowId === lineRowId && row.lineColumnKey === lineColumnKey)
+  }
 
   const ownerKeys = (): Pick<
     LocalAttachment,
-    'logSheetLocalId' | 'logSheetServerId' | 'formSubmissionLocalId' | 'formSubmissionId' | 'assetId'
+    'logSheetLocalId' | 'logSheetServerId' | 'formSubmissionLocalId' | 'formSubmissionId' | 'assetId' | 'lineRowId' | 'lineColumnKey'
   > =>
     isFormOwner
       ? {
           formSubmissionLocalId,
           formSubmissionId,
-          assetId: undefined
+          assetId: undefined,
+          lineRowId,
+          lineColumnKey
         }
       : {
           logSheetLocalId,
           logSheetServerId,
-          assetId
+          assetId,
+          lineRowId,
+          lineColumnKey
         }
 
   const [items, setItems] = useState<LocalAttachment[]>([])

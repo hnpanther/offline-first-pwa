@@ -77,6 +77,7 @@ export type FormFieldType =
   | 'lookup'
   | 'lookupmulti'
   | 'asset'
+  | 'lines'
 
 export interface FormFieldOption {
   value: string
@@ -466,6 +467,9 @@ export interface LocalAttachment {
    */
   assetId?: string
   fieldKey: string
+  /** Set together when the file answers one cell of a repeating group. */
+  lineRowId?: string
+  lineColumnKey?: string
   kind: AttachmentKind
   mimeType: string
   sizeBytes: number

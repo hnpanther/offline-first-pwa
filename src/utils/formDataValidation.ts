@@ -35,6 +35,7 @@ export function isFieldValueBlank(value: unknown, dataType: string | undefined):
   // A reference-list answer: blank when it names no code (backend FormDataValidationSupport).
   if (isLookupDataType(dataType)) return lookupChoices(value).length === 0
   if (isAssetDataType(dataType)) return isAssetBlank(value)
+  if ((dataType ?? '').trim().toLowerCase() === 'lines') return isLinesBlank(value)
   if (value === undefined || value === null) return true
   if (typeof value === 'string') return value.trim() === ''
   if (Array.isArray(value)) return value.length === 0
@@ -62,6 +63,20 @@ export function isFieldValueBlank(value: unknown, dataType: string | undefined):
   }
 
   return false
+}
+
+/** A group is blank when it has no row that names a parameter or answers a column. */
+function isLinesBlank(value: unknown): boolean {
+  const rows = Array.isArray(value) ? value : []
+  return !rows.some(row => {
+    if (row == null || typeof row !== 'object') return false
+    const record = row as Record<string, unknown>
+    if (typeof record.parameterKey === 'string' && record.parameterKey.trim() !== '') return true
+    return Object.entries(record).some(([key, cell]) => {
+      if (key === 'rowId' || key.startsWith('parameter')) return false
+      return !isFieldValueBlank(cell, undefined)
+    })
+  })
 }
 
 /** Mirrors the server's `LocationValues.parse` well enough to judge blankness. */

@@ -178,7 +178,7 @@ async function reconcileRemovedMedia(form: LocalFormSubmission, next: Record<str
   // Reopened drafts can name server files that this tablet never downloaded.
   if (!form.serverId) return
   for (const field of form.fieldDefinitionsSnapshot ?? []) {
-    const kind = attachmentKindForDataType(field.dataType)
+    const kind = field.dataType === 'lines' ? 'IMAGE' : attachmentKindForDataType(field.dataType)
     if (!kind) continue
     const kept = attachmentIdsOf(next[field.key])
     for (const id of attachmentIdsOf(form.formData[field.key])) {

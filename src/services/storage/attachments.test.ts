@@ -59,6 +59,13 @@ describe('attachmentIdsOf', () => {
   it('trims incidental whitespace', () => {
     expect(attachmentIdsOf([' a '])).toEqual(['a'])
   })
+
+  it('reads image ids inside a line group and ignores the other cells', () => {
+    expect(attachmentIdsOf([
+      { rowId: 'r1', title: 'leak', person: { code: 'A1', label: 'Ali' }, photo: { ids: ['pic-1'] } },
+      { rowId: 'r2', note: 'dry' }
+    ])).toEqual(['pic-1'])
+  })
 })
 
 describe('attachmentKindForDataType', () => {

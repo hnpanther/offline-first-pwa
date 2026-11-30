@@ -32,18 +32,18 @@ export interface SyncableRecord {
 // ---------------------------------------------------------------------------
 
 /**
- * Every type a class field can have, exactly as the server sends it.
+ * Every type a field definition on the device may carry, exactly as the server sends it.
  *
- * <p>Kept in step with the server's `FieldDataTypes`, which is the single list the admin UI's
- * dropdowns are built from. This union used to stop at `textarea` while real bundles carried
- * `image`, `audio`, `video` and `location` — so the types said a media field was impossible
- * while the app was rendering one. Harmless only because every media branch tests the value
- * through a helper that takes a `string`; a `case 'image'` written against this union would have
- * been rejected as unreachable, and a "dead branch" cleanup would have deleted working code.
+ * <p>Kept in step with the server's `FieldDataTypes.formLabels()`, which the form editor offers.
+ * A class parameter is the smaller set (`FieldDataTypes.values()`): `asset` and `lines` are
+ * form-only, and a class dropdown must not offer them. Form snapshots are stored in this same
+ * `FieldDefinition`, so the union has to include them or a form field would not type-check.
  *
- * <p>The server had the same split and it was not harmless there: the field editor's two
- * dropdowns carried separate hardcoded lists, the edit one missing these four, so reopening a
- * photo field silently retyped it to `number`.
+ * <p>This union used to stop at `textarea` while real bundles carried `image`, `audio`, `video`
+ * and `location` — so the types said a media field was impossible while the app was rendering
+ * one. Harmless only because every media branch tests the value through a helper that takes a
+ * `string`; a `case 'image'` written against this union would have been rejected as unreachable,
+ * and a "dead branch" cleanup would have deleted working code.
  */
 export type FieldDataType =
   | 'number'
@@ -72,6 +72,24 @@ export type FieldDataType =
   // ({ assetId, code, label, tag, resolution }), never a bare string. A class parameter
   // cannot be this type: it already belongs to the asset being read.
   | 'asset'
+  // One repeating group on an ad-hoc form. The value is an ordered list of row objects.
+  // A class parameter and a log-sheet question are never this type.
+  | 'lines'
+
+export interface LineColumn {
+  key: string
+  label?: string
+  dataType: string
+  required?: boolean
+  followsParameter?: boolean
+  /** Column rules. Not a full field validation: a column cannot contain another group. */
+  validation?: {
+    lookupList?: string
+    capture?: 'ONLINE' | 'OFFLINE'
+    assetCoverage?: 'HIERARCHY' | 'TEMPLATES' | 'BOTH'
+    options?: Array<string | { value: string; label: string }>
+  }
+}
 
 export interface FieldValidationRange {
   min?: number
@@ -247,6 +265,12 @@ export interface FieldValidation {
   assetCoverage?: 'HIERARCHY' | 'TEMPLATES' | 'BOTH'
   /** With an offline asset field, also keep class parameters and bands on the tablet. */
   assetIncludeDefinitions?: boolean
+  /** Repeating group. FREE rows, or ASSET_PARAMETERS bound to a header asset field. */
+  lineKind?: 'FREE' | 'ASSET_PARAMETERS'
+  assetFieldKey?: string
+  minRows?: number
+  maxRows?: number
+  columns?: LineColumn[]
   /**
    * The picker may record a code its list does not offer (backend roadmap §31, «A code the device
    * copy does not have yet»): when a search finds nothing, one explicit row «استفاده از کد «…»».
