@@ -81,6 +81,66 @@ export function LineGroupInput({
 
   const write = (next: Row[]) => onChange(next)
 
+  if (readOnly) {
+    return (
+      <Box>
+        <Typography variant="subtitle2" sx={{ mb: 0.5 }}>{label}</Typography>
+        {rows.length === 0 ? (
+          <Typography variant="body2" color="text.secondary">—</Typography>
+        ) : (
+          <Box component="table" sx={{
+            width: '100%', borderCollapse: 'collapse', fontSize: 13,
+            '& th, & td': { borderBottom: '1px solid', borderColor: 'divider', textAlign: 'start', py: 0.75, px: 1, verticalAlign: 'middle' },
+            '& th': { fontSize: 12, fontWeight: 600, color: 'text.secondary' }
+          }}>
+            <Box component="thead">
+              <Box component="tr">
+                {assetParameters && <Box component="th">پارامتر</Box>}
+                <Box component="th">مقدار</Box>
+                <Box component="th">واحد</Box>
+                <Box component="th">بازه</Box>
+                <Box component="th">وضعیت</Box>
+              </Box>
+            </Box>
+            <Box component="tbody">
+              {rows.map(row => {
+                const parameter = parameters.find(item => item.key === row.parameterKey)
+                const band = parameterBand(parameter?.validation)
+                const raw = row[readingKey]
+                const hasLimit = band.warningText != null || band.dangerText != null
+                const severity = hasLimit && !band.gated ? parameterSeverity(band, raw) : null
+                const range = typeof row.parameterBand === 'string' && row.parameterBand !== ''
+                  ? row.parameterBand
+                  : [band.warningText ? `هشدار: ${band.warningText}` : '', band.dangerText ? `خطر: ${band.dangerText}` : '']
+                    .filter(Boolean).join(' · ')
+                const tone = severity ?? (row.parameterSeverity === 'DANGER' ? 'danger'
+                  : row.parameterSeverity === 'WARNING' ? 'warning' : null)
+                return (
+                  <Box component="tr" key={row.rowId} sx={{
+                    backgroundColor: tone === 'danger' ? 'rgba(239,68,68,.1)'
+                      : tone === 'warning' ? 'rgba(245,158,11,.14)' : 'transparent'
+                  }}>
+                    {assetParameters && (
+                      <Box component="td" sx={{ fontWeight: 600 }}>
+                        {String(row.parameterLabel ?? row.parameterKey ?? 'ردیف')}
+                      </Box>
+                    )}
+                    <Box component="td">{raw == null || raw === '' ? '—' : String(raw)}</Box>
+                    <Box component="td">{String(row.parameterUnit ?? parameter?.unit ?? '')}</Box>
+                    <Box component="td" sx={{ color: 'text.secondary' }}>{range}</Box>
+                    <Box component="td">
+                      {tone === 'danger' ? 'خطر' : tone === 'warning' ? 'هشدار' : range ? 'در بازه' : '—'}
+                    </Box>
+                  </Box>
+                )
+              })}
+            </Box>
+          </Box>
+        )}
+      </Box>
+    )
+  }
+
   const update = (rowId: string, patch: Record<string, unknown>) => {
     write(rows.map(row => row.rowId === rowId ? { ...row, ...patch } : row))
   }

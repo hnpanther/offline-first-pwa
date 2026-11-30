@@ -16,6 +16,13 @@ describe('parameterBand', () => {
     expect(parameterSeverity(band, 41)).toBe('danger')
   })
 
+  it('an asset that only re-bands the warning still shows that limit', () => {
+    const band = parameterBand({ warning: { max: 27.7 } })
+    expect(band.warningText).toBe('≤ 27.7')
+    expect(band.dangerText).toBeNull()
+    expect(parameterSeverity(band, 101)).toBe('warning')
+  })
+
   it('a state gate still shows the range and does not colour the value', () => {
     const band = parameterBand({ ...pressure, conditions: [{ when: { field: 'run', op: 'in' } }] })
     expect(band.warningText).toBe('10–20')
