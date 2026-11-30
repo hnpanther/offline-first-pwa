@@ -144,10 +144,15 @@ function parameterOf(item: unknown): StoredAssetParameter | null {
   const key = typeof row.key === 'string' ? row.key : ''
   if (!key) return null
   const validation: Record<string, unknown> = {}
-  if (row.warningMin != null || row.warningMax != null) {
+  const carried = row.validation
+  if (carried && typeof carried === 'object' && !Array.isArray(carried)) {
+    Object.assign(validation, carried as Record<string, unknown>)
+  }
+  // A directory saved before options travelled still has only the flat bounds.
+  if (validation.warning == null && (row.warningMin != null || row.warningMax != null)) {
     validation.warning = { min: row.warningMin ?? null, max: row.warningMax ?? null }
   }
-  if (row.dangerMin != null || row.dangerMax != null) {
+  if (validation.danger == null && (row.dangerMin != null || row.dangerMax != null)) {
     validation.danger = { min: row.dangerMin ?? null, max: row.dangerMax ?? null }
   }
   return {

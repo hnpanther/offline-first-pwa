@@ -34,7 +34,10 @@ describe('asset directory cache', () => {
     vi.mocked(fetchAssetDirectoryPage).mockResolvedValue({
       assets: [{ assetId: 9, code: 'P-1', label: 'پمپ', tag: '04:AA' }],
       definitions: {
-        '9': [{ key: 'pressure', label: 'فشار', dataType: 'number', unit: 'bar', warningMax: 10, dangerMax: 20 }]
+        '9': [
+          { key: 'pressure', label: 'فشار', dataType: 'number', unit: 'bar', warningMax: 10, dangerMax: 20 },
+          { key: 'state', label: 'وضعیت', dataType: 'select', validation: { options: ['روشن', 'خاموش'], warningOptions: ['خاموش'] } }
+        ]
       },
       nextAfterId: 9,
       hasMore: false
@@ -51,6 +54,11 @@ describe('asset directory cache', () => {
         key: 'pressure',
         dataType: 'number',
         validation: { warning: { min: null, max: 10 }, danger: { min: null, max: 20 } }
+      }),
+      expect.objectContaining({
+        key: 'state',
+        dataType: 'select',
+        validation: { options: ['روشن', 'خاموش'], warningOptions: ['خاموش'] }
       })
     ])
     expect(await db.lookupLists.count()).toBe(0)

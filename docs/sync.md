@@ -456,6 +456,7 @@ definitions and downloads a directory only for an asset field whose capture is `
 It is a separate request (`GET /api/forms/{id}/fields/{key}/assets`) and a separate Dexie
 store (`formAssetDirectory`, version 6). When the author included definitions, each page's
 parameter briefs are kept on that row, keyed by class id (no schema version change).
+A choice keeps its options. A number keeps its warning and danger band.
 The chosen asset is joined to its class on the device. Search and that parameter list
 use the directory at once. A network that is not the site server must not hide it. It does not page
 `GET /api/lookups/{code}/items` and it does not call `syncRequiredLookups`. A failure is
