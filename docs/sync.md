@@ -49,7 +49,8 @@ Two rules hold the whole design together:
 A band belongs to a machine as often as to a class — one pump's ampere range is not another's.
 The bundle also carries `entries[].previousReadings`: the previous accepted value of each
 number, select or multiselect, already formatted (`value · jalali time`). It is display only.
-The fill screen keeps it behind a small info mark under the field, and the upload
+The fill screen keeps it behind a small info mark under the field. On a finished round that
+mark also shows the frozen warning and danger band. The upload
 does not send it back. A value recorded after this bundle was downloaded stays as it was until
 the next sync. Opening the field offline uses what the last bundle brought; if none was ever
 fetched, the line is absent. An equipment catalogue (a description and pictures of the asset)

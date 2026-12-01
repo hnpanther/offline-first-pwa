@@ -556,6 +556,28 @@ export function entryLimitSummaryFa(
 }
 
 /**
+ * The band a finished reading may show, in the same words the fill screen already uses.
+ * Null when the field has no warning or danger thresholds: an entry limit alone is not a band,
+ * and a parameter with neither gets no info mark.
+ */
+export function readOnlyBandText(
+  dataType: string | undefined,
+  validation?: FieldValidation | Record<string, unknown>
+): string | null {
+  if (!supportsSeverity(dataType) || validation == null) return null
+  if (dataType === 'number') {
+    const band = validationSummaryFa(validation)
+    if (!band) return null
+    const entry = entryLimitSummaryFa(validation)
+    return entry ? `${band}\nمحدودیت ورود (نه آستانه): ${entry}` : band
+  }
+  const choice = [optionSeveritySummaryFa(validation), stateConditionSummaryFa(validation)]
+    .filter((part): part is string => !!part)
+    .join(' · ')
+  return choice || null
+}
+
+/**
  * A number field is signed. Always.
  *
  * There used to be an `allowsNegative(validation)` here that decided per field, and it decided

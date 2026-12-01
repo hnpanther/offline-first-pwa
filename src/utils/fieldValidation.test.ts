@@ -4,6 +4,7 @@ import {
   warningRange,
   dangerRange,
   validationSummaryFa,
+  readOnlyBandText,
   severityMessage,
   filterNumericInput,
   normalizeNumericOnBlur,
@@ -204,6 +205,25 @@ describe('validationSummaryFa — the hint under the field', () => {
   it('is null when there is nothing to say', () => {
     expect(validationSummaryFa(undefined)).toBeNull()
     expect(validationSummaryFa({})).toBeNull()
+  })
+})
+
+describe('readOnlyBandText', () => {
+  it('repeats the numeric band and keeps the entry limit on its own line', () => {
+    expect(readOnlyBandText('number', {
+      ...ranges([10, 20], [5, 25]),
+      entryRange: { min: 0, max: 100 }
+    })).toBe('هشدار: 10–20 · خطر: 5–25\nمحدودیت ورود (نه آستانه): مجاز: 0–100')
+  })
+
+  it('stays quiet when there is no warning or danger band', () => {
+    expect(readOnlyBandText('number', { entryRange: { min: 0, max: 10 } })).toBeNull()
+    expect(readOnlyBandText('text', ranges([1, 2]))).toBeNull()
+    expect(readOnlyBandText('number', undefined)).toBeNull()
+  })
+
+  it('names the options that count as a breach', () => {
+    expect(readOnlyBandText('select', { dangerOptions: ['hot'] })).toBe('خطر: hot')
   })
 })
 

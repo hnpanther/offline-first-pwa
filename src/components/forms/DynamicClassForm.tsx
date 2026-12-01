@@ -61,6 +61,7 @@ import {
   entryLimitError,
   evaluateFieldSeverity,
   optionSeverityMessage,
+  readOnlyBandText,
   supportsSeverity,
   severityMessage,
   type FieldValidationSeverity
@@ -418,15 +419,19 @@ function SignatureFieldWithVerdict({
 function ParameterInfo({
   readings,
   fieldKey,
-  dataType
+  dataType,
+  band
 }: {
   readings?: Record<string, string> | null
   fieldKey?: string
   dataType?: string
+  /** Frozen warning and danger text. Only the read-only view passes it; while filling, the hint under the field already says it. */
+  band?: string | null
 }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
   const previous = showsPreviousReading(dataType) ? previousReadingText(readings, fieldKey) : undefined
-  if (!previous) return null
+  const bandText = band?.trim() ? band.trim() : undefined
+  if (!previous && !bandText) return null
   return (
     <Box sx={{ display: 'flex', justifyContent: 'flex-start' }}>
       <IconButton
@@ -445,12 +450,26 @@ function ParameterInfo({
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
       >
         <Box sx={{ px: 1.5, py: 1.25, maxWidth: 280 }}>
-          <Typography variant="caption" color="text.secondary" display="block">
-            قرائت قبلی
-          </Typography>
-          <Typography variant="body2" fontWeight={600} sx={{ mt: 0.25 }}>
-            <Box component="bdi">{previous}</Box>
-          </Typography>
+          {bandText && (
+            <Box sx={{ mb: previous ? 1 : 0 }}>
+              <Typography variant="caption" color="text.secondary" display="block">
+                محدوده
+              </Typography>
+              <Typography variant="body2" sx={{ mt: 0.25, whiteSpace: 'pre-line' }}>
+                {bandText}
+              </Typography>
+            </Box>
+          )}
+          {previous && (
+            <Box>
+              <Typography variant="caption" color="text.secondary" display="block">
+                قرائت قبلی
+              </Typography>
+              <Typography variant="body2" fontWeight={600} sx={{ mt: 0.25 }}>
+                <Box component="bdi">{previous}</Box>
+              </Typography>
+            </Box>
+          )}
         </Box>
       </Popover>
     </Box>
@@ -644,7 +663,12 @@ export function DynamicClassForm({
                   {rangeFeedback}
                 </Typography>
               )}
-              <ParameterInfo readings={previousReadings} fieldKey={def.key} dataType={def.dataType} />
+              <ParameterInfo
+                readings={previousReadings}
+                fieldKey={def.key}
+                dataType={def.dataType}
+                band={readOnlyBandText(def.dataType, def.validation)}
+              />
             </Box>
           )
         })}
