@@ -19,8 +19,9 @@ import { lookupParentCodes } from '@/utils/lookupParent'
  * This produces field names like "asset-uuid.temperature" in the form values.
  */
 
-import { Box, Typography, Alert } from '@mui/material'
-import { useMemo } from 'react'
+import { Box, IconButton, Popover, Typography, Alert } from '@mui/material'
+import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
+import { useMemo, useState } from 'react'
 import { Controller, useWatch } from 'react-hook-form'
 import type { Control, FieldErrors, RegisterOptions } from 'react-hook-form'
 import { DynamicFormField } from './DynamicFormField'
@@ -409,7 +410,12 @@ function SignatureFieldWithVerdict({
   )
 }
 
-function PreviousReadingLine({
+/**
+ * One small mark under a parameter. Today it holds the previous accepted reading.
+ * Further facts about this parameter belong in the same popover, not as more text
+ * in the field itself. An equipment catalogue belongs in the asset header.
+ */
+function ParameterInfo({
   readings,
   fieldKey,
   dataType
@@ -418,17 +424,36 @@ function PreviousReadingLine({
   fieldKey?: string
   dataType?: string
 }) {
-  if (!showsPreviousReading(dataType)) return null
-  const text = previousReadingText(readings, fieldKey)
-  if (!text) return null
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null)
+  const previous = showsPreviousReading(dataType) ? previousReadingText(readings, fieldKey) : undefined
+  if (!previous) return null
   return (
-    <Typography
-      component="p"
-      sx={{ fontSize: '1.05rem', fontWeight: 600, lineHeight: 1.45, my: 0.75 }}
-    >
-      قبلی:{' '}
-      <Box component="bdi" sx={{ fontWeight: 700 }}>{text}</Box>
-    </Typography>
+    <Box sx={{ display: 'flex', justifyContent: 'flex-start' }}>
+      <IconButton
+        size="small"
+        aria-label="اطلاعات این پارامتر"
+        onClick={event => setAnchor(event.currentTarget)}
+        sx={{ width: 36, height: 36, color: 'text.secondary' }}
+      >
+        <InfoOutlinedIcon sx={{ fontSize: 18 }} />
+      </IconButton>
+      <Popover
+        open={Boolean(anchor)}
+        anchorEl={anchor}
+        onClose={() => setAnchor(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+      >
+        <Box sx={{ px: 1.5, py: 1.25, maxWidth: 280 }}>
+          <Typography variant="caption" color="text.secondary" display="block">
+            قرائت قبلی
+          </Typography>
+          <Typography variant="body2" fontWeight={600} sx={{ mt: 0.25 }}>
+            <Box component="bdi">{previous}</Box>
+          </Typography>
+        </Box>
+      </Popover>
+    </Box>
   )
 }
 
@@ -591,7 +616,6 @@ export function DynamicClassForm({
                 {def.label}
                 {def.required ? ' *' : ''}
               </Typography>
-              <PreviousReadingLine readings={previousReadings} fieldKey={def.key} dataType={def.dataType} />
               <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 2, flexWrap: 'wrap' }}>
                 <Typography
                   variant="body1"
@@ -620,6 +644,7 @@ export function DynamicClassForm({
                   {rangeFeedback}
                 </Typography>
               )}
+              <ParameterInfo readings={previousReadings} fieldKey={def.key} dataType={def.dataType} />
             </Box>
           )
         })}
@@ -821,7 +846,6 @@ export function DynamicClassForm({
 
         return (
           <Box key={fieldName}>
-          <PreviousReadingLine readings={previousReadings} fieldKey={def.key} dataType={def.dataType} />
           <DynamicFormField
             field={formField}
             control={control}
@@ -842,6 +866,7 @@ export function DynamicClassForm({
             // twice and left it with no label at all.
             scan={readOnly ? undefined : (scanFieldConfig(def) ?? undefined)}
           />
+          <ParameterInfo readings={previousReadings} fieldKey={def.key} dataType={def.dataType} />
           </Box>
         )
       })}

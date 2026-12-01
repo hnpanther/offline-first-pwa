@@ -95,7 +95,7 @@ The backend has the same arrangement — see its `README.md`, `AGENTS.md` and `d
 - **Live progress reporting** — an open round tells the server what it has recorded as the operator walks it, so a supervisor sees «N از M دارایی» without waiting for the final submit, and a reassigned round arrives with the previous operator's readings in it (see below)
 - **History & archives** — completed work plus per-user snapshots on shared tablets, with a per-asset restore back into a sheet that was reassigned and came back; the round's own answers («پرسش‌های این کار») are archived and restorable the same way
 - **Shared tablet isolation** — per-user inbox and outbound sync queue on shared devices (`sessionContext.ts`)
-- **Dynamic forms** — field definitions pulled from the server; warning/danger numeric ranges. A number or choice shows the previous accepted reading above the input (`قبلی`), from `previousReadings` on the bundle. It is display only and is not uploaded. A description of the equipment itself, when one exists, belongs in the asset header rather than on that line
+- **Dynamic forms** — field definitions pulled from the server; warning/danger numeric ranges. A number or choice keeps the previous accepted reading behind a small info mark under the field, from `previousReadings` on the bundle. It is display only and is not uploaded. A description of the equipment itself, when one exists, belongs in the asset header rather than on that line
 - **Searchable choice lists** — a `select` / `multiselect` with more than eight options becomes a
   search box (Persian-aware: «ي/ی», «ك/ک», ZWNJ, Persian/Arabic digits — the same table of cases the
   panel runs); where the field allows it, an answer that is not listed can be typed and is marked
