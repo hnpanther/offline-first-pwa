@@ -271,6 +271,9 @@ function AssetFillDialog({
                   help at all. `overflow: hidden` on the parent went with it: it was what turned
                   a wrapped line into a clipped one. Names run to ~35 characters, so this costs a
                   second line on a phone and nothing on a tablet. */}
+              {/* A future equipment catalogue — text and pictures of this asset — belongs
+                  under this name, in the header, not inside each parameter. Previous readings
+                  stay on the field they describe so they stay visible while the value is typed. */}
               <Typography
                 variant="subtitle1"
                 fontWeight={700}
@@ -355,6 +358,7 @@ function AssetFillDialog({
                 }
                 // Where this asset's signatures stand: the server's verdict from the last bundle,
                 // and this device's baseline (backend roadmap §32).
+                previousReadings={entry.previousReadings}
                 signatureContext={
                   logSheet
                     ? {

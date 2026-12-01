@@ -198,6 +198,12 @@ export interface ServerLogSheetEntry {
    * nobody — this is the value the fill screen can actually show.
    */
   filledByName?: string | null
+  /**
+   * Previous accepted reading of each simple parameter, formatted on the server
+   * (`value · jalali time`). Display only: a submit must not send it back.
+   * Absent when this asset has no earlier sample. Stale until the next bundle refresh.
+   */
+  previousReadings?: Record<string, string> | null
 }
 
 export interface LogSheetContextDto {

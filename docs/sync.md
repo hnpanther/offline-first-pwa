@@ -47,6 +47,15 @@ Two rules hold the whole design together:
 ## Per-asset warning and danger bands
 
 A band belongs to a machine as often as to a class — one pump's ampere range is not another's.
+The bundle also carries `entries[].previousReadings`: the previous accepted value of each
+number, select or multiselect, already formatted (`value · jalali time`). It is display only.
+The fill screen draws it above the input, large enough to read with gloves on, and the upload
+does not send it back. A value recorded after this bundle was downloaded stays as it was until
+the next sync. Opening the field offline uses what the last bundle brought; if none was ever
+fetched, the line is absent. An equipment catalogue (a description and pictures of the asset)
+is not part of this map — when it exists it belongs in the asset header, and these lines stay
+on the parameter.
+
 The bundle carries that as `sheet.fieldOverridesSnapshot`, beside the field definitions and
 frozen at the same moment:
 

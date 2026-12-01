@@ -38,6 +38,7 @@ import { LookupFieldInput } from './LookupFieldInput'
 import { AssetFieldInput } from './AssetFieldInput'
 import { LineGroupInput } from './LineGroupInput'
 import { isLookupDataType, isLookupMulti, lookupChoices, lookupDisplayValue } from '@/utils/lookupValue'
+import { previousReadingText, showsPreviousReading } from '@/utils/previousReading'
 import { assetDisplay, isAssetBlank, isAssetDataType } from '@/utils/assetValue'
 import { isFieldValueBlank } from '@/utils/formDataValidation'
 import { identityScanConfig, scanFieldConfig } from '@/services/scan/scanFieldFill'
@@ -321,6 +322,12 @@ interface DynamicClassFormProps {
    * round's questions also covers. Absent where nothing is known; the field then shows no verdict.
    */
   signatureContext?: SignatureContext
+  /**
+   * Previous accepted reading per parameter, already formatted by the server.
+   * Shown beside the input. A future equipment catalogue belongs in the asset header,
+   * not here.
+   */
+  previousReadings?: Record<string, string> | null
 }
 
 export interface SignatureContext {
@@ -402,6 +409,29 @@ function SignatureFieldWithVerdict({
   )
 }
 
+function PreviousReadingLine({
+  readings,
+  fieldKey,
+  dataType
+}: {
+  readings?: Record<string, string> | null
+  fieldKey?: string
+  dataType?: string
+}) {
+  if (!showsPreviousReading(dataType)) return null
+  const text = previousReadingText(readings, fieldKey)
+  if (!text) return null
+  return (
+    <Typography
+      component="p"
+      sx={{ fontSize: '1.05rem', fontWeight: 600, lineHeight: 1.45, my: 0.75 }}
+    >
+      قبلی:{' '}
+      <Box component="bdi" sx={{ fontWeight: 700 }}>{text}</Box>
+    </Typography>
+  )
+}
+
 function hasAttachmentOwner(
   ctx: DynamicClassFormProps['attachmentContext']
 ): ctx is NonNullable<DynamicClassFormProps['attachmentContext']> {
@@ -417,7 +447,8 @@ export function DynamicClassForm({
   readOnlyValues,
   attachmentContext,
   signatureContext,
-  formDefinitionId
+  formDefinitionId,
+  previousReadings
 }: DynamicClassFormProps) {
   // Memoised, and that is load-bearing rather than tidy: `DynamicFormField` watches an ARRAY of
   // names built from the gate plan, and react-hook-form keys its subscription effect on that
@@ -560,6 +591,7 @@ export function DynamicClassForm({
                 {def.label}
                 {def.required ? ' *' : ''}
               </Typography>
+              <PreviousReadingLine readings={previousReadings} fieldKey={def.key} dataType={def.dataType} />
               <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 2, flexWrap: 'wrap' }}>
                 <Typography
                   variant="body1"
@@ -788,8 +820,9 @@ export function DynamicClassForm({
         }
 
         return (
+          <Box key={fieldName}>
+          <PreviousReadingLine readings={previousReadings} fieldKey={def.key} dataType={def.dataType} />
           <DynamicFormField
-            key={fieldName}
             field={formField}
             control={control}
             error={error}
@@ -809,6 +842,7 @@ export function DynamicClassForm({
             // twice and left it with no label at all.
             scan={readOnly ? undefined : (scanFieldConfig(def) ?? undefined)}
           />
+          </Box>
         )
       })}
     </Box>

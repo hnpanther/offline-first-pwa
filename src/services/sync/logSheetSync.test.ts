@@ -39,6 +39,37 @@ describe('toBatchPayload', () => {
     expect(payload.entries?.[0].updatedAt).toBe(1_700_000_100_000)
   })
 
+  it('does not upload the previous reading the server sent for display', () => {
+    const sheet: LogSheet = {
+      id: 'local-prev',
+      localId: 'local-prev',
+      serverId: '99',
+      templateId: '5',
+      templateName: 'Daily',
+      scopeSummary: 'loc:1',
+      status: 'submitted',
+      syncStatus: 'pending',
+      clientActionId: 'action-prev',
+      completedAt: 1_700_000_200_000,
+      createdAt: 1_700_000_000_000,
+      updatedAt: 1_700_000_200_000,
+      entries: [
+        {
+          assetId: '42',
+          assetName: 'Pump',
+          subFunctionCode: 'SF',
+          subFunctionTag: 'T',
+          classId: '7',
+          formData: { temp: 22 },
+          previousReadings: { temp: '18 · 1404/09/01 07:00' }
+        }
+      ]
+    }
+
+    const payload = toBatchPayload(sheet)
+    expect(payload.entries?.[0]).not.toHaveProperty('previousReadings')
+  })
+
   it('omits entry timestamps when not set locally', () => {
     const sheet: LogSheet = {
       id: 'local-2',

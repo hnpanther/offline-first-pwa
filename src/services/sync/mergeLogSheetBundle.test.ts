@@ -537,4 +537,22 @@ describe('timestamps follow whichever side won the values', () => {
     expect(local.createdAt).toBe(5_000)
     expect(local.updatedAt).toBe(9_999)
   })
+
+  it('keeps the server previous reading even when this device wins the answers', () => {
+    const existing: LogSheetEntryData = {
+      ...base(),
+      formData: { temp: 25 },
+      locallyEditedAt: 9_000,
+      previousReadings: { temp: 'قدیمی' }
+    }
+    const local = mapServerEntryToLocal(
+      { ...serverEntry, formData: { temp: 10 }, previousReadings: { temp: '70 · 1404/09/04 08:10' } },
+      existing,
+      true,
+      true
+    )
+
+    expect(local.formData).toEqual({ temp: 25 })
+    expect(local.previousReadings).toEqual({ temp: '70 · 1404/09/04 08:10' })
+  })
 })

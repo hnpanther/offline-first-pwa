@@ -384,6 +384,13 @@ export interface LogSheetEntryData {
    * filled it yet.
    */
   filledByName?: string
+  /**
+   * Previous accepted reading per parameter, as the server formatted it.
+   * Server-authoritative display. Not sent on submit. A future asset catalogue
+   * (description and pictures of the equipment) belongs in the asset header,
+   * not in this map: these lines stay beside the parameter they describe.
+   */
+  previousReadings?: Record<string, string>
 }
 
 /** What an image/audio field stores in formData — ids only, never bytes. */

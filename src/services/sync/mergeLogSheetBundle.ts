@@ -247,7 +247,11 @@ export function mapServerEntryToLocal(
     // omit it and every bundle refresh silently erases the operator's clear.
     //
     // Dropped when the server wins, because the opinion it records is the one that just lost.
-    locallyEditedAt: localWins ? existing?.locallyEditedAt : undefined
+    locallyEditedAt: localWins ? existing?.locallyEditedAt : undefined,
+    // Server-authoritative display, like nfcSerial. Taken even when this device's draft wins
+    // the answers: the previous reading is not something the operator edits. Omitted from the
+    // upload on purpose — toBatchPayload lists the fields it sends and this is not one of them.
+    previousReadings: entry.previousReadings ?? undefined
   }
 }
 
