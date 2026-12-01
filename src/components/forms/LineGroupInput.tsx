@@ -4,9 +4,9 @@ import { v4 as uuidv4 } from 'uuid'
 import { fetchLineParameters, type ClassParameterHit } from '@/services/api'
 import type { FieldValidation, LineColumn } from '@/types/sync'
 import { normalizeFieldOptions, resolveOptionLabel } from '@/utils/fieldOptions'
-import { evaluateFieldSeverity, optionSeverityMessage, optionSeveritySummaryFa } from '@/utils/fieldValidation'
+import { entryLimitError, evaluateFieldSeverity, optionSeverityMessage, optionSeveritySummaryFa } from '@/utils/fieldValidation'
 import { AssetFieldInput } from './AssetFieldInput'
-import { parameterBand, parameterMediaKind, parameterReadingText, parameterSeverity, parameterValueKind } from './parameterReading'
+import { parameterBand, parameterMediaKind, parameterReadingText, parameterValueKind } from './parameterReading'
 import { parametersForAsset } from '@/services/forms/formAssetDirectory'
 import { attachmentKindForDataType } from '@/services/storage/attachments'
 import { AttachmentFieldInput } from './AttachmentFieldInput'
@@ -160,17 +160,17 @@ export function LineGroupInput({
                 const storedTone = row.parameterSeverity === 'DANGER' ? 'danger'
                   : row.parameterSeverity === 'WARNING' ? 'warning' : null
                 const choiceSummary = kind === 'choice' ? optionSeveritySummaryFa(parameter?.validation) : null
-                const hasLimit = band.warningText != null || band.dangerText != null
-                const severity = kind === 'choice'
-                  ? (raw == null || raw === '' ? null : evaluateFieldSeverity(parameter?.dataType, raw, parameter?.validation))
-                  : (kind === 'number' && hasLimit && !band.gated ? parameterSeverity(band, raw) : null)
+                const live = parameter?.validation
+                  ? evaluateFieldSeverity(parameter.dataType, raw, parameter.validation, readingSiblings(rows, readingKey))
+                  : null
+                const severity = live === 'danger' || live === 'warning' ? live : null
                 const range = kind === 'choice'
                   ? (choiceSummary ?? (typeof row.parameterBand === 'string' ? row.parameterBand : ''))
                   : (typeof row.parameterBand === 'string' && row.parameterBand !== ''
                     ? row.parameterBand
                     : [band.warningText ? `هشدار: ${band.warningText}` : '', band.dangerText ? `خطر: ${band.dangerText}` : '']
                       .filter(Boolean).join(' · '))
-                const tone = severity === 'danger' || severity === 'warning' ? severity : storedTone
+                const tone = storedTone ?? severity
                 return (
                   <Box component="tr" key={row.rowId} sx={{
                     backgroundColor: tone === 'danger' ? 'rgba(239,68,68,.1)'
@@ -182,7 +182,14 @@ export function LineGroupInput({
                       </Box>
                     )}
                     {assetParameters
-                      ? <Box component="td">{readingText(parameter, raw)}</Box>
+                      ? (
+                        <Box component="td" sx={{
+                          color: severityColor(tone),
+                          fontWeight: tone ? 700 : 400,
+                          borderRight: tone ? 3 : 0,
+                          borderRightColor: severityColor(tone)
+                        }}>{readingText(parameter, raw)}</Box>
+                      )
                       : columns.map(column => (
                         <Box component="td" key={column.key}>
                           {parameterReadingText(column.dataType, row[column.key])}
@@ -198,7 +205,7 @@ export function LineGroupInput({
                     )}
                     {assetParameters && <Box component="td" sx={{ color: 'text.secondary' }}>{range}</Box>}
                     {assetParameters && (
-                      <Box component="td">
+                      <Box component="td" sx={{ color: severityColor(tone), fontWeight: tone ? 700 : 400 }}>
                         {tone === 'danger' ? 'خطر' : tone === 'warning' ? 'هشدار'
                           : kind === 'choice' && range ? 'عادی' : range ? 'در بازه' : '—'}
                       </Box>
@@ -278,6 +285,7 @@ export function LineGroupInput({
               rowId={row.rowId}
               fieldKey={fieldKey}
               readingKey={readingKey}
+              siblings={readingSiblings(rows, readingKey)}
               attachmentContext={attachmentContext}
               onChange={next => update(row.rowId, { [readingKey]: next })}
             />
@@ -328,8 +336,34 @@ function readingText(parameter: ClassParameterHit | undefined, raw: unknown): st
     resolveOptionLabel(normalizeFieldOptions(parameter?.validation?.options), value))
 }
 
+function readingSiblings(rows: Row[], readingKey: string): Record<string, unknown> {
+  const siblings: Record<string, unknown> = {}
+  for (const row of rows) {
+    if (typeof row.parameterKey === 'string' && row.parameterKey.trim()) {
+      siblings[row.parameterKey] = row[readingKey]
+    }
+  }
+  return siblings
+}
+
+function severityColor(tone: 'danger' | 'warning' | null): 'error.main' | 'warning.main' | undefined {
+  if (tone === 'danger') return 'error.main'
+  if (tone === 'warning') return 'warning.main'
+  return undefined
+}
+
+function severityOutline(tone: 'danger' | 'warning' | null) {
+  const color = severityColor(tone)
+  if (!color) return undefined
+  return {
+    '& .MuiOutlinedInput-notchedOutline': { borderColor: color, borderWidth: 2 },
+    '&:hover .MuiOutlinedInput-notchedOutline': { borderColor: color },
+    '& .MuiFormHelperText-root': { color, fontWeight: 600 }
+  }
+}
+
 function ParameterReading({
-  parameter, value, readOnly, rowId, fieldKey, readingKey, attachmentContext, onChange
+  parameter, value, readOnly, rowId, fieldKey, readingKey, siblings, attachmentContext, onChange
 }: {
   parameter?: ClassParameterHit
   value: unknown
@@ -337,6 +371,7 @@ function ParameterReading({
   rowId: string
   fieldKey: string
   readingKey: string
+  siblings?: Record<string, unknown>
   attachmentContext?: Props['attachmentContext']
   onChange: (value: unknown) => void
 }) {
@@ -372,7 +407,8 @@ function ParameterReading({
     const multiple = parameter?.dataType === 'multiselect'
     const options = normalizeFieldOptions(parameter?.validation?.options)
     const empty = value == null || value === '' || (Array.isArray(value) && value.length === 0)
-    const severity = empty ? null : evaluateFieldSeverity(parameter?.dataType, value, parameter?.validation)
+    const live = empty ? null : evaluateFieldSeverity(parameter?.dataType, value, parameter?.validation, siblings)
+    const severity = live === 'danger' || live === 'warning' ? live : null
     const alert = severity ? optionSeverityMessage(severity) : null
     const summary = optionSeveritySummaryFa(parameter?.validation)
     const current = multiple
@@ -386,9 +422,8 @@ function ParameterReading({
         disabled={readOnly}
         value={current}
         SelectProps={{ multiple }}
-        error={severity === 'danger'}
-        color={severity === 'warning' ? 'warning' : 'primary'}
         helperText={alert ?? summary ?? ' '}
+        sx={severityOutline(severity)}
         onChange={event => {
           const next = event.target.value
           onChange(multiple ? (typeof next === 'string' ? next.split(',') : next) : next)
@@ -419,16 +454,21 @@ function ParameterReading({
   }
   const band = parameterBand(parameter?.validation)
   const numeric = kind === 'number'
-  const severity = numeric ? parameterSeverity(band, value) : null
+  const limit = numeric ? entryLimitError(value, parameter?.validation) : null
+  const live = !limit && numeric
+    ? evaluateFieldSeverity(parameter?.dataType, value, parameter?.validation, siblings)
+    : null
+  const severity = live === 'danger' || live === 'warning' ? live : null
   const range = [
     band.warningText ? `هشدار ${band.warningText}` : '',
     band.dangerText ? `خطر ${band.dangerText}` : '',
   ].filter(Boolean).join(' · ')
-  const message = severity === 'danger'
-    ? 'مقدار خارج از بازه خطر است.'
-    : severity === 'warning'
-      ? 'مقدار خارج از بازه هشدار است.'
-      : range
+  const message = limit
+    ?? (severity === 'danger'
+      ? 'مقدار خارج از بازه خطر است.'
+      : severity === 'warning'
+        ? 'مقدار خارج از بازه هشدار است.'
+        : range)
   return (
     <TextField
       size="small"
@@ -437,9 +477,9 @@ function ParameterReading({
       type={numeric ? 'number' : 'text'}
       multiline={parameter?.dataType === 'textarea'}
       value={value == null ? '' : String(value)}
-      error={severity === 'danger'}
-      color={severity === 'warning' ? 'warning' : 'primary'}
+      error={limit != null}
       helperText={message || ' '}
+      sx={limit ? undefined : severityOutline(severity)}
       onChange={event => {
         const raw = event.target.value
         onChange(numeric && raw !== '' ? Number(raw) : raw)

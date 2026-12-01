@@ -13,13 +13,17 @@ import { pushPendingFormDrafts } from '@/services/sync/formDraftSync'
 import { pushPendingFormFinals } from '@/services/sync/formSubmitSync'
 import type { FieldDefinition } from '@/types/sync'
 
+import { ApiError } from '@/services/api/client'
+
 const upsertFormDraft = vi.fn()
 const discardFormDraft = vi.fn()
+const discardFormDraftByLocalId = vi.fn()
 const submitFormFinal = vi.fn()
 
 vi.mock('@/services/api', () => ({
   upsertFormDraft: (...args: unknown[]) => upsertFormDraft(...args),
   discardFormDraft: (...args: unknown[]) => discardFormDraft(...args),
+  discardFormDraftByLocalId: (...args: unknown[]) => discardFormDraftByLocalId(...args),
   submitFormFinal: (...args: unknown[]) => submitFormFinal(...args)
 }))
 
@@ -46,11 +50,27 @@ const field: FieldDefinition = {
   updatedAt: 0
 }
 
+async function draftWithId(id: string, note: string) {
+  const row = await createLocalFormDraft({
+    formDefinitionId: '10',
+    reporterUnitId: '1',
+    subjectUnitId: '1',
+    fieldDefinitionsSnapshot: [field],
+    formData: { note }
+  })
+  await db.formSubmissions.delete(row.id)
+  const renamed = { ...row, id, localId: id }
+  await db.formSubmissions.put(renamed)
+  return renamed
+}
+
 beforeEach(async () => {
   if (!db.isOpen()) await db.open()
   await db.formSubmissions.clear()
   upsertFormDraft.mockReset()
   discardFormDraft.mockReset()
+  discardFormDraftByLocalId.mockReset()
+  discardFormDraftByLocalId.mockResolvedValue({ outcome: 'NOT_FOUND' })
   submitFormFinal.mockReset()
 })
 
@@ -75,7 +95,26 @@ describe('cancelling a form draft', () => {
     await pushPendingFormFinals()
     expect(submitFormFinal).not.toHaveBeenCalled()
     expect(upsertFormDraft).not.toHaveBeenCalled()
+    expect(discardFormDraftByLocalId).toHaveBeenCalledWith(row.localId, undefined)
     expect(await getFormSubmission(row.localId)).toBeUndefined()
+  })
+
+  it('keeps a cancelled never-confirmed draft when the discard itself cannot reach the server', async () => {
+    const row = await createLocalFormDraft({
+      formDefinitionId: '10',
+      reporterUnitId: '1',
+      subjectUnitId: '1',
+      fieldDefinitionsSnapshot: [field],
+      formData: { note: 'x' }
+    })
+    expect(await queueFormDraftDiscard(row.localId)).toBe('queued')
+    discardFormDraftByLocalId.mockRejectedValue(new ApiError(0, 'offline'))
+
+    await pushPendingFormDrafts()
+
+    const kept = await getFormSubmission(row.localId)
+    expect(kept?.pendingDiscard).toBe(true)
+    expect(kept?.serverId).toBeUndefined()
   })
 
   it('discards the server draft an in-flight save created after the operator cancelled', async () => {
@@ -96,6 +135,53 @@ describe('cancelling a form draft', () => {
 
     expect(discardFormDraft).toHaveBeenCalledWith('55')
     expect(submitFormFinal).not.toHaveBeenCalled()
+    expect(await getFormSubmission(row.localId)).toBeUndefined()
+  })
+
+  it('sends the answers saved while an earlier draft in the same pass was in flight', async () => {
+    const first = await draftWithId('a-first', 'first')
+    const second = await draftWithId('b-second', 'stale')
+    const sent = new Map<string, unknown>()
+    upsertFormDraft.mockImplementation(async (body: { localId: string; formData: { note: string } }) => {
+      sent.set(body.localId, body.formData.note)
+      if (body.localId === first.localId) {
+        await updateFormSubmission(second.localId, {
+          formData: { note: 'fresh' },
+          locallyEditedAt: Date.now() + 5
+        })
+      }
+      return { outcome: 'OK', submissionId: 9, status: 'DRAFT', updatedAt: Date.now() }
+    })
+
+    await pushPendingFormDrafts()
+
+    expect(sent.get(second.localId)).toBe('fresh')
+  })
+
+  it('discards a server draft created by a save that was in flight when the operator went offline and cancelled', async () => {
+    const row = await createLocalFormDraft({
+      formDefinitionId: '10',
+      reporterUnitId: '1',
+      subjectUnitId: '1',
+      fieldDefinitionsSnapshot: [field],
+      formData: { note: 'x' }
+    })
+    const online = Object.getOwnPropertyDescriptor(navigator, 'onLine')
+    Object.defineProperty(navigator, 'onLine', { configurable: true, value: false })
+    upsertFormDraft.mockImplementation(async () => {
+      expect(await queueFormDraftDiscard(row.localId)).toBe('queued')
+      expect(await getFormSubmission(row.localId)).toBeTruthy()
+      return { outcome: 'OK', submissionId: 55, status: 'DRAFT' }
+    })
+    discardFormDraft.mockResolvedValue({ outcome: 'OK' })
+
+    try {
+      await pushPendingFormDrafts()
+    } finally {
+      if (online) Object.defineProperty(navigator, 'onLine', online)
+    }
+
+    expect(discardFormDraft).toHaveBeenCalledWith('55')
     expect(await getFormSubmission(row.localId)).toBeUndefined()
   })
 })

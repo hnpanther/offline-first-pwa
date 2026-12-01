@@ -420,11 +420,16 @@ if (hasPermission(session, PERM_FORMS_DRAFT)) {
 - Once the server answers `OK` with a `submissionId`, `bindAttachmentsToServerForm` stamps
   form-owned media so the attachment queue can upload.
 - لغو پیش‌نویس deletes the author's draft on the server as well. It does not submit the filing.
-  The tablet marks `pendingDiscard` before the row is deleted. The draft lane discards first.
-  A save that returns while that flag is set calls `POST /api/forms/drafts/discard` for the
-  id it just created and does not leave the filing for the final-submit lane. A local final
-  that has not reached the server is turned back into that discard. A filing the server
-  already accepted stays submitted.
+  The tablet marks `pendingDiscard` and keeps the local row until the draft lane runs, including
+  when the device looks offline. Deleting a never-sent row at once would lose the server id an
+  in-flight save can still return. The draft lane discards first. A row with a server id calls
+  `POST /api/forms/drafts/discard` for that id. A row that still has none calls the same endpoint
+  with its `localId`, and deletes the local copy only when the server reports the draft gone or
+  never stored. A transport failure keeps the row. A save that returns while the flag is set
+  discards the id it just created and does not leave the filing for the final-submit lane. The body of a draft upsert is the row re-read at send
+  time, so an edit made while an earlier draft in the same pass is in flight is the body that
+  is marked synced. A local final that has not reached the server is turned back into that
+  discard. A filing the server already accepted stays submitted.
 
 Final submit (`POST /api/forms/submit`) runs later in the same pass, after fault reports and
 the log-sheet batch — idempotent via `clientActionId` (`DUPLICATE` = accepted). It does **not**
@@ -456,8 +461,10 @@ definitions and downloads a directory only for an asset field whose capture is `
 It is a separate request (`GET /api/forms/{id}/fields/{key}/assets`) and a separate Dexie
 store (`formAssetDirectory`, version 6). When the author included definitions, each page's
 parameter briefs are kept on that row, keyed by class id (no schema version change).
-A choice keeps its options. A number keeps its warning and danger band.
-The chosen asset is joined to its class on the device. Search and that parameter list
+An asset whose bands differ is stored beside them in `assetDefinitions`, keyed by asset id,
+so a shared number cannot overwrite the class brief. A choice keeps its options. A number
+keeps its warning and danger band, its state gate and its entry limit. The chosen asset
+uses its own list when one was sent, and otherwise its class. Search and that parameter list
 use the directory at once. A network that is not the site server must not hide it. It does not page
 `GET /api/lookups/{code}/items` and it does not call `syncRequiredLookups`. A failure is
 logged and swallowed. Sign-out clears the store with `clearAssetDirectories`. While the

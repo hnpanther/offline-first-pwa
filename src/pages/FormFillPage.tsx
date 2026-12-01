@@ -19,6 +19,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { t } from '@/i18n'
 import { DynamicClassForm } from '@/components/forms/DynamicClassForm'
+import { lineParameterCatalogues } from '@/services/forms/formAssetDirectory'
 import { getFormDefinition } from '@/services/storage/formDefinitions'
 import {
   createLocalFormDraft,
@@ -35,7 +36,8 @@ import { getSessionUserId } from '@/services/auth/sessionContext'
 import { syncManager } from '@/services/sync'
 import {
   describeFormSubmitBlockingIssues,
-  findFormSubmitBlockingIssues
+  findFormSubmitBlockingIssues,
+  type LineParameterRule
 } from '@/utils/formSubmissionValidation'
 import { isFormSubmissionVisibleToSession } from '@/utils/formSubmissionVisibility'
 import { FORM_OWNER } from '@/utils/signatureVerdict'
@@ -63,6 +65,7 @@ export function FormFillPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [validationAttempt, setValidationAttempt] = useState<{ recordedAt: number; final: boolean } | null>(null)
+  const [lineCatalogues, setLineCatalogues] = useState<Record<string, Record<string, LineParameterRule>> | undefined>()
   const [info, setInfo] = useState<string | null>(null)
   const [definition, setDefinition] = useState<CachedFormDefinition | null>(null)
   const [submission, setSubmission] = useState<LocalFormSubmission | null>(null)
@@ -95,7 +98,8 @@ export function FormFillPage() {
   )
 
   const issues = validationAttempt
-    ? findFormSubmitBlockingIssues(fields, form.watch(), validationAttempt.recordedAt, validationAttempt.final)
+    ? findFormSubmitBlockingIssues(
+      fields, form.watch(), validationAttempt.recordedAt, validationAttempt.final, lineCatalogues)
     : []
   const fieldErrors = {
     ...form.formState.errors,
@@ -108,6 +112,7 @@ export function FormFillPage() {
     setRemote(null)
     setLoading(true)
     setValidationAttempt(null)
+    setLineCatalogues(undefined)
     setError(null)
     try {
       const [allUnits, primary, accessible] = await Promise.all([
@@ -241,7 +246,11 @@ export function FormFillPage() {
     try {
       const values = form.getValues()
       const recordedAt = serverNow()
-      const invalid = findFormSubmitBlockingIssues(fields, values, recordedAt, false)
+      const catalogues = definition
+        ? await lineParameterCatalogues(definition.id, fields, values)
+        : undefined
+      setLineCatalogues(catalogues)
+      const invalid = findFormSubmitBlockingIssues(fields, values, recordedAt, false, catalogues)
       setValidationAttempt(invalid.length ? { recordedAt, final: false } : null)
       if (invalid.length) return
       const row = await ensureDraft(values, recordedAt)
@@ -279,7 +288,11 @@ export function FormFillPage() {
     try {
       const values = form.getValues()
       const recordedAt = serverNow()
-      const issues = findFormSubmitBlockingIssues(fields, values, recordedAt)
+      const catalogues = definition
+        ? await lineParameterCatalogues(definition.id, fields, values)
+        : undefined
+      setLineCatalogues(catalogues)
+      const issues = findFormSubmitBlockingIssues(fields, values, recordedAt, true, catalogues)
       setValidationAttempt(issues.length ? { recordedAt, final: true } : null)
       if (issues.length) return
       const row = await ensureDraft(values, recordedAt)
@@ -372,7 +385,11 @@ export function FormFillPage() {
                 try {
                   const values = form.getValues()
                   const recordedAt = form.formState.isDirty ? serverNow() : submission.deviceTimeAt ?? serverNow()
-                  const problems = findFormSubmitBlockingIssues(fields, values, recordedAt, false)
+                  const catalogues = definition
+                    ? await lineParameterCatalogues(definition.id, fields, values)
+                    : undefined
+                  setLineCatalogues(catalogues)
+                  const problems = findFormSubmitBlockingIssues(fields, values, recordedAt, false, catalogues)
                   if (problems.length) {
                     setValidationAttempt({ recordedAt, final: false })
                     return

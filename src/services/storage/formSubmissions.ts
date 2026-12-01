@@ -106,9 +106,9 @@ export async function deleteLocalFormDraft(localId: string): Promise<void> {
 }
 
 /**
- * Author cancel. The row is marked before it is deleted, so a save already in flight can
- * still see the cancel and drop the server draft it creates. Offline, a draft that never
- * left the tablet is deleted now. A filing the server already accepted is left alone.
+ * Author cancel. The row is marked and kept until the draft lane has asked the server,
+ * so a save already in flight can still see the cancel and drop the draft it creates.
+ * A filing the server already accepted is left alone.
  */
 export async function queueFormDraftDiscard(localId: string): Promise<'gone' | 'queued'> {
   const row = await getFormSubmission(localId)
@@ -123,11 +123,8 @@ export async function queueFormDraftDiscard(localId: string): Promise<'gone' | '
     clientActionId: undefined,
     locallyEditedAt: undefined
   })
-  // Offline and never sent: nothing on the server can appear later.
-  if (!row.serverId && typeof navigator !== 'undefined' && navigator.onLine === false) {
-    await deleteLocalFormDraft(localId)
-    return 'gone'
-  }
+  // Keep the row until the draft lane runs. A save already in flight can still return a
+  // server id after the network looks down; deleting now would leave that draft behind.
   return 'queued'
 }
 

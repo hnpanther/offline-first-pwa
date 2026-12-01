@@ -321,6 +321,8 @@ export interface AssetFieldHit {
 export interface AssetDirectoryPage {
   assets: AssetFieldHit[]
   definitions?: Record<string, unknown>
+  /** Effective parameters for assets whose bands differ from the class. Keyed by asset id. */
+  assetDefinitions?: Record<string, unknown>
   nextAfterId: number
   hasMore: boolean
 }
@@ -983,6 +985,21 @@ export async function discardFormDraft(
   return apiClient.post<FormSubmitResult>(
     '/api/forms/drafts/discard',
     { submissionId: Number(submissionId) },
+    signal
+  )
+}
+
+/**
+ * The same discard, addressed by the tablet's key. Used when a save may have landed
+ * and its answer never came back, so this device still has no server id.
+ */
+export async function discardFormDraftByLocalId(
+  localId: string,
+  signal?: AbortSignal
+): Promise<FormSubmitResult> {
+  return apiClient.post<FormSubmitResult>(
+    '/api/forms/drafts/discard',
+    { localId },
     signal
   )
 }

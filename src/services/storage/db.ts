@@ -51,8 +51,16 @@ class AppDatabase extends Dexie {
       classId?: number | null
       positionId?: number | null
     }>
-    /** Class parameters kept with an offline asset field that asked for them. Keyed by asset id. */
+    /** Class parameters, keyed by class id. An older copy may also key an asset id. */
     definitions?: Record<string, Array<{
+      key: string
+      label: string
+      dataType: string
+      unit?: string | null
+      validation?: Record<string, unknown>
+    }>>
+    /** This asset's own bands, when they differ from the class. Keyed by asset id. */
+    assetDefinitions?: Record<string, Array<{
       key: string
       label: string
       dataType: string

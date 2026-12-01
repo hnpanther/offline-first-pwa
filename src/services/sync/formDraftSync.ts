@@ -1,4 +1,4 @@
-import { discardFormDraft, upsertFormDraft, type FormSubmitResult } from '@/services/api'
+import { discardFormDraft, discardFormDraftByLocalId, upsertFormDraft, type FormSubmitResult } from '@/services/api'
 import { formSchemaEvidence } from '@/services/forms/mapFormFields'
 import { ApiError } from '@/services/api/client'
 import { getSessionUserId } from '@/services/auth/sessionContext'
@@ -34,22 +34,23 @@ export async function pushPendingFormDrafts(signal?: AbortSignal): Promise<FormD
   for (const row of pending) {
     if (signal?.aborted) break
     const fresh = await getFormSubmission(row.localId)
-    // Cancelled while this pass was waiting, or after the snapshot was taken.
+    // Cancelled while this pass was waiting, or edited after the queue snapshot was taken.
+    // The body is the row as it is now. Sending the snapshot would mark the newer edit synced.
     if (!fresh || fresh.pendingDiscard || fresh.status !== 'draft') continue
     const editedAt = fresh.locallyEditedAt
     try {
       const result = await upsertFormDraft(
         {
-          submissionId: row.serverId ?? null,
-          formDefinitionId: row.formDefinitionId,
-          ...formSchemaEvidence(row),
-          expectedUpdatedAt: row.serverUpdatedAt ?? 0,
-          reporterUnitId: row.reporterUnitId,
-          subjectUnitId: row.subjectUnitId,
-          localId: row.localId,
-          clientActionId: row.draftClientActionId,
-          formData: row.formData,
-          deviceTimeAt: row.deviceTimeAt ?? Date.now()
+          submissionId: fresh.serverId ?? null,
+          formDefinitionId: fresh.formDefinitionId,
+          ...formSchemaEvidence(fresh),
+          expectedUpdatedAt: fresh.serverUpdatedAt ?? 0,
+          reporterUnitId: fresh.reporterUnitId,
+          subjectUnitId: fresh.subjectUnitId,
+          localId: fresh.localId,
+          clientActionId: fresh.draftClientActionId,
+          formData: fresh.formData,
+          deviceTimeAt: fresh.deviceTimeAt ?? Date.now()
         },
         signal
       )
@@ -74,7 +75,25 @@ async function pushPendingFormDiscards(userId: string | null, signal?: AbortSign
   for (const row of pending) {
     if (signal?.aborted) return
     if (!row.serverId) {
-      await deleteLocalFormDraft(row.localId)
+      // The save may already have created a server draft whose answer was lost. Ask by the
+      // tablet's key before deleting the only row that can still name it. Offline, keep it.
+      try {
+        const result = await discardFormDraftByLocalId(row.localId, signal)
+        if (result.outcome === 'OK' || result.outcome === 'NOT_FOUND') {
+          await deleteLocalFormDraft(row.localId)
+        } else {
+          await updateFormSubmission(row.localId, {
+            pendingDiscard: true,
+            draftSyncError: result.message ?? 'لغو پیش‌نویس پذیرفته نشد.'
+          })
+        }
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 0) return
+        await updateFormSubmission(row.localId, {
+          pendingDiscard: true,
+          draftSyncError: err instanceof Error ? err.message : 'لغو پیش‌نویس به سرور نرسید.'
+        })
+      }
       continue
     }
     try {

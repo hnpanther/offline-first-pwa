@@ -1,19 +1,21 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/services/storage/db'
-import { clearAssetDirectories, parametersForAsset, pullAssetDirectories, searchAssetDirectory } from '@/services/forms/formAssetDirectory'
+import { clearAssetDirectories, lineParameterCatalogues, parametersForAsset, pullAssetDirectories, searchAssetDirectory } from '@/services/forms/formAssetDirectory'
 
 vi.mock('@/services/api', () => ({
-  fetchAssetDirectoryPage: vi.fn()
+  fetchAssetDirectoryPage: vi.fn(),
+  fetchLineParameters: vi.fn()
 }))
 
-import { fetchAssetDirectoryPage } from '@/services/api'
+import { fetchAssetDirectoryPage, fetchLineParameters } from '@/services/api'
 
 describe('asset directory cache', () => {
   beforeEach(async () => {
     await db.formAssetDirectory.clear()
     await db.formDefinitions.clear()
     vi.mocked(fetchAssetDirectoryPage).mockReset()
+    vi.mocked(fetchLineParameters).mockReset()
   })
 
   it('downloads only an offline asset field and leaves lookup stores alone', async () => {
@@ -62,6 +64,52 @@ describe('asset directory cache', () => {
       })
     ])
     expect(await db.lookupLists.count()).toBe(0)
+  })
+
+  it('prefers the asset override over the class brief', async () => {
+    await db.formAssetDirectory.put({
+      id: '7:pump',
+      formId: '7',
+      fieldKey: 'pump',
+      assets: [{ assetId: 2541, code: 'ASET-P-0101A', label: 'پمپ', classId: 4 }],
+      definitions: {
+        '4': [{ key: 'pressure', label: 'فشار', dataType: 'number', unit: 'bar', validation: { warning: { max: 10 } } }]
+      },
+      assetDefinitions: {
+        '2541': [{ key: 'pressure', label: 'فشار', dataType: 'number', unit: 'bar', validation: { warning: { max: 27.7 } } }]
+      },
+      syncedAt: 1
+    })
+    const parameters = await parametersForAsset('7', 'pump', 2541)
+    expect(parameters[0]?.validation).toEqual({ warning: { max: 27.7 } })
+  })
+
+  it('uses the live parameter list for the submit gate and keeps the directory when that list fails', async () => {
+    await db.formAssetDirectory.put({
+      id: '7:pump',
+      formId: '7',
+      fieldKey: 'pump',
+      assets: [{ assetId: 2541, code: 'ASET-P-0101A', label: 'پمپ', classId: 4 }],
+      definitions: {
+        '4': [{ key: 'pressure', label: 'فشار', dataType: 'number', validation: { entryRange: { max: 10 } } }]
+      },
+      syncedAt: 1
+    })
+    const fields = [{
+      key: 'readings',
+      dataType: 'lines',
+      validation: { lineKind: 'ASSET_PARAMETERS', assetFieldKey: 'pump' }
+    }]
+    const answers = { pump: { assetId: 2541 } }
+    vi.mocked(fetchLineParameters).mockResolvedValueOnce([
+      { key: 'pressure', label: 'فشار', dataType: 'number', validation: { entryRange: { max: 80 } } }
+    ])
+    const live = await lineParameterCatalogues('7', fields, answers)
+    expect(live.readings?.pressure?.validation).toEqual({ entryRange: { max: 80 } })
+
+    vi.mocked(fetchLineParameters).mockRejectedValueOnce(new Error('offline'))
+    const stored = await lineParameterCatalogues('7', fields, answers)
+    expect(stored.readings?.pressure?.validation).toEqual({ entryRange: { max: 10 } })
   })
 
   it('reads a class brief through the asset that belongs to that class', async () => {

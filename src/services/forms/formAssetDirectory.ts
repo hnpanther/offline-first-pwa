@@ -1,4 +1,4 @@
-import { fetchAssetDirectoryPage, type AssetFieldHit } from '@/services/api'
+import { fetchAssetDirectoryPage, fetchLineParameters, type AssetFieldHit } from '@/services/api'
 import { db } from '@/services/storage/db'
 
 /** Cache key for one asset field on one form. Not a lookup list. */
@@ -31,6 +31,7 @@ export async function pullAssetDirectories(signal?: AbortSignal): Promise<void> 
             fieldKey: field.key,
             assets: page.assets,
             definitions: page.definitions,
+            assetDefinitions: page.assetDefinitions,
             syncedAt: Date.now()
           })
         }
@@ -84,8 +85,8 @@ export interface StoredAssetParameter {
 /**
  * Parameters kept for one asset.
  *
- * The directory stores one brief per class, under that class id. An older copy may have
- * used the asset id. Either key is accepted. The asset's own class is what joins them.
+ * The directory stores one brief per class. An asset whose bands differ is stored
+ * separately under its asset id. An older copy may have put that list in `definitions`.
  */
 export async function parametersForAsset(
   formId: string,
@@ -93,12 +94,48 @@ export async function parametersForAsset(
   assetId: number
 ): Promise<StoredAssetParameter[]> {
   const row = await db.formAssetDirectory.get(assetDirectoryId(formId, assetFieldKey))
-  if (!row?.definitions) return []
-  const own = row.definitions[String(assetId)]
+  if (!row) return []
+  const own = row.assetDefinitions?.[String(assetId)] ?? row.definitions?.[String(assetId)]
   if (own?.length) return own
   const asset = row.assets.find(hit => hit.assetId === assetId)
-  if (asset?.classId == null) return []
+  if (asset?.classId == null || !row.definitions) return []
   return row.definitions[String(asset.classId)] ?? []
+}
+
+/**
+ * Parameter rules for the submit gate. The live list wins when the site server answers,
+ * because that is the list the server will stamp. Offline, the directory is the same list.
+ */
+export async function lineParameterCatalogues(
+  formId: string,
+  fields: Array<{ key: string; dataType?: string; validation?: { lineKind?: string; assetFieldKey?: string } }>,
+  formData: Record<string, unknown>
+): Promise<Record<string, Record<string, { dataType?: string; validation?: Record<string, unknown> }>>> {
+  const catalogues: Record<string, Record<string, { dataType?: string; validation?: Record<string, unknown> }>> = {}
+  for (const field of fields) {
+    if (field.dataType !== 'lines' || field.validation?.lineKind !== 'ASSET_PARAMETERS') continue
+    const assetFieldKey = field.validation.assetFieldKey
+    const assetId = assetIdOf(assetFieldKey ? formData[assetFieldKey] : undefined)
+    if (!assetFieldKey || assetId == null) continue
+    let parameters = await parametersForAsset(formId, assetFieldKey, assetId)
+    try {
+      const live = await fetchLineParameters(formId, field.key, assetId)
+      if (live.length) parameters = live
+    } catch {
+      // The directory brief remains. A transport failure must not hide the offline range.
+    }
+    catalogues[field.key] = Object.fromEntries(parameters.map(parameter => [parameter.key, {
+      dataType: parameter.dataType,
+      validation: parameter.validation
+    }]))
+  }
+  return catalogues
+}
+
+function assetIdOf(value: unknown): number | null {
+  if (!value || typeof value !== 'object' || !('assetId' in value)) return null
+  const id = Number((value as { assetId: unknown }).assetId)
+  return Number.isFinite(id) ? id : null
 }
 
 async function readPages(
@@ -106,9 +143,14 @@ async function readPages(
   fieldKey: string,
   signal?: AbortSignal,
   column?: string
-): Promise<{ assets: AssetFieldHit[]; definitions: Record<string, StoredAssetParameter[]> }> {
+): Promise<{
+  assets: AssetFieldHit[]
+  definitions: Record<string, StoredAssetParameter[]>
+  assetDefinitions: Record<string, StoredAssetParameter[]>
+}> {
   const assets: AssetFieldHit[] = []
   const definitions: Record<string, StoredAssetParameter[]> = {}
+  const assetDefinitions: Record<string, StoredAssetParameter[]> = {}
   let afterId = 0
   for (let page = 0; page < MAX_PAGES; page++) {
     const body = column
@@ -117,10 +159,11 @@ async function readPages(
     const rows = body.assets ?? []
     assets.push(...rows)
     mergeDefinitions(definitions, body.definitions)
+    mergeDefinitions(assetDefinitions, body.assetDefinitions)
     if (!body.hasMore || rows.length === 0 || body.nextAfterId <= afterId) break
     afterId = body.nextAfterId
   }
-  return { assets, definitions }
+  return { assets, definitions, assetDefinitions }
 }
 
 function mergeDefinitions(

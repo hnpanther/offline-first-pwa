@@ -207,6 +207,39 @@ describe('form final validation', () => {
     expect(describeFormSubmitBlockingIssues(issues)).toContain('یادداشت')
     expect(findFormSubmitBlockingIssues([field()], { note: 'ok' })).toHaveLength(0)
   })
+
+  it('requires a chosen parameter value only when the filing is sent', () => {
+    const readings = field({
+      key: 'readings',
+      label: 'قرائت‌ها',
+      dataType: 'lines',
+      required: false,
+      validation: { lineKind: 'ASSET_PARAMETERS' }
+    })
+    const values = { readings: [{ rowId: 'r1', parameterKey: 'pressure', parameterLabel: 'فشار' }] }
+    expect(findFormSubmitBlockingIssues([readings], values, 1000, false)).toEqual([])
+    expect(findFormSubmitBlockingIssues([readings], values, 1000, true)).toEqual([
+      expect.objectContaining({ problem: 'مقدار پارامتر لازم است.' })
+    ])
+  })
+
+  it('refuses a parameter outside its entry limit from the catalogue', () => {
+    const readings = field({
+      key: 'readings',
+      label: 'قرائت‌ها',
+      dataType: 'lines',
+      required: false,
+      validation: { lineKind: 'ASSET_PARAMETERS' }
+    })
+    const issues = findFormSubmitBlockingIssues([readings], {
+      readings: [{ rowId: 'r1', parameterKey: 'pressure', parameterLabel: 'فشار', parameterValue: 150 }]
+    }, 1000, false, {
+      readings: { pressure: { dataType: 'number', validation: { entryRange: { max: 100 } } } }
+    })
+    expect(issues).toEqual([
+      expect.objectContaining({ fieldLabel: 'فشار', problem: 'مقدار باید حداکثر 100 باشد.' })
+    ])
+  })
 })
 
 describe('form list unit isolation', () => {
