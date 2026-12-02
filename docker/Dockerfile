@@ -26,8 +26,9 @@
 # the digest and ignores the tag when both are given, so the tag is there for the reader. It
 # needs the image to have been PULLED on the build machine; a base that arrived by `docker load`
 # carries no registry digest, and that build must pass the tag alone:
-#   --build-arg NGINX_IMAGE=nginx:1.30.6-alpine3.24
-# Recorded 2026-11-16. When the base is moved to a newer build, change both halves together.
+#   --build-arg NGINX_IMAGE=nginx:1.30.8-alpine3.24
+# Confirmed against the registry index on 2026-12-02. docker-compose.yml passes the same
+# reference as a build arg. When the base moves, change both lines together.
 ARG NGINX_IMAGE=nginx:1.30.8-alpine3.24@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
 FROM ${NGINX_IMAGE}
 

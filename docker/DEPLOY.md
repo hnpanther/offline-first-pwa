@@ -9,7 +9,7 @@ only needs to reach the backend's port (§5).
 
 | File | What it is |
 |---|---|
-| `Dockerfile` | `nginx:1.30.6-alpine3.24` (pinned) + Alpine's newer security fixes + your `dist/` + the config below, running as uid 101 rather than root (§7). Builds nothing itself (§1) |
+| `Dockerfile` | `nginx:1.30.8-alpine3.24@sha256:8eb04fe3…` (pinned) + Alpine's newer security fixes + your `dist/` + the config below, running as uid 101 rather than root (§7). Builds nothing itself (§1) |
 | `Dockerfile.dockerignore` | Keeps everything but `dist/` and `docker/nginx/` out of the build context — `certs/` holds the CA's private key and must never reach a layer |
 | `docker-compose.yml` | The service, its volumes and its hardening |
 | `.env.example` | Every setting. Copy to `.env` (gitignored) |
@@ -109,9 +109,11 @@ machine). Then set `PWA_IMAGE_TAG=1.0.3` in `.env` and start with `docker compos
 (no `--build`: the image is already loaded, and compose uses it by name). **`PWA_IMAGE_TAG` is
 required** since 1.0.2: compose refuses to start without it rather than running `latest`.
 
-**The base image is pinned by digest** (`ARG NGINX_IMAGE` in the Dockerfile), so the build machine
-must have **pulled** `nginx:1.30.6-alpine3.24`; a base that arrived by `docker load` has no
-registry digest — build with `--build-arg NGINX_IMAGE=nginx:1.30.6-alpine3.24` then. `--no-cache`
+**The base image is pinned by digest** (`ARG NGINX_IMAGE` in the Dockerfile, and the same value
+as the `NGINX_IMAGE` build arg in `docker-compose.yml`):
+`nginx:1.30.8-alpine3.24@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3`.
+The build machine must have **pulled** that image; a base that arrived by `docker load` has no
+registry digest — build with `--build-arg NGINX_IMAGE=nginx:1.30.8-alpine3.24` then. `--no-cache`
 is what makes a rebuild pick up Alpine's security updates; without it the `apk upgrade` layer comes
 from the cache.
 

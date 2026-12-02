@@ -12,6 +12,11 @@ services:
       dockerfile: docker/Dockerfile
       args:
         APP_VERSION: ${PWA_IMAGE_TAG:?set PWA_IMAGE_TAG in docker/.env to the release being run, e.g. 1.0.2}
+        # The base nginx image. The digest is the multi-arch index of nginx:1.30.8-alpine3.24
+        # on 2026-12-02; Docker resolves it and ignores the tag. Keep this identical to
+        # ARG NGINX_IMAGE in the Dockerfile. A base loaded with `docker load` has no registry
+        # digest — override with --build-arg NGINX_IMAGE=nginx:1.30.8-alpine3.24
+        NGINX_IMAGE: nginx:1.30.8-alpine3.24@sha256:8eb04fe3b385090e9aa02961f77398ad09b6bf33ab07f6669a5bb7acce22c0d3
     # Required, with no fallback. It used to default to `latest`, which made "which build is
     # running on this host" a question nobody could answer from the host — and a rollback
     # impossible to express.
