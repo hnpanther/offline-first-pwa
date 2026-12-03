@@ -88,6 +88,6 @@ export function applyOperatorEntrySave(
     // deliberately does not touch `createdAt`/`updatedAt` on an empty save — those two are the
     // base this device echoes back to the server, and moving them would make the server refuse
     // the very clear this marker exists to preserve. See `LogSheetEntryData.locallyEditedAt`.
-    locallyEditedAt: now
+    locallyEditedAt: Math.max(now, (entry.locallyEditedAt ?? 0) + 1)
   }
 }

@@ -5,6 +5,7 @@ import { saveSettings } from '@/services/storage'
 import { saveAttachment } from '@/services/storage/attachments'
 import {
   cleanupLocalFormSubmissions,
+  purgeLocalFormSubmissions,
   isEligibleForFormLocalPurge
 } from '@/services/sync/cleanupFormSubmissions'
 import { LEGACY_RETENTION_WINDOWS } from '@/services/sync/deviceRetention'
@@ -112,7 +113,7 @@ describe('isEligibleForFormLocalPurge', () => {
     ).toBe(true)
   })
 
-  it('purges an aged failed form under legacy or enabled unsynced retention — same as a failed round', () => {
+  it('retains an aged failed form under legacy or enabled unsynced retention — same as a failed round', () => {
     const aged = form({
       syncStatus: 'failed',
       syncedAt: undefined,
@@ -123,7 +124,7 @@ describe('isEligibleForFormLocalPurge', () => {
       syncedAt: undefined,
       submittedAt: NOW - 6 * DAY
     })
-    expect(isEligibleForFormLocalPurge(aged, NOW, LEGACY_RETENTION_WINDOWS)).toBe(true)
+    expect(isEligibleForFormLocalPurge(aged, NOW, LEGACY_RETENTION_WINDOWS)).toBe(false)
     expect(isEligibleForFormLocalPurge({ ...aged, lastSubmitOutcome: 'VALIDATION_ERROR' }, NOW, LEGACY_RETENTION_WINDOWS)).toBe(false)
     expect(isEligibleForFormLocalPurge(young, NOW, LEGACY_RETENTION_WINDOWS)).toBe(false)
     // Switch off (server default): never purge failed forms.
@@ -141,7 +142,7 @@ describe('isEligibleForFormLocalPurge', () => {
         failedMs: 7 * DAY,
         expiredDraftMs: 7 * DAY
       })
-    ).toBe(true)
+    ).toBe(false)
   })
 })
 
@@ -176,6 +177,14 @@ describe('cleanupLocalFormSubmissions', () => {
     expect(await db.formSubmissions.get(keep.id)).toBeTruthy()
     expect(await db.formSubmissions.get(drop.id)).toBeUndefined()
     expect(await db.attachments.get('att-1')).toBeUndefined()
+  })
+
+  it('preserves a reopened form when an older scan selected it for deletion', async () => {
+    const old = form({})
+    await put({ ...old, status: 'draft', syncStatus: 'pending', formData: { note: 'new' } })
+    const survivors = await purgeLocalFormSubmissions([old], NOW)
+    expect(survivors[0]?.formData).toEqual({ note: 'new' })
+    expect((await db.formSubmissions.get(old.id))?.status).toBe('draft')
   })
 
   it('honours deviceRetention synced window from settings', async () => {

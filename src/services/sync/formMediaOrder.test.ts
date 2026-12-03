@@ -261,3 +261,17 @@ it('preserves a stale final until the operator reviews the server draft', async 
   await pushPendingFormFinals()
   expect(submitFormFinal.mock.calls[1][0]).toMatchObject({ expectedUpdatedAt: 20, formData: { note: 'compared' } })
 })
+
+it.each([0, 401, 408, 425, 429, 500, 503])('retries a final after HTTP %i with its original key', async status => {
+  const row = await createLocalFormDraft({
+    formDefinitionId: '10', reporterUnitId: '1', subjectUnitId: '1', fieldDefinitionsSnapshot: []
+  })
+  await markFormSubmissionLocallyFinal(row.localId, { note: 'saved offline' })
+  submitFormFinal.mockRejectedValueOnce(new ApiError(status, 'temporarily unavailable'))
+  await pushPendingFormFinals()
+  const pending = await db.formSubmissions.get(row.id)
+  expect(pending).toMatchObject({ syncStatus: 'pending', formData: { note: 'saved offline' } })
+  expect((await pushPendingFormFinals()).synced).toBe(1)
+  expect(submitFormFinal.mock.calls.map(([body]) => body.clientActionId))
+    .toEqual([pending?.clientActionId, pending?.clientActionId])
+})

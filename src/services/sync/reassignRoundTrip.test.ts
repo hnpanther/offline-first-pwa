@@ -253,13 +253,7 @@ describe('cases the old rule existed for', () => {
     expect(cards).toHaveLength(1)
   })
 
-  /**
-   * A delivered submission still drops its archive, even though its row was emptied earlier.
-   *
-   * There is nothing left to recover once the server has the work, and keeping the snapshot
-   * would show the operator a permanent duplicate of their own completed round.
-   */
-  it('removes the archive once the sheet is submitted and synced', async () => {
+  it('retains the independent archive when the live row is delivered', async () => {
     await saveLogSheet(localSheet())
     await applyLogSheetBundle(bundle(OP2))
     expect(await getArchivedLogSheetsForUser(OP1)).toHaveLength(1)
@@ -275,8 +269,8 @@ describe('cases the old rule existed for', () => {
 
     const cards = await cardsFor(OP1)
 
-    expect(await getArchivedLogSheetsForUser(OP1)).toHaveLength(0)
-    expect(cards.filter(c => c.localId.startsWith('archive:'))).toHaveLength(0)
+    expect(await getArchivedLogSheetsForUser(OP1)).toHaveLength(1)
+    expect(cards.filter(c => c.localId.startsWith('archive:'))).toHaveLength(1)
   })
 
   /** A shared tablet: the other operator must see none of this. */
@@ -350,4 +344,15 @@ describe('the archive is only taken when there is work to archive', () => {
     expect(await getArchivedLogSheetsForUser(OP1)).toHaveLength(0)
     expect((await cardsFor(OP1))).toHaveLength(1)
   })
+})
+
+it.each(['SUBMITTED', 'APPROVED'])('queues the dirty owner draft as evidence on a %s bundle', async status => {
+  await saveLogSheet(localSheet())
+  const finalBundle = bundle(OP1, status)
+  expect((await applyLogSheetBundle(finalBundle)).status).toBe('draft')
+  const queued = await applyLogSheetBundle({ ...finalBundle, evidenceOnlySupported: true })
+  expect(queued).toMatchObject({ evidenceOnly: true, status: 'submitted', syncStatus: 'pending' })
+  expect(queued.entries[0].formData).toEqual(READINGS)
+  expect(queued.clientActionId).toBeTruthy()
+  expect((await applyLogSheetBundle(finalBundle)).clientActionId).toBe(queued.clientActionId)
 })

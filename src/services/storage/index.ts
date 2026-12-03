@@ -211,6 +211,7 @@ export async function resetLogSheetToOpenDraft(
       : clearLocalEditMarkers(existing.entries)
   }
   delete next.submittedAt
+  delete next.evidenceOnly
   delete next.completedAt
   // Dropping the idempotency key is what makes a corrected resubmission a NEW action rather
   // than a replay. The earlier attempt's id may already be recorded server-side as used, and

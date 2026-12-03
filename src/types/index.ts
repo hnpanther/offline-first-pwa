@@ -684,6 +684,7 @@ export interface LogSheet {
    * evidence (`clientClockOffsetMs`). Absent on a round completed by an older build.
    */
   completionClockOffsetMs?: number
+  evidenceOnly?: boolean
   clientActionId?: string
   /**
    * Whether this device still owes the server a progress report for this round.

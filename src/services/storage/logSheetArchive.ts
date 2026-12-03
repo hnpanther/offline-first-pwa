@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid'
 import { db } from '@/services/storage/db'
 import type { LogSheet, LogSheetUserArchive } from '@/types'
 import { toIdString } from '@/utils/ids'
@@ -128,19 +129,31 @@ export async function getArchivedSubmissionsPendingServerOutcome(
   userId: string,
   now = serverNow()
 ): Promise<LogSheet[]> {
-  const rows = await db.logSheetUserArchives.where('userId').equals(userId).toArray()
-  return rows
-    .filter(r => isArchivedSubmissionPendingServerOutcome(r.sheet, now))
-    .map(r => ({ ...r.sheet, localId: archivedLogSheetViewId(toIdString(r.serverId), userId) }))
+  return db.transaction('rw', db.logSheetUserArchives, async () => {
+    const rows = await db.logSheetUserArchives.where('userId').equals(userId).toArray()
+    const pending: LogSheet[] = []
+    for (const row of rows) {
+      if (!isArchivedSubmissionPendingServerOutcome(row.sheet, now)) continue
+      if (!row.sheet.clientActionId) {
+        row.sheet.clientActionId = uuidv4()
+        await db.logSheetUserArchives.put(row)
+      }
+      pending.push({ ...row.sheet, localId: archivedLogSheetViewId(toIdString(row.serverId), userId) })
+    }
+    return pending
+  })
 }
 
 export async function updateArchivedLogSheetSnapshot(
   serverId: string,
   userId: string,
-  updates: Partial<LogSheet>
+  updates: Partial<LogSheet>,
+  expectedActionId: string | undefined
 ): Promise<void> {
   const id = archiveId(toIdString(serverId), userId)
-  const row = await db.logSheetUserArchives.get(id)
-  if (!row) return
-  await db.logSheetUserArchives.put({ ...row, sheet: { ...row.sheet, ...updates } })
+  await db.transaction('rw', db.logSheetUserArchives, async () => {
+    const row = await db.logSheetUserArchives.get(id)
+    if (row?.sheet.status !== 'submitted' || row.sheet.clientActionId !== expectedActionId) return
+    await db.logSheetUserArchives.put({ ...row, sheet: { ...row.sheet, ...updates } })
+  })
 }

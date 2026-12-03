@@ -95,7 +95,7 @@ describe('cancelling a form draft', () => {
     await pushPendingFormFinals()
     expect(submitFormFinal).not.toHaveBeenCalled()
     expect(upsertFormDraft).not.toHaveBeenCalled()
-    expect(discardFormDraftByLocalId).toHaveBeenCalledWith(row.localId, undefined)
+    expect(discardFormDraftByLocalId).toHaveBeenCalledWith(row.localId, undefined, { draftClientActionId: row.draftClientActionId })
     expect(await getFormSubmission(row.localId)).toBeUndefined()
   })
 
@@ -133,7 +133,7 @@ describe('cancelling a form draft', () => {
 
     await pushPendingFormDrafts()
 
-    expect(discardFormDraft).toHaveBeenCalledWith('55')
+    expect(discardFormDraft).toHaveBeenCalledWith('55', undefined, expect.any(Object))
     expect(submitFormFinal).not.toHaveBeenCalled()
     expect(await getFormSubmission(row.localId)).toBeUndefined()
   })
@@ -181,7 +181,7 @@ describe('cancelling a form draft', () => {
       if (online) Object.defineProperty(navigator, 'onLine', online)
     }
 
-    expect(discardFormDraft).toHaveBeenCalledWith('55')
+    expect(discardFormDraft).toHaveBeenCalledWith('55', undefined, expect.any(Object))
     expect(await getFormSubmission(row.localId)).toBeUndefined()
   })
 })

@@ -108,7 +108,9 @@ async function ownWork(
     if (!sheets.has(row.logSheetLocalId)) {
       sheets.set(row.logSheetLocalId, await getLogSheet(row.logSheetLocalId))
     }
-    if (isAttachmentUploadableByUser(sheets.get(row.logSheetLocalId), userId, row)) out.push(row)
+    const sheet = sheets.get(row.logSheetLocalId)
+    if (sheet ? isAttachmentUploadableByUser(sheet, userId, row)
+      : row.logSheetServerId && userId && row.createdByUserId === userId) out.push(row)
   }
   return out
 }

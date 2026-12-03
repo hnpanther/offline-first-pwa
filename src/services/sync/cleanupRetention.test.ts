@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db, DEFAULT_SETTINGS } from '@/services/storage/db'
 import { getLogSheet, saveLogSheet, saveSettings } from '@/services/storage'
 import { saveAttachment } from '@/services/storage/attachments'
-import { cleanupLocalLogSheets, isEligibleForLocalPurge } from '@/services/sync/cleanupLogSheets'
+import { cleanupLocalLogSheets, purgeLocalLogSheets, isEligibleForLocalPurge } from '@/services/sync/cleanupLogSheets'
 import { LEGACY_RETENTION_WINDOWS } from '@/services/sync/deviceRetention'
 import { SYNC_OUTCOME_MESSAGES } from '@/utils/logSheetStatus'
 import type { DeviceRetentionPolicy, LocalAttachment, LogSheet } from '@/types'
@@ -386,7 +386,7 @@ describe('rounds that are never purged, whatever the settings say', () => {
     expect(await cleanupLocalLogSheets(NOW)).toBe(1)
   })
 
-  it('keeps an attachment still waiting to upload when its round is purged', async () => {
+  it('keeps an attachment still waiting to upload and its owning round', async () => {
     await withPolicy(AGGRESSIVE)
     const r = failed(100 * DAY)
     await saveLogSheet(r)
@@ -405,11 +405,11 @@ describe('rounds that are never purged, whatever the settings say', () => {
     await saveAttachment({ ...base, id: 'retrying', syncStatus: 'failed' } as LocalAttachment)
     await saveAttachment({ ...base, id: 'uploaded', syncStatus: 'synced' } as LocalAttachment)
 
-    expect(await cleanupLocalLogSheets(NOW)).toBe(1)
+    expect(await cleanupLocalLogSheets(NOW)).toBe(0)
 
     expect(await db.attachments.get('waiting')).toBeDefined()
     expect(await db.attachments.get('retrying')).toBeDefined()
-    expect(await db.attachments.get('uploaded')).toBeUndefined()
+    expect(await db.attachments.get('uploaded')).toBeDefined()
   })
 
   // Issue P-05: the switch purges what the server already holds a copy of — never the only copy.
@@ -559,4 +559,12 @@ describe('isEligibleForLocalPurge', () => {
     expect(isEligibleForLocalPurge(expiredDraft(DAY + 1), NOW, { ...LEGACY_RETENTION_WINDOWS })).toBe(true)
     expect(isEligibleForLocalPurge(synced(DAY + 1), NOW, { ...LEGACY_RETENTION_WINDOWS })).toBe(true)
   })
+})
+
+it('rechecks the current round before purging a previously delivered row', async () => {
+  const old = sheet({ syncedAt: NOW - 2 * DAY })
+  await saveLogSheet({ ...old, status: 'draft', serverStatus: 'IN_PROGRESS', syncStatus: 'pending' })
+  const survivors = await purgeLocalLogSheets([old], NOW)
+  expect(survivors[0]?.status).toBe('draft')
+  expect((await getLogSheet(old.localId))?.serverStatus).toBe('IN_PROGRESS')
 })

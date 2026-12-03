@@ -260,6 +260,7 @@ export interface LookupDevicePage {
 
 /** Self-contained server payload for one log sheet (metadata + entries + scoped context). */
 export interface LogSheetBundleDto {
+  evidenceOnlySupported?: boolean
   sheet: ServerLogSheet
   entries: ServerLogSheetEntry[]
   context: LogSheetContextDto | null
@@ -717,6 +718,7 @@ export interface LogSheetBatchItem {
   syncError?: string | null
   operationalUnitId?: number | string
   completedAt?: number
+  evidenceOnly?: boolean
   clientActionId?: string
   /** Backend V28: the clock correction that went into `completedAt`. Evidence only. */
   clientClockOffsetMs?: number
@@ -986,11 +988,12 @@ export async function fetchFillableForm(
 /** POST /api/forms/drafts/discard — author-only. Same authority as saving a draft. */
 export async function discardFormDraft(
   submissionId: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  version?: { expectedUpdatedAt?: number; draftClientActionId?: string }
 ): Promise<FormSubmitResult> {
   return apiClient.post<FormSubmitResult>(
     '/api/forms/drafts/discard',
-    { submissionId: Number(submissionId) },
+    { submissionId: Number(submissionId), ...version },
     signal
   )
 }
@@ -1001,11 +1004,12 @@ export async function discardFormDraft(
  */
 export async function discardFormDraftByLocalId(
   localId: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  version?: { expectedUpdatedAt?: number; draftClientActionId?: string }
 ): Promise<FormSubmitResult> {
   return apiClient.post<FormSubmitResult>(
     '/api/forms/drafts/discard',
-    { localId },
+    { localId, ...version },
     signal
   )
 }

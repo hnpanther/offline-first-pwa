@@ -527,7 +527,7 @@ sheets; never blocks draft or final submit).
 **Local retention:** after a successful sync pass (and when coming online with a session),
 `cleanupLocalFormSubmissions` applies the same `deviceRetention` windows as rounds. Open drafts
 and pending finals are never purged. Synced `SUBMITTED` / `APPROVED` (and synced `VOIDED`) age
-out after `syncedRetentionHours`. A validation refusal awaiting correction is kept. Other failed finals follow the unsynced purge switch.
+out after `syncedRetentionHours`. A validation refusal awaiting correction is kept. All failed finals remain on the device until delivery or explicit operator action.
 
 **An expired draft with edits is reported too, once (backend V25, issue P-01).** It used to be
 excluded — «a progress report is about a round still being walked» — and an operator who walked
@@ -1047,13 +1047,13 @@ it into the live round. Until the owner comes back, it stays.
 
 | What | When it goes |
 |---|---|
-| **A file waiting to upload** (`pending`, or `failed` and still retried) | never by time; it carries its own server sheet id, so it is delivered even after its round's row is purged |
+| **A file waiting to upload** (`pending`, or `failed` and still retried) | pins the round until delivery; older orphan rows require a matching capture owner and a server sheet ID |
 | A file **uploaded** (`synced`) | its **bytes** are dropped 7 days after upload, at the end of a sync pass; the row stays, so the form still shows it and fetches it from the server when online. The row goes with its round |
 | A file **parked** (refused for good, not retried) | with its round, when that round is purged — **except** one parked by a 403 (a voided round's evidence the server would not take): kept even then, being the only copy |
 | A file the operator removed | at once if it never reached the server; otherwise kept as «to delete» until the server confirms the delete |
 | **NFC fault reports** | **never** — sent ones stay too; only a wipe or clearing the app's data removes them |
 | **Reference lists** (lookup, backend §31) | when the lease runs out — per list, `device_lease_hours` (default 24) counted from the last sync that refreshed it, checked at every start and sign-in **even offline**; when the device clock reads earlier than the server time it last saw for that list; when no assigned round **and** no FILL-able form needs the list any more (next `syncRequiredLookups`); when the server answers 403/404 for it; and at sign-out (`clearAllLookups`, form lists and round lists together) plus the `requiredFormLookups` key, the offline-session lock and a wipe — personal data. Drafts, queued finals and signature blobs are not in these stores |
-| **Ad-hoc form submissions** (`formSubmissions`) | open drafts and pending or syncing finals: never. Synced `SUBMITTED` / `APPROVED` / synced `VOIDED`: the synced window, same `deviceRetention` as a delivered round (`cleanupLocalFormSubmissions`). Finals awaiting validation correction: never. Conflicted rows stay on the device. Other failed finals follow the configured unsynced window or the legacy seven-day window when no policy was received. A dirty draft and an unsynced final are also kept when history is merged |
+| **Ad-hoc form submissions** (`formSubmissions`) | open drafts and pending or syncing finals: never. Synced `SUBMITTED` / `APPROVED` / synced `VOIDED`: the synced window, same `deviceRetention` as a delivered round (`cleanupLocalFormSubmissions`). Finals awaiting validation correction: never. Conflicted rows stay on the device. Failed finals remain on the device under every retention policy. A dirty draft and an unsynced final are also kept when history is merged |
 | Plant reference data from round bundles (assets, classes, field definitions, locations, templates, units) | never removed; each bundle overwrites what it carries |
 | The inbox snapshot | replaced by every inbox pull; cleared at sign-out, the offline-session lock, a user switch and a wipe |
 | The session (`authSession`) | online: when the server says it ended (401), when its expiry passes on the server's clock, or when the device-status check finds this device revoked with enrolment on; offline: kept — until the offline-session lock, if the plant switched it on; sign-out and a wipe |
@@ -1805,7 +1805,7 @@ media controls mount, preventing files without an owner and allowing a different
 unit to be chosen. Saving an existing draft can correct its unit and mirrors subject too.
 
 Forms awaiting validation correction are kept even with unsynced purge enabled or a missing
-policy. Other failed finals use the configured failed retention window. Successfully
+policy. All failed finals remain on the device. Successfully
 delivered forms retain their configured cleanup window. See F-04/F-11 in `docs/issue.md`.
 
 
@@ -1932,3 +1932,11 @@ lists in batches. Only new or changed field definitions need a new schema versio
 ## Filtered rounds
 
 The PWA advertises `X-Entry-Schema: 1` when requesting rounds. A filtered bundle carries final definitions including per-asset limits and stable binding ids. A missing mapping rejects the bundle before IndexedDB is updated. The server reports an unissued answer as `VALIDATION_ERROR` with its key. The operator can reopen the draft, review the indicated fields and save the corrected entry before retrying.
+
+### Delivery races and server compatibility
+
+The retention pass rechecks the current parent, current settings and linked uploads or deletes in one IndexedDB transaction. An unacknowledged file pins the parent. Failed form finals stay recoverable under the legacy and configured policies. Network errors, HTTP 401, 408, 425, 429 and server errors keep the final retryable with the original action ID.
+
+A completed bundle for the operator's own edited draft queues a separate evidence-only delivery when the server advertises support. On an older site the draft stays local. A retained conflict is available to the supervisor. When the server declines to retain it, the device copy remains available. A late submission response may update only the submitted action it identifies. Entry edits and NFC enrichment merge against the current row. A progress acknowledgement clears only the markers sent in its request.
+
+Draft discard sends the last observed version or the original draft action ID. A reopened filing or stale cancellation returns a conflict. The surviving server draft and earlier submission history remain available for review.

@@ -17,8 +17,7 @@ import {
 import {
   archiveLogSheetForUser,
   archivedLogSheetViewId,
-  getArchivedLogSheetsForUser,
-  removeArchivedLogSheet
+  getArchivedLogSheetsForUser
 } from '@/services/storage/logSheetArchive'
 import { clearInboxSnapshot } from '@/services/storage/inboxCache'
 import {
@@ -364,37 +363,16 @@ export async function loadLogSheetsForSessionUser(
     // holding only round answers still hides a stale archive, and an archive holding round
     // answers the live row lacks stays visible — otherwise the answers would be on disk and
     // shown nowhere, the same stranding one level up.
-    if (
-      liveRow &&
-      resolveLocalWorkOwner(liveRow) === userId &&
-      sheetHasLocalWork(liveRow) &&
-      !archiveHoldsWorkTheLiveRowLacks(archived, liveRow) &&
-      !archiveHoldsRoundAnswersTheLiveRowLacks(archived, liveRow)
-    ) {
-      if (
-        liveRow.status === 'submitted' &&
-        liveRow.syncStatus === 'synced'
-      ) {
-        await removeArchivedLogSheet(serverId, userId)
-      }
-      continue
-    }
-
-    // The delivered-and-reconciled case still drops the archive even though the live row was
-    // emptied — there is nothing left to recover, and keeping a snapshot of work the server has
-    // accepted would show the operator a permanent duplicate of their own submitted round.
-    if (
-      liveRow &&
-      resolveLocalWorkOwner(liveRow) === userId &&
-      liveRow.status === 'submitted' &&
-      liveRow.syncStatus === 'synced'
-    ) {
-      await removeArchivedLogSheet(serverId, userId)
-      continue
+    if (liveRow && resolveLocalWorkOwner(liveRow) === userId) {
+      const confirmed = liveRow.status === 'submitted' && liveRow.syncStatus === 'synced'
+      if (confirmed && archived.clientActionId && archived.clientActionId === liveRow.clientActionId) continue
+      if (!confirmed && sheetHasLocalWork(liveRow)
+          && !archiveHoldsWorkTheLiveRowLacks(archived, liveRow)
+          && !archiveHoldsRoundAnswersTheLiveRowLacks(archived, liveRow)) continue
     }
 
     const completedOwnWork =
-      archived.status === 'submitted' &&
+      archived.status === 'submitted' && !archived.lastSubmitOutcome && archived.serverKeepRefusedAt == null &&
       (archived.syncStatus === 'synced' || isCompletedServerStatus(archived.serverStatus))
 
     merged.push({

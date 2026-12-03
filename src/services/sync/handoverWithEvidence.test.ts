@@ -188,7 +188,7 @@ describe('a round handed from A to B on one tablet, with a photograph', () => {
     expect(photo).toMatchObject({ syncStatus: 'failed', permanentFailure: true, failedStatus: 403 })
   })
 
-  it('purges the round only after the window, once the server holds it — and keeps the queued photo', async () => {
+  it('retains the round through the retention window until its queued photo is delivered', async () => {
     await signIn(A)
     answer({ outcome: 'SUPERSEDED', kept: true })
     uploadAttachment.mockRejectedValue(new ApiError(0, 'ارتباط با سرور برقرار نشد.'))
@@ -199,10 +199,33 @@ describe('a round handed from A to B on one tablet, with a photograph', () => {
 
     await syncManager.sync()
     expect(await cleanupLocalLogSheets(NOW + 71 * 3_600_000)).toBe(0)
-    expect(await cleanupLocalLogSheets(NOW + 73 * 3_600_000)).toBe(1)
-
-    // The photograph has not reached the server yet, so it outlives its round on the device and
-    // the queue still delivers it (it carries its own server sheet id).
+    expect(await cleanupLocalLogSheets(NOW + 73 * 3_600_000)).toBe(0)
     expect((await db.attachments.get(PHOTO))?.syncStatus).toBe('pending')
+    await db.attachments.update(PHOTO, { syncStatus: 'synced' })
+    expect(await cleanupLocalLogSheets(NOW + 73 * 3_600_000)).toBe(1)
+    expect(await db.attachments.get(PHOTO)).toBeUndefined()
   })
+})
+
+it.each(['SUBMITTED', 'SUPERSEDED', 'VALIDATION_ERROR'])('ignores a delayed %s after the action changed', async outcome => {
+  await signIn(A)
+  submitLogSheetsBatch.mockImplementationOnce(async () => {
+    await db.logSheets.update('local-1', { status: 'draft', clientActionId: undefined })
+    return [{ localId: 'local-1', serverId: 55, outcome }]
+  })
+  await syncManager.sync()
+  expect(await aRound()).toMatchObject({ status: 'draft', syncStatus: 'pending' })
+  expect((await aRound()).entries[0].locallyEditedAt).toBeDefined()
+})
+
+it('delivers an orphaned photo only after its recorded owner returns', async () => {
+  await db.logSheets.clear()
+  uploadAttachment.mockResolvedValue({})
+  await signIn(B)
+  await syncManager.sync()
+  expect(uploadAttachment).not.toHaveBeenCalled()
+  await signIn(A)
+  await syncManager.sync()
+  expect(uploadAttachment).toHaveBeenCalledOnce()
+  expect((await db.attachments.get(PHOTO))?.syncStatus).toBe('synced')
 })

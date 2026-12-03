@@ -1,3 +1,4 @@
+import { db } from '@/services/storage/db'
 /**
  * SyncManager — handles all outbound data synchronization.
  */
@@ -33,6 +34,8 @@ import {
 } from '@/services/auth/sessionContext'
 import {
   removeArchivedLogSheet,
+  getArchivedLogSheetByViewId,
+  archivedLogSheetViewId,
   getArchivedSubmissionsPendingServerOutcome,
   updateArchivedLogSheetSnapshot,
   parseArchivedLogSheetViewId
@@ -359,21 +362,27 @@ class SyncManager {
       const accepted = result.outcome === 'SUBMITTED' || result.outcome === 'DUPLICATE'
       await this.applyArchivedLogSheetOutcome(
         archivedRef,
+        sheet.clientActionId,
         result.outcome,
-        accepted ? undefined : normalizeLogSheetSyncError(result.outcome, result.error)
+        accepted ? undefined : normalizeLogSheetSyncError(result.outcome, result.error),
+        keptFieldsOf(result)
       )
       return accepted
     }
 
-    // DUPLICATE is delivery only with a server id: the server already holds this work.
-    const delivered =
-      result.outcome === 'SUBMITTED' || (result.outcome === 'DUPLICATE' && result.serverId != null)
-    if (delivered) {
-      await this.markLogSheetDelivered(sheet, toIdString(result.serverId ?? sheet.serverId))
-      return true
-    }
-    await this.markLogSheetRefused(sheet, result)
-    return false
+    return db.transaction('rw', [db.logSheets, db.attachments, db.syncMeta, db.logSheetUserArchives], async () => {
+      const current = await db.logSheets.where('localId').equals(sheet.localId).first()
+      if (!current || current.status !== 'submitted' || current.clientActionId !== sheet.clientActionId) return false
+      // DUPLICATE is delivery only with a server id: the server already holds this work.
+      const delivered =
+        result.outcome === 'SUBMITTED' || (result.outcome === 'DUPLICATE' && result.serverId != null)
+      if (delivered) {
+        await this.markLogSheetDelivered(current, toIdString(result.serverId ?? sheet.serverId))
+        return true
+      }
+      await this.markLogSheetRefused(current, result)
+      return false
+    })
   }
 
   private async markLogSheetDelivered(sheet: LogSheet, serverId: string): Promise<void> {
@@ -398,9 +407,10 @@ class SyncManager {
     // The sheet now exists on the server, so its attachments finally have somewhere to go. Until
     // this stamp lands the upload queue skips them by design.
     await bindAttachmentsToServerSheet(sheet.localId, serverId)
-    const ownerId = await getSessionUserId()
-    if (ownerId) {
-      await removeArchivedLogSheet(serverId, ownerId)
+    const ownerId = sheet.localOwnerUserId ?? sheet.assigneeUserId
+    if (ownerId && sheet.clientActionId) {
+      const archived = await getArchivedLogSheetByViewId(archivedLogSheetViewId(serverId, ownerId))
+      if (archived?.clientActionId === sheet.clientActionId) await removeArchivedLogSheet(serverId, ownerId)
     }
   }
 
@@ -441,10 +451,15 @@ class SyncManager {
     const syncError = SYNC_OUTCOME_MESSAGES.TOO_LARGE
     const archivedRef = parseArchivedLogSheetViewId(sheet.localId)
     if (archivedRef) {
-      await this.applyArchivedLogSheetOutcome(archivedRef, 'ERROR', syncError)
+      await this.applyArchivedLogSheetOutcome(archivedRef, sheet.clientActionId, 'ERROR', syncError)
       return
     }
-    await updateLogSheet(sheet.localId, { syncStatus: 'failed', syncError, lastSubmitOutcome: 'ERROR' })
+    await db.transaction('rw', db.logSheets, async () => {
+      const current = await db.logSheets.where('localId').equals(sheet.localId).first()
+      if (current?.status === 'submitted' && current.clientActionId === sheet.clientActionId) {
+        await updateLogSheet(sheet.localId, { syncStatus: 'failed', syncError, lastSubmitOutcome: 'ERROR' })
+      }
+    })
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -667,27 +682,29 @@ class SyncManager {
   }
 
   private async getPendingLiveLogSheets(userId: string | null): Promise<LogSheet[]> {
-    // Only `submitted` rows can be queued (`isLogSheetOutboundOwnedByUser`), so only those are
-    // read — through the status index, on every tick and every badge refresh (issue P-08).
-    const submitted = await getLogSheetsByStatus('submitted')
-    // No deadline filter any more (issue P-02). A completion finished after its deadline goes out
-    // once like any other; the server answers EXPIRED and — from backend V25 — keeps it, and the
-    // row then leaves this queue as `failed` (`isLogSheetOutboundOwnedByUser` never takes a failed
-    // row back). An on-time completion the scheduler expired meanwhile is accepted by the server
-    // on its `completedAt`, as it always was.
-    const pending = submitted.filter(ls => isLogSheetOutboundOwnedByUser(ls, userId) && ls.serverId)
-    // Issue P-07: a queued completion must carry ONE idempotency key for every attempt. The fill
-    // page stamps it at completion, but a row without one used to get a fresh key per pass from
-    // `toBatchPayload`'s fallback — so the server's replay check could never match, and a retry
-    // after a lost response to a refused round was kept as a second void row. Persisted here,
-    // before the first send, so every retry carries the same key.
-    for (const ls of pending) {
-      if (ls.clientActionId) continue
-      const clientActionId = uuidv4()
-      await updateLogSheet(ls.localId, { clientActionId })
-      ls.clientActionId = clientActionId
-    }
-    return pending
+    return db.transaction('rw', db.logSheets, async () => {
+      // Only `submitted` rows can be queued (`isLogSheetOutboundOwnedByUser`), so only those are
+      // read — through the status index, on every tick and every badge refresh (issue P-08).
+      const submitted = await getLogSheetsByStatus('submitted')
+      // No deadline filter any more (issue P-02). A completion finished after its deadline goes out
+      // once like any other; the server answers EXPIRED and — from backend V25 — keeps it, and the
+      // row then leaves this queue as `failed` (`isLogSheetOutboundOwnedByUser` never takes a failed
+      // row back). An on-time completion the scheduler expired meanwhile is accepted by the server
+      // on its `completedAt`, as it always was.
+      const pending = submitted.filter(ls => isLogSheetOutboundOwnedByUser(ls, userId) && ls.serverId)
+      // Issue P-07: a queued completion must carry ONE idempotency key for every attempt. The fill
+      // page stamps it at completion, but a row without one used to get a fresh key per pass from
+      // `toBatchPayload`'s fallback — so the server's replay check could never match, and a retry
+      // after a lost response to a refused round was kept as a second void row. Persisted here,
+      // before the first send, so every retry carries the same key.
+      for (const ls of pending) {
+        if (ls.clientActionId) continue
+        const clientActionId = uuidv4()
+        await updateLogSheet(ls.localId, { clientActionId })
+        ls.clientActionId = clientActionId
+      }
+      return pending
+    })
   }
 
   /**
@@ -714,8 +731,10 @@ class SyncManager {
    */
   private async applyArchivedLogSheetOutcome(
     ref: { serverId: string; userId: string },
+    expectedActionId: string | undefined,
     outcome: string | undefined,
-    syncError: string | undefined
+    syncError: string | undefined,
+    kept: Partial<LogSheet> = {}
   ): Promise<void> {
     const accepted = outcome === 'SUBMITTED' || outcome === 'DUPLICATE'
     await updateArchivedLogSheetSnapshot(
@@ -728,7 +747,8 @@ class SyncManager {
             serverStatus: 'SUBMITTED',
             syncError: undefined
           }
-        : { syncedAt: Date.now(), syncError }
+        : { syncStatus: 'failed', lastSubmitOutcome: outcome, ...kept, syncedAt: Date.now(), syncError },
+      expectedActionId
     )
   }
 

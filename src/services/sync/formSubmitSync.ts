@@ -85,7 +85,7 @@ export async function pushPendingFormFinals(signal?: AbortSignal): Promise<FormS
       if (result.outcome === 'OK' || result.outcome === 'DUPLICATE') synced++
       else failed++
     } catch (err) {
-      if (err instanceof ApiError && err.status === 0) {
+      if (err instanceof ApiError && (err.status === 0 || [401, 408, 425, 429].includes(err.status) || err.status >= 500)) {
         await setFormSubmissionSyncStatus(row.localId, 'pending')
         return {
           synced,
@@ -159,7 +159,7 @@ async function ensureDraftAndUploadMedia(
         serverStatus: row.serverStatus ?? 'DRAFT'
       })
     } catch (err) {
-      if (err instanceof ApiError && err.status === 0) return 'transient'
+      if (err instanceof ApiError && (err.status === 0 || [401, 408, 425, 429].includes(err.status) || err.status >= 500)) return 'transient'
       if (isRejectedPayload(err)) {
         await applyFormFinalSyncResult(row.localId, { outcome: 'VALIDATION_ERROR', message: err.message })
         return 'refused'

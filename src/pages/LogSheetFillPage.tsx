@@ -37,6 +37,7 @@ import { v4 as uuidv4 } from 'uuid'
 import {
   getLogSheet,
   updateLogSheet,
+  updateLogSheetFrom,
   revertLogSheetToDraft,
   resetLogSheetToOpenDraft,
   getAssetClass,
@@ -117,6 +118,17 @@ async function loadAssetClassesForEntries(
   const classIds = [...new Set(entries.map(e => toIdString(e.classId)))]
   const classes = await Promise.all(classIds.map(id => getAssetClass(id)))
   return classes.filter((c): c is AssetClass => c != null)
+}
+
+async function persistNfcMetadata(localId: string, enriched: LogSheetEntryData[]) {
+  const byAsset = new Map(enriched.map(entry => [entry.assetId, entry]))
+  await updateLogSheetFrom(localId, current => ({
+    entries: current.entries.map(entry => ({
+      ...entry,
+      nfcTagId: entry.nfcTagId || byAsset.get(entry.assetId)?.nfcTagId,
+      nfcSerial: entry.nfcSerial || byAsset.get(entry.assetId)?.nfcSerial
+    }))
+  }))
 }
 
 async function enrichEntriesWithNfc(
@@ -706,7 +718,7 @@ export function LogSheetFillPage() {
         setAssetClasses(classes)
         setNfcFaultReports(sheet.serverId ? await getNfcFaultReportsForSheet(sheet.serverId) : [])
         if (nfcBackfilled && localId) {
-          await updateLogSheet(localId, { entries })
+          await persistNfcMetadata(localId, entries)
         }
       } catch (err) {
         setLoadError(err instanceof Error ? err.message : 'خطا در بارگذاری')
@@ -738,7 +750,7 @@ export function LogSheetFillPage() {
       await loadFieldDefsForEntries(entries, sheet)
       setLogSheet({ ...sheet, entries })
       if (nfcBackfilled) {
-        await updateLogSheet(localId, { entries })
+        await persistNfcMetadata(localId, entries)
       }
     })
   }, [inboxLastSyncAt, localId, loadFieldDefsForEntries])
@@ -904,6 +916,13 @@ export function LogSheetFillPage() {
   // Save single entry
   // -------------------------------------------------------------------------
 
+  const assertStillEditable = (current: LogSheet) => {
+    const owner = current.localOwnerUserId ?? current.assigneeUserId
+    if (current.status !== 'draft' || (owner && owner !== sessionUserId)) {
+      throw new Error('وضعیت یا مسئول لاگ‌شیت تغییر کرده است. صفحه را دوباره باز کنید.')
+    }
+  }
+
   const handleSaveEntry = async (
     assetId: string,
     formData: Record<string, unknown>
@@ -918,19 +937,20 @@ export function LogSheetFillPage() {
       // Defaults to 'nfc' only because that is how every entry was opened before the other
       // channels existed; every path that opens the dialog sets this explicitly.
       const filledVia = activeEntryFilledVia ?? 'nfc'
-      const updatedEntries = logSheet.entries.map(e =>
-        e.assetId === assetId ? applyOperatorEntrySave(e, formData, filledVia) : e
-      )
-      await updateLogSheet(localId, {
-        entries: updatedEntries,
-        ...(sessionUserId ? { localOwnerUserId: sessionUserId } : {}),
-        // Queue a progress report so a supervisor can see how far this round has got. A
-        // separate field from `syncStatus` on purpose: this is a live report about unfinished
-        // work, and a refusal must never be able to mark the operator's real readings as
-        // failed. The next sync tick picks it up — deliberately not an immediate push, because
-        // the inbox tick is already the fleet's cost driver (backend docs/roadmap.md §3) and
-        // one request per asset save would multiply it by the size of a round.
-        progressSyncStatus: 'pending'
+      await updateLogSheetFrom(localId, current => {
+        assertStillEditable(current)
+        return {
+          entries: current.entries.map(entry => entry.assetId === assetId
+            ? applyOperatorEntrySave(entry, formData, filledVia) : entry),
+          ...(sessionUserId ? { localOwnerUserId: sessionUserId } : {}),
+          // Queue a progress report so a supervisor can see how far this round has got. A
+          // separate field from `syncStatus` on purpose: this is a live report about unfinished
+          // work, and a refusal must never be able to mark the operator's real readings as
+          // failed. The next sync tick picks it up — deliberately not an immediate push, because
+          // the inbox tick is already the fleet's cost driver (backend docs/roadmap.md §3) and
+          // one request per asset save would multiply it by the size of a round.
+          progressSyncStatus: 'pending'
+        }
       })
       const refreshed = await getLogSheet(localId)
       if (refreshed) {
@@ -957,11 +977,14 @@ export function LogSheetFillPage() {
     if (!logSheet || !localId) return
     setSaveError(null)
     try {
-      await updateLogSheet(localId, {
-        sheetFormData: values,
-        sheetFormLocallyEditedAt: Date.now(),
-        ...(sessionUserId ? { localOwnerUserId: sessionUserId } : {}),
-        progressSyncStatus: 'pending'
+      await updateLogSheetFrom(localId, current => {
+        assertStillEditable(current)
+        return {
+          sheetFormData: values,
+          sheetFormLocallyEditedAt: Math.max(Date.now(), (current.sheetFormLocallyEditedAt ?? 0) + 1),
+          ...(sessionUserId ? { localOwnerUserId: sessionUserId } : {}),
+          progressSyncStatus: 'pending'
+        }
       })
       const refreshed = await getLogSheet(localId)
       if (refreshed) {

@@ -3,7 +3,7 @@ import {
   type LogSheetProgressItem,
   type LogSheetProgressResult
 } from '@/services/api'
-import { getLogSheet, getLogSheetsByStatus, updateLogSheet } from '@/services/storage'
+import { getLogSheetsByStatus, updateLogSheetFrom } from '@/services/storage'
 import { getSessionUserId } from '@/services/auth/sessionContext'
 import {
   isInvalidLocalLogSheet,
@@ -237,13 +237,18 @@ async function applyProgressOutcome(
       if (marker != null && (covered == null || marker > covered)) covered = marker
     }
     const kept = result.kept === true
-    await updateLogSheet(sheet.localId, {
+    await updateLogSheetFrom(sheet.localId, current => {
+      if (current.status !== 'draft' || resolveLocalWorkOwner(current) !== resolveLocalWorkOwner(sheet)) return {}
+      const newer = current.entries.some(e => e.locallyEditedAt != null && e.locallyEditedAt !== pushedMarkers.get(toIdString(e.assetId)))
+        || (current.sheetFormLocallyEditedAt != null && current.sheetFormLocallyEditedAt !== pushedSheetFormMarker)
+      return {
       ...(covered != null ? { lateProgressSentMarker: covered } : {}),
       ...(kept && covered != null
         ? { lateProgressKeptMarker: covered, lateProgressKeptAt: result.savedAt ?? Date.now() }
         : {}),
-      progressSyncStatus: kept ? 'synced' : 'failed',
-      progressError: result.error ?? undefined
+      progressSyncStatus: newer ? 'pending' : kept ? 'synced' : 'failed',
+      progressError: newer ? undefined : result.error ?? undefined
+      }
     })
     return kept ? 'pushed' : 'refused'
   }
@@ -261,38 +266,32 @@ async function applyProgressOutcome(
         if (marker != null && (covered == null || marker > covered)) covered = marker
       }
     }
-    await updateLogSheet(sheet.localId, {
+    await updateLogSheetFrom(sheet.localId, current => {
+      if (current.status !== 'draft' || resolveLocalWorkOwner(current) !== resolveLocalWorkOwner(sheet)) return {}
+      const newer = current.entries.some(e => e.locallyEditedAt != null && e.locallyEditedAt !== pushedMarkers.get(toIdString(e.assetId)))
+        || (current.sheetFormLocallyEditedAt != null && current.sheetFormLocallyEditedAt !== pushedSheetFormMarker)
+      return {
       ...(covered != null ? { lateProgressSentMarker: covered } : {}),
-      progressSyncStatus: 'failed',
-      progressError: result.error ?? undefined
+      progressSyncStatus: newer ? 'pending' : 'failed',
+      progressError: newer ? undefined : result.error ?? undefined
+      }
     })
     return 'refused'
   }
 
-  // Re-read rather than reusing the row we sent: an operator can save another asset while the
-  // request is in flight, and that save must survive.
-  const current = await getLogSheet(sheet.localId)
-  const entries = clearMarkersForAcceptedEntries(current?.entries ?? sheet.entries, pushedMarkers)
-
-  // The round-level marker is forgotten only when the answer the server accepted is still the
-  // one on the device. An operator who answered again while the request was in flight keeps
-  // their marker, and the next pass delivers that answer — the same rule, and the same reason,
-  // as `clearMarkersForAcceptedEntries` above.
-  const sheetFormUnchanged =
-    pushedSheetFormMarker != null &&
-    (current?.sheetFormLocallyEditedAt ?? sheet.sheetFormLocallyEditedAt) === pushedSheetFormMarker
-
-  await updateLogSheet(sheet.localId, {
-    entries,
-    ...(sheetFormUnchanged ? { sheetFormLocallyEditedAt: undefined } : {}),
-    // The server now holds these answers as of `savedAt`; a bundle older than that is older
-    // than what this device delivered (see `LogSheet.sheetFormDeliveredAt`).
-    ...(pushedSheetFormMarker != null && result.savedAt != null
-      ? { sheetFormDeliveredAt: result.savedAt }
-      : {}),
-    progressSyncStatus: 'synced',
-    progressSyncedAt: result.savedAt ?? Date.now(),
-    progressError: undefined
+  await updateLogSheetFrom(sheet.localId, current => {
+    if (current.status !== 'draft' || resolveLocalWorkOwner(current) !== resolveLocalWorkOwner(sheet)) return {}
+    const entries = clearMarkersForAcceptedEntries(current.entries, pushedMarkers)
+    const sheetMarker = current.sheetFormLocallyEditedAt === pushedSheetFormMarker
+      ? undefined : current.sheetFormLocallyEditedAt
+    return {
+      entries, sheetFormLocallyEditedAt: sheetMarker,
+      ...(pushedSheetFormMarker != null && result.savedAt != null
+        ? { sheetFormDeliveredAt: Math.max(current.sheetFormDeliveredAt ?? 0, result.savedAt) } : {}),
+      progressSyncStatus: sheetMarker != null || entries.some(entry => entry.locallyEditedAt != null) ? 'pending' : 'synced',
+      progressSyncedAt: result.savedAt ?? Date.now(),
+      progressError: undefined
+    }
   })
   return 'pushed'
 }

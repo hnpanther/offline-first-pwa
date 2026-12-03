@@ -1,5 +1,5 @@
-import { getAllLogSheets, deleteLogSheet, getSettings } from '@/services/storage'
-import { deleteSyncedAttachmentsForLogSheet } from '@/services/storage/attachments'
+import { db } from '@/services/storage/db'
+import { getAllLogSheets, getSettings } from '@/services/storage'
 import type { LogSheet } from '@/types'
 import { isReopenedAfterSync, SYNC_OUTCOME_MESSAGES } from '@/utils/logSheetStatus'
 import { resolveRetentionWindows, type RetentionWindows } from '@/services/sync/deviceRetention'
@@ -94,10 +94,8 @@ export function isEligibleForLocalPurge(
  * | Any of the above on a device that never received a policy | the shipped constants: 24 h / 7 d / 24 h |
  * | Active draft · submitted, waiting to sync · reopened inside its new deadline · **undelivered** (`isUndeliveredRound`: the readings are only on this tablet) | never, whatever the settings |
  *
- * Deleting a sheet also drops its **already-uploaded** attachments, which would otherwise
- * outlive every screen that could show them and grow the database without bound. Attachments
- * still waiting to upload are kept on purpose: they carry their own server sheet id, so the
- * queue can finish delivering them long after the local sheet is gone.
+ * A queued upload or delete pins the parent. The final check and acknowledged-file cleanup
+ * share a transaction with the parent deletion and policy read.
  */
 export async function cleanupLocalLogSheets(now = Date.now()): Promise<number> {
   const all = await getAllLogSheets()
@@ -129,8 +127,18 @@ export async function purgeLocalLogSheets(sheets: LogSheet[], now = Date.now()):
       survivors.push(sheet)
       continue
     }
-    await deleteLogSheet(sheet.localId)
-    await deleteSyncedAttachmentsForLogSheet(sheet.localId)
+    const remaining = await db.transaction('rw', db.logSheets, db.attachments, db.settings, async () => {
+      const current = await db.logSheets.where('localId').equals(sheet.localId).first()
+      if (!current) return undefined
+      const policy = resolveRetentionWindows((await getSettings()).deviceRetention)
+      if (!isEligibleForLocalPurge(current, now, policy)) return current
+      const files = db.attachments.where('logSheetLocalId').equals(current.localId)
+      if (await files.clone().filter(file => file.syncStatus !== 'synced' || !!file.pendingDelete).count()) return current
+      await files.delete()
+      await db.logSheets.delete(current.id!)
+      return undefined
+    })
+    if (remaining) survivors.push(remaining)
   }
   return survivors
 }

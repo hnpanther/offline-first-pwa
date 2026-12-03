@@ -1,3 +1,4 @@
+import { db } from '@/services/storage/db'
 import { v4 as uuidv4 } from 'uuid'
 import { signatureBaselines } from '@/utils/signatureVerdict'
 import {
@@ -10,7 +11,7 @@ import {
 } from '@/services/storage'
 import { getSessionUserId } from '@/services/auth/sessionContext'
 import { peekAuthSession } from '@/services/auth'
-import { archiveLocalWorkBeforeClear, removeArchivedLogSheet } from '@/services/storage/logSheetArchive'
+import { archiveLocalWorkBeforeClear } from '@/services/storage/logSheetArchive'
 import {
   fetchLogSheetBundle,
   type LogSheetBundleDto,
@@ -166,53 +167,62 @@ export async function applyLogSheetBundle(bundle: LogSheetBundleDto): Promise<Lo
         if (updated) return updated
       }
     } else if (workflow === 'mark-synced') {
-      // The server sheet is SUBMITTED. When that completion is *not* this local row's
-      // work (`preserveLocal === false`), the operator's own readings are about to be
-      // replaced by the server's values — keep a read-only copy first, exactly like the
-      // reset-draft branch does. Without this an operator who filled a few assets but
-      // never hit final submit loses everything the moment they reopen the sheet, and
-      // the live row (now `synced`) is purged by cleanupLocalLogSheets a day later.
-      const preserveLocal = shouldPreserveLocalFormData(existing, serverSheet, sessionUserId)
-      const discardsLocalWork = shouldArchiveBeforeServerOverwrite(existing, preserveLocal)
-      if (discardsLocalWork) {
-        await archiveLocalWorkBeforeClear(existing)
-      }
-      await updateLogSheet(existing.localId, {
-        ...serverSheetMetadataPatch(serverSheet, existing),
-        ...fieldDefinitionsPatch,
-        ...fieldOverridesPatch,
-        ...issuedPatch,
-        ...sheetFieldsPatch,
-        ...requiredLookupsPatch,
-        ...sheetFormPatch,
-        ...signaturePatch,
-        status: 'submitted',
-        syncStatus: 'synced',
-        // The server's own value, not a hard-coded 'SUBMITTED'. This branch fires for any
-        // completed round, and since approval that can be APPROVED — writing 'SUBMITTED' over it
-        // would make the device's copy disagree with the server about a status the reopen
-        // detection and the history chip both read.
-        serverStatus: serverSheet.status ?? 'SUBMITTED',
-        syncError: undefined,
-        syncedAt: existing.syncedAt ?? Date.now(),
-        entries,
-        // This row now mirrors someone else's completion, so it is no longer this
-        // user's local work. Releasing the claim (same as the reset-draft branch) also
-        // stops loadLogSheetsForSessionUser from treating the snapshot above as a
-        // stale duplicate of an "owned, synced" row and deleting it.
-        ...(discardsLocalWork ? { localOwnerUserId: undefined } : {}),
-        ...(scopeDisplayLabel ? { scopeDisplayLabel } : {})
+      return db.transaction('rw', db.logSheets, db.logSheetUserArchives, async () => {
+        const current = await getLogSheetByServerId(serverId)
+        if (!current || (current.status === 'submitted' && current.syncStatus === 'pending')) return current ?? existing
+        const { entries, sheetFormPatch, signaturePatch } = valuesFrom(current)
+        if (current?.evidenceOnly) return current
+        if (current?.status === 'draft' && shouldPreserveLocalFormData(current, serverSheet, sessionUserId)
+            && (current.sheetFormLocallyEditedAt != null || current.entries.some(entry => entry.locallyEditedAt != null))) {
+          // Older sites cannot receive evidence without treating it as a completion.
+          if (!bundle.evidenceOnlySupported) return current
+          await updateLogSheetFrom(current.localId, latest => latest.status === 'draft' ? {
+            status: 'submitted', syncStatus: 'pending', evidenceOnly: true, clientActionId: uuidv4(),
+            completedAt: serverNow(), serverStatus: serverSheet.status ?? undefined
+          } : {})
+          return (await getLogSheetByServerId(serverId)) ?? current
+        }
+        // The server sheet is SUBMITTED. When that completion is *not* this local row's
+        // work (`preserveLocal === false`), the operator's own readings are about to be
+        // replaced by the server's values — keep a read-only copy first, exactly like the
+        // reset-draft branch does. Without this an operator who filled a few assets but
+        // never hit final submit loses everything the moment they reopen the sheet, and
+        // the live row (now `synced`) is purged by cleanupLocalLogSheets a day later.
+        const preserveLocal = shouldPreserveLocalFormData(current, serverSheet, sessionUserId)
+        const discardsLocalWork = shouldArchiveBeforeServerOverwrite(current, preserveLocal)
+        if (discardsLocalWork) {
+          await archiveLocalWorkBeforeClear(current)
+        }
+        await updateLogSheet(existing.localId, {
+          ...serverSheetMetadataPatch(serverSheet, current),
+          ...fieldDefinitionsPatch,
+          ...fieldOverridesPatch,
+          ...issuedPatch,
+          ...sheetFieldsPatch,
+          ...requiredLookupsPatch,
+          ...sheetFormPatch,
+          ...signaturePatch,
+          status: 'submitted',
+          syncStatus: 'synced',
+          // The server's own value, not a hard-coded 'SUBMITTED'. This branch fires for any
+          // completed round, and since approval that can be APPROVED — writing 'SUBMITTED' over it
+          // would make the device's copy disagree with the server about a status the reopen
+          // detection and the history chip both read.
+          serverStatus: serverSheet.status ?? 'SUBMITTED',
+          syncError: undefined,
+          syncedAt: current.syncedAt ?? Date.now(),
+          entries,
+          // This row now mirrors someone else's completion, so it is no longer this
+          // user's local work. Releasing the claim (same as the reset-draft branch) also
+          // stops loadLogSheetsForSessionUser from treating the snapshot above as a
+          // stale duplicate of an "owned, synced" row and deleting it.
+          ...(discardsLocalWork ? { localOwnerUserId: undefined } : {}),
+          ...(scopeDisplayLabel ? { scopeDisplayLabel } : {})
+        })
+        const updated = await getLogSheetByServerId(serverId)
+        if (updated) return updated
+        return existing
       })
-      // Only drop a stale archive when this row really is the user's *own* confirmed
-      // submission (`preserveLocal`) — never the snapshot taken above. Gating on
-      // `discardsLocalWork` instead would still delete it on the next pass, once the
-      // row is reconciled and nothing is left to archive.
-      if (sessionUserId && preserveLocal) {
-        await removeArchivedLogSheet(serverId, sessionUserId)
-      }
-      const updated = await getLogSheetByServerId(serverId)
-      if (updated) return updated
-      return existing
     }
 
     // The ordinary refresh of a round being walked — the merge that runs while the operator is
@@ -630,6 +640,7 @@ export function toBatchPayload(sheet: LogSheet): import('@/services/api').LogShe
     localId: sheet.localId,
     templateId: sheet.templateId ? Number(sheet.templateId) : undefined,
     templateName: sheet.templateName,
+    evidenceOnly: sheet.evidenceOnly,
     scopeSummary: sheet.scopeSummary,
     operatorName: sheet.operatorName,
     status: 'SUBMITTED',
