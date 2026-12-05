@@ -2,6 +2,8 @@ import { useAppStore } from '@/store'
 import { serverNow } from '@/services/clock/serverClock'
 
 export interface AuthSession {
+  /** Local identity for snapshots produced during this login. */
+  generation?: string
   accessToken: string
   tokenType: string
   expiresAt: number

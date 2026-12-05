@@ -1135,12 +1135,10 @@ and `mobilePolicy`; an offline tablet keeps the last values it saw. Regression t
 | A submitted round refused with nothing kept: `failed` with no `serverKeptAt` and an outcome other than `SUPERSEDED` / `CANCELLED` (`EXPIRED` from an older server, `VALIDATION_ERROR`, `ERROR`, too large to send, or a row an older app failed locally) — **or any outcome answered `kept: false`** (`serverKeepRefusedAt`, backend V26) | `synced`; still queued (`pending` / `syncing` — that is «در انتظار ارسال»); refused but kept (`serverKeptAt`, or `SUPERSEDED` / `CANCELLED` without `kept: false`, kept since backend V14) |
 | A draft with edits of its own that can no longer travel as progress — expired, cancelled, revoked — unless the server kept those edits (`lateProgressKeptMarker` ≥ the newest marker) | An open draft (ordinary progress); a draft with no edits; an archived snapshot (its own store) |
 
-The dashboard counts over the viewer's own rows, like its other cards; the device-check page and the
-report count the **whole device**, because they answer "what would be lost if this tablet were
-wiped".
+The dashboard counts the viewer's rounds. The device-check page and legacy report count undelivered rounds across the tablet. The separate `inventory` object reports live rounds, archives, forms, NFC reports, files and editor recovery records at risk in a wipe. A reported zero describes the observation time. A missing inventory means the client supplied only the legacy metric.
 
 **The report** (`services/sync/backlogReport.ts`) is `POST /api/sync/backlog` with the count and
-the oldest, sent after a sync pass **only when** the number changed, an hour has passed, or the
+the oldest, sent after a sync pass **only when** a count, inventory category or oldest timestamp changed, an hour has passed, or the
 signed-in session is a different one (the server keeps it on the session's row — found live: a
 second operator signing in with the count unchanged was otherwise never reported). The last report
 is `syncMeta.lastBacklogReport`. Best-effort: its own try/catch, and a 403/404 from an older server

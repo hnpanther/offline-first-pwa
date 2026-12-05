@@ -59,10 +59,10 @@ describe('isArchivedSubmissionPendingServerOutcome', () => {
     ).toBe(false)
   })
 
-  it('does not push a submission the server expired', () => {
+  it('pushes a submission the server expired', () => {
     expect(
       isArchivedSubmissionPendingServerOutcome(archived({ serverStatus: 'EXPIRED' }), NOW)
-    ).toBe(false)
+    ).toBe(true)
   })
 
   it('still pushes an on-time offline completion after the deadline has passed', () => {
@@ -76,13 +76,13 @@ describe('isArchivedSubmissionPendingServerOutcome', () => {
     ).toBe(true)
   })
 
-  it('does not push a completion made after the deadline', () => {
+  it('pushes a completion made after the deadline', () => {
     expect(
       isArchivedSubmissionPendingServerOutcome(
         archived({ completedAt: NOW, submittedAt: NOW, dueAt: NOW - 30_000 }),
         NOW
       )
-    ).toBe(false)
+    ).toBe(true)
   })
 
   it('does not push a sheet that never reached the server (no serverId)', () => {

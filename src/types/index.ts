@@ -535,6 +535,7 @@ export interface LocalAttachment {
 }
 
 export interface LogSheet {
+  deliveryRetry?: { actionId?: string; attempts: number; after: number }
   id: string
   localId: string
   serverId?: string

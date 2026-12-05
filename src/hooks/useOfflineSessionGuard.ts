@@ -12,6 +12,8 @@ export const OFFLINE_SESSION_CHECK_INTERVAL_MS = 60_000
  * `/logsheets/active` and `/logsheets/history` are lists, not forms.
  */
 export function isFillRoute(pathname: string): boolean {
+  if (/^\/forms\/new\/[^/]+\/?$/.test(pathname)) return true
+  if (/^\/forms\/(?!history\/?$|new\/?$)[^/]+\/?$/.test(pathname)) return true
   const match = /^\/logsheets\/([^/]+)\/?$/.exec(pathname)
   return match != null && match[1] !== 'active' && match[1] !== 'history'
 }

@@ -108,7 +108,7 @@ export default defineConfig(({ mode, command }) => {
       ...(mobileDev && !useTrustedCert ? [basicSsl()] : []),
       react(),
       VitePWA({
-        registerType: 'autoUpdate',
+        registerType: 'prompt',
         includeAssets: ['favicon.svg', 'icons/icon.svg', 'icons/icon-maskable.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png'],
         manifest: {
           name: 'Mobile-First Field Data Collection System',
@@ -165,8 +165,8 @@ export default defineConfig(({ mode, command }) => {
           navigateFallback: '/index.html',
           navigateFallbackDenylist: [/^\/api\//],
           cleanupOutdatedCaches: true,
-          clientsClaim: true,
-          skipWaiting: true
+          clientsClaim: false,
+          skipWaiting: false
         },
         devOptions: {
           enabled: mobileDev,

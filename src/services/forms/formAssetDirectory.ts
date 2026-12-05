@@ -1,3 +1,4 @@
+import { commitPull, readPullScope, type PullScope } from '@/services/sync/pullScope'
 import { fetchAssetDirectoryPage, fetchLineParameters, type AssetFieldHit } from '@/services/api'
 import { db } from '@/services/storage/db'
 
@@ -6,16 +7,15 @@ export function assetDirectoryId(formId: string, fieldKey: string, column?: stri
   return column ? `${formId}:${fieldKey}:${column}` : `${formId}:${fieldKey}`
 }
 
-const MAX_PAGES = 30
-
 /**
  * Downloads the offline directory for every asset field that asked for one.
  *
  * Runs after lookup sync and never throws: a failure here must not skip or roll back
  * reference-list paging. Online-only asset fields are not requested.
  */
-export async function pullAssetDirectories(signal?: AbortSignal): Promise<void> {
+export async function pullAssetDirectories(signal?: AbortSignal, expected?: PullScope): Promise<void> {
   try {
+    const scope = expected ?? await readPullScope()
     const forms = await db.formDefinitions.toArray()
     const keep = new Set<string>()
     for (const form of forms) {
@@ -24,29 +24,50 @@ export async function pullAssetDirectories(signal?: AbortSignal): Promise<void> 
         for (const target of targets) {
           const id = assetDirectoryId(form.id, field.key, target.column)
           keep.add(id)
-          const page = await readPages(form.id, field.key, signal, target.column)
-          await db.formAssetDirectory.put({
-            id,
-            formId: form.id,
-            fieldKey: field.key,
-            assets: page.assets,
-            definitions: page.definitions,
-            assetDefinitions: page.assetDefinitions,
-            syncedAt: Date.now()
+          const markerKey = 'asset-directory-revision:' + id
+          const marker = (await db.syncMeta.get(markerKey))?.value
+          const knownRevision = typeof marker === 'string' &&
+            await db.formAssetDirectory.where('id').equals(id).count() ? marker : undefined
+          const page = await readPages(form.id, field.key, signal, target.column, knownRevision)
+          if (!page) continue
+          await commitPull(scope, async () => {
+            await db.formAssetDirectory.put({
+              revision: page.revision,
+              id,
+              formId: form.id,
+              fieldKey: field.key,
+              assets: page.assets,
+              definitions: page.definitions,
+              assetDefinitions: page.assetDefinitions,
+              syncedAt: Date.now()
+            })
+            if (page.revision) await db.syncMeta.put({ key: markerKey, value: page.revision })
+            else await db.syncMeta.delete(markerKey)
           })
         }
       }
     }
-    const existing = await db.formAssetDirectory.toArray()
-    const stale = existing.filter(row => !keep.has(row.id)).map(row => row.id)
-    if (stale.length > 0) await db.formAssetDirectory.bulkDelete(stale)
+    const existing = await db.formAssetDirectory.toCollection().primaryKeys()
+    const stale = existing.filter(id => !keep.has(id))
+    if (stale.length > 0) await commitPull(scope, async () => {
+      await db.formAssetDirectory.bulkDelete(stale)
+      await db.syncMeta.bulkDelete(stale.map(id => 'asset-directory-revision:' + id))
+    })
   } catch (err) {
     console.warn('Asset directory pull failed', err)
   }
 }
 
 export async function clearAssetDirectories(): Promise<void> {
-  await db.formAssetDirectory.clear()
+  await db.transaction('rw', db.formAssetDirectory, db.syncMeta, async () => {
+    await db.formAssetDirectory.clear()
+    await db.syncMeta.where('key').startsWith('asset-directory-revision:').delete()
+  })
+}
+
+export async function hasAssetDirectory(formId: string, fieldKey: string, column?: string): Promise<boolean> {
+  const id = assetDirectoryId(formId, fieldKey, column)
+  return (await db.formAssetDirectory.where('id').equals(id).count()) > 0
 }
 
 export async function searchAssetDirectory(
@@ -142,8 +163,10 @@ async function readPages(
   formId: string,
   fieldKey: string,
   signal?: AbortSignal,
-  column?: string
-): Promise<{
+  column?: string,
+  knownRevision?: string
+): Promise<null | {
+  revision?: string
   assets: AssetFieldHit[]
   definitions: Record<string, StoredAssetParameter[]>
   assetDefinitions: Record<string, StoredAssetParameter[]>
@@ -152,18 +175,25 @@ async function readPages(
   const definitions: Record<string, StoredAssetParameter[]> = {}
   const assetDefinitions: Record<string, StoredAssetParameter[]> = {}
   let afterId = 0
-  for (let page = 0; page < MAX_PAGES; page++) {
-    const body = column
+  let revision: string | undefined
+  for (;;) {
+    const body = afterId === 0 && knownRevision
+      ? await fetchAssetDirectoryPage(formId, fieldKey, afterId, signal, column, knownRevision)
+      : column
       ? await fetchAssetDirectoryPage(formId, fieldKey, afterId, signal, column)
       : await fetchAssetDirectoryPage(formId, fieldKey, afterId, signal)
+    if (body.unchanged && afterId === 0 && knownRevision && knownRevision === body.revision) return null
+    if (afterId === 0) revision = body.revision
+    if (typeof body.hasMore !== 'boolean' || body.revision !== revision || !Array.isArray(body.assets)) throw new Error("Asset directory changed during download")
     const rows = body.assets ?? []
     assets.push(...rows)
     mergeDefinitions(definitions, body.definitions)
     mergeDefinitions(assetDefinitions, body.assetDefinitions)
-    if (!body.hasMore || rows.length === 0 || body.nextAfterId <= afterId) break
+    if (!body.hasMore) break
+    if (!rows.length || !Number.isSafeInteger(body.nextAfterId) || body.nextAfterId <= afterId) throw new Error("Invalid asset directory cursor")
     afterId = body.nextAfterId
   }
-  return { assets, definitions, assetDefinitions }
+  return { assets, definitions, assetDefinitions, revision }
 }
 
 function mergeDefinitions(

@@ -5,7 +5,6 @@ import { toIdString } from '@/utils/ids'
 import { resolveLocalWorkOwner, sheetHasLocalWork } from '@/utils/logSheetLocalData'
 import {
   SYNC_OUTCOME_MESSAGES,
-  isLogSheetExpiredForSync,
   isSupersededSyncError
 } from '@/utils/logSheetStatus'
 import { serverNow } from '@/services/clock/serverClock'
@@ -108,14 +107,13 @@ export function isArchivedSubmissionPendingServerOutcome(
     'serverId' | 'status' | 'syncStatus' | 'serverStatus' | 'syncError' | 'syncedAt'
     | 'dueAt' | 'completedAt' | 'submittedAt'
   >,
-  now = serverNow()
+  _now = serverNow()
 ): boolean {
   if (!sheet.serverId) return false
   if (sheet.status !== 'submitted') return false
   if (sheet.syncStatus === 'synced') return false
   if (sheet.syncedAt != null) return false
   if (isSupersededSyncError(sheet)) return false
-  if (isLogSheetExpiredForSync(sheet, now)) return false
   return true
 }
 
@@ -153,7 +151,7 @@ export async function updateArchivedLogSheetSnapshot(
   const id = archiveId(toIdString(serverId), userId)
   await db.transaction('rw', db.logSheetUserArchives, async () => {
     const row = await db.logSheetUserArchives.get(id)
-    if (row?.sheet.status !== 'submitted' || row.sheet.clientActionId !== expectedActionId) return
+    if (row?.sheet.status !== 'submitted' || row.sheet.clientActionId !== expectedActionId || row.sheet.syncedAt != null) return
     await db.logSheetUserArchives.put({ ...row, sheet: { ...row.sheet, ...updates } })
   })
 }

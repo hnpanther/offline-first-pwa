@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/services/storage/db'
-import { clearAssetDirectories, lineParameterCatalogues, parametersForAsset, pullAssetDirectories, searchAssetDirectory } from '@/services/forms/formAssetDirectory'
+import { clearAssetDirectories, hasAssetDirectory, lineParameterCatalogues, parametersForAsset, pullAssetDirectories, searchAssetDirectory } from '@/services/forms/formAssetDirectory'
 
 vi.mock('@/services/api', () => ({
   fetchAssetDirectoryPage: vi.fn(),
@@ -64,6 +64,36 @@ describe('asset directory cache', () => {
       })
     ])
     expect(await db.lookupLists.count()).toBe(0)
+  })
+
+  it('publishes asset 3001, revalidates once, and retains the last complete revision on interruption', async () => {
+    await db.formDefinitions.put({ id: '7', code: 'F', title: 'form', active: true, subjectUnitIds: [],
+      requiredLookups: [], fetchedAt: 1, fields: [{ id: '2', classId: '', key: 'pump', label: 'pump',
+        dataType: 'asset', order: 1, version: 1, required: false, deleted: false, synced: true,
+        createdAt: 0, updatedAt: 0, validation: { capture: 'OFFLINE' } }] })
+    expect(await hasAssetDirectory('7', 'pump')).toBe(false)
+    const fetch = vi.mocked(fetchAssetDirectoryPage)
+    fetch.mockImplementation(async (_id, _key, after) => {
+      const end = Math.min(after + 100, 3001)
+      return { revision: 'a', nextAfterId: end, hasMore: end < 3001,
+        assets: Array.from({ length: end - after }, (_, index) => {
+          const assetId = after + index + 1
+          return { assetId, label: 'Pump ' + assetId, code: 'P' + assetId }
+        }) }
+    })
+    await pullAssetDirectories()
+    expect(await hasAssetDirectory('7', 'pump')).toBe(true)
+    expect(fetch).toHaveBeenCalledTimes(31)
+    expect(await searchAssetDirectory('7', 'pump', 'P3001')).toHaveLength(1)
+    fetch.mockClear().mockResolvedValueOnce({ unchanged: true, revision: 'a', assets: [], hasMore: false, nextAfterId: 0 })
+    await pullAssetDirectories()
+    expect(fetch).toHaveBeenCalledTimes(1)
+    expect(fetch).toHaveBeenCalledWith('7', 'pump', 0, undefined, undefined, 'a')
+    fetch.mockResolvedValueOnce({ revision: 'b', hasMore: true, nextAfterId: 1,
+      assets: [{ assetId: 1, code: 'new', label: 'new' }] }).mockRejectedValueOnce(new Error('offline'))
+    await pullAssetDirectories()
+    expect(await searchAssetDirectory('7', 'pump', 'P3001')).toHaveLength(1)
+    expect(await searchAssetDirectory('7', 'pump', 'new')).toHaveLength(0)
   })
 
   it('prefers the asset override over the class brief', async () => {

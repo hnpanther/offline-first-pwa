@@ -20,7 +20,10 @@ import { formatJalaliDateTime } from '@/utils/formatDate'
 import type { FieldDefinition } from '@/types/sync'
 import type { SheetFormDelivery } from '@/utils/sheetFormDelivery'
 
+import type { FormDraftCache } from '@/utils/formDraftCache'
+
 interface SheetQuestionsCardProps {
+  draftCache?: FormDraftCache
   /** The round's own questions, frozen onto the sheet when it was raised. */
   questions: FieldDefinition[]
   /** The answers as they stand on the device. */
@@ -80,6 +83,7 @@ interface SheetQuestionsCardProps {
  * that.
  */
 export function SheetQuestionsCard({
+  draftCache,
   questions,
   values,
   readOnly,
@@ -92,6 +96,7 @@ export function SheetQuestionsCard({
 }: SheetQuestionsCardProps) {
   const {
     control,
+    watch,
     handleSubmit,
     reset,
     formState: { errors, isSubmitting, isDirty }
@@ -101,9 +106,18 @@ export function SheetQuestionsCard({
   // open, or this device's own save completing. Keyed on the values rather than on the sheet
   // object, which is replaced on every unrelated save.
   useEffect(() => {
-    reset(values)
+    const recovered = readOnly ? undefined : draftCache?.read('round-questions')
+    reset(recovered ?? values, { keepDefaultValues: !!recovered })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [JSON.stringify(values)])
+  }, [JSON.stringify(values), draftCache, readOnly])
+
+  useEffect(() => {
+    if (!draftCache || readOnly) return
+    const subscription = watch((answers, change) => {
+      if (change.name) draftCache.remember('round-questions', answers)
+    })
+    return () => subscription.unsubscribe()
+  }, [draftCache, readOnly, watch])
 
   if (questions.length === 0) return null
 

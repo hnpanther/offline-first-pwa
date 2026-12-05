@@ -14,7 +14,7 @@ import {
 import ArrowBackIcon from '@mui/icons-material/ArrowBack'
 import SaveIcon from '@mui/icons-material/Save'
 import SendIcon from '@mui/icons-material/Send'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { t } from '@/i18n'
@@ -30,6 +30,7 @@ import {
   queueFormDraftDiscard,
   saveLocalFormDraft
 } from '@/services/storage/formSubmissions'
+import { getSettings } from '@/services/storage'
 import { db } from '@/services/storage/db'
 import { loadAccessibleUnitIds, loadPrimaryUnitId } from '@/services/forms/formLookups'
 import { getSessionUserId } from '@/services/auth/sessionContext'
@@ -108,7 +109,44 @@ export function FormFillPage() {
     }]))
   }
 
+  const recoveryKey = useRef('')
+  const generation = useRef(0)
+  const unitRef = useRef('')
+  const recoveryBase = useRef<number | undefined>(undefined)
+  const remember = (values: Record<string, unknown>, unit: string) => {
+    const key = recoveryKey.current
+    if (key) void db.syncMeta.put({ key, value: { values: structuredClone(values), unit, base: recoveryBase.current } })
+      .catch(() => setError('ذخیرهٔ خودکار ممکن نشد. پیش‌نویس را ذخیره کنید.'))
+  }
+  useEffect(() => {
+    const watch = form.watch((values, change) => {
+      if (change.name) remember(values, unitRef.current)
+    })
+    return () => watch.unsubscribe()
+  }, [form])
+  async function clearRecovery() {
+    if (recoveryKey.current) await db.syncMeta.delete(recoveryKey.current)
+  }
+
   const load = useCallback(async () => {
+    const version = ++generation.current
+    recoveryKey.current = ''
+    async function restore(id: string, schema: string | undefined, unit: string, values: Record<string, unknown>,
+      choices: OperationalUnit[], editable: boolean, base?: number) {
+      const [owner, settings] = await Promise.all([getSessionUserId(), getSettings()])
+      const key = editable && owner ? 'form-editor:' + JSON.stringify([settings.serverUrl, owner, mode, id, schema]) : ''
+      const stored = key ? (await db.syncMeta.get(key))?.value as
+        { values: Record<string, unknown>; unit: string; base?: number } | undefined : undefined
+      if (version !== generation.current) return
+      const restoredUnit = stored && choices.some(choice => choice.id === stored.unit) ? stored.unit : unit
+      form.reset(stored?.values ?? values)
+      setReporterUnitId(restoredUnit)
+      unitRef.current = restoredUnit
+      recoveryKey.current = key
+      recoveryBase.current = stored ? stored.base : base
+      if (stored && stored.base !== base) setSubmission(current => current ? { ...current, syncConflict: true } : current)
+      if (stored) setInfo('ورودی ذخیره‌نشدهٔ شما بازیابی شد.')
+    }
     setRemote(null)
     setLoading(true)
     setValidationAttempt(null)
@@ -123,6 +161,7 @@ export function FormFillPage() {
       if (mode === 'edit' && localId) {
         const row = await getFormSubmission(localId)
         const sessionUserId = await getSessionUserId()
+        if (version !== generation.current) return
         if (
           !row ||
           !isFormSubmissionVisibleToSession(row, {
@@ -135,14 +174,17 @@ export function FormFillPage() {
           return
         }
         setSubmission(row)
-        setReporterUnitId(row.reporterUnitId)
-        form.reset(row.formData ?? {})
         const def = await getFormDefinition(row.formDefinitionId)
+        if (version !== generation.current) return
         setDefinition(def ?? null)
-        setUnits(formFilingUnits(allUnits, def?.subjectUnitIds ?? [], accessible, plantWide))
+        const choices = formFilingUnits(allUnits, def?.subjectUnitIds ?? [], accessible, plantWide)
+        setUnits(choices)
+        await restore(row.localId, row.schemaVersionId, row.reporterUnitId, row.formData ?? {}, choices,
+          row.status === 'draft' && row.createdByUserId === sessionUserId, row.serverUpdatedAt)
         await noteLookupGate(def?.requiredLookups)
       } else if (formId) {
         const def = await getFormDefinition(formId)
+        if (version !== generation.current) return
         if (!def) {
           setError(t.forms.emptyCatalog)
           return
@@ -151,16 +193,15 @@ export function FormFillPage() {
         setSubmission(null)
         const choices = formFilingUnits(allUnits, def.subjectUnitIds, accessible, plantWide)
         setUnits(choices)
-        setReporterUnitId(defaultFilingUnit(choices, primary))
-        form.reset({})
+        await restore(formId, def.schemaVersionId, defaultFilingUnit(choices, primary), {}, choices, true)
         await noteLookupGate(def.requiredLookups)
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'خطا در بارگذاری فرم')
     } finally {
-      setLoading(false)
+      if (version === generation.current) setLoading(false)
     }
-  }, [form, formId, localId, mode, plantWide])
+  }, [form, formId, localId, mode, plantWide, authSession?.username])
 
   /** This form's own lists, not every leased catalog. Offline fill waits until they are here. */
   async function noteLookupGate(
@@ -186,6 +227,7 @@ export function FormFillPage() {
 
   useEffect(() => {
     void load()
+    return () => { generation.current++; recoveryKey.current = '' }
   }, [load])
 
   // This page scrolls the window. The log-sheet asset form scrolls inside a dialog, so the same
@@ -217,7 +259,7 @@ export function FormFillPage() {
     }
     if (submission) {
       const saved = await saveLocalFormDraft(submission.localId, values, reporterUnitId, recordedAt, saverName, submission)
-      if (saved) setSubmission(saved)
+      if (saved) { await clearRecovery(); recoveryBase.current = saved.serverUpdatedAt; setSubmission(saved) }
       return saved ?? null
     }
     if (!definition) return null
@@ -233,6 +275,7 @@ export function FormFillPage() {
       fieldDefinitionsSnapshot: definition.fields,
       formData: values
     })
+    await clearRecovery()
     setSubmission(created)
     // Route to stable edit URL so refresh keeps the draft.
     navigate(`/forms/${created.localId}`, { replace: true })
@@ -272,6 +315,7 @@ export function FormFillPage() {
     setInfo(null)
     try {
       const outcome = await queueFormDraftDiscard(submission.localId)
+      await clearRecovery()
       if (outcome === 'queued') void syncManager.pushFormDraftsNow()
       navigate('/forms')
     } catch (err) {
@@ -395,6 +439,8 @@ export function FormFillPage() {
                     return
                   }
                   const saved = await saveReviewedFormDraft(submission.localId, remote, values, reporterUnitId, recordedAt, saverName)
+                  recoveryBase.current = saved.serverUpdatedAt
+                  await clearRecovery()
                   setSubmission(saved)
                   setRemote(null)
                   setInfo(t.forms.draftSaved)
@@ -440,7 +486,11 @@ export function FormFillPage() {
           <Autocomplete
             options={units}
             value={units.find(unit => unit.id === reporterUnitId) ?? null}
-            onChange={(_, unit) => setReporterUnitId(unit?.id ?? '')}
+            onChange={(_, unit) => {
+              unitRef.current = unit?.id ?? ''
+              setReporterUnitId(unitRef.current)
+              remember(form.getValues(), unitRef.current)
+            }}
             getOptionLabel={unit => `${unit.name} · ${unit.code}`}
             isOptionEqualToValue={(a, b) => a.id === b.id}
             noOptionsText="واحد مجازی برای ثبت این فرم در دسترس نیست."

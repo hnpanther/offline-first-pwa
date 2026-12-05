@@ -2345,7 +2345,7 @@ npm run build:mobile
 sudo systemctl reload nginx
 ```
 
-Service Worker uses `autoUpdate` — tablets pick up the new build on next app open.
+The service worker waits for all open app tabs to close before activating the next build. A deployment leaves an open editor running. Local recovery restores unsaved input for the same operator, site and form or round. Use Save to queue the readings for delivery.
 
 **Differences from dev (`preview:mobile`):**
 

@@ -326,6 +326,8 @@ export interface AssetFieldHit {
 }
 
 export interface AssetDirectoryPage {
+  revision?: string
+  unchanged?: boolean
   assets: AssetFieldHit[]
   definitions?: Record<string, unknown>
   /** Effective parameters for assets whose bands differ from the class. Keyed by asset id. */
@@ -373,11 +375,12 @@ export async function fetchAssetDirectoryPage(
   fieldKey: string,
   afterId: number,
   signal?: AbortSignal,
-  column?: string
+  column?: string,
+  knownRevision?: string
 ): Promise<AssetDirectoryPage> {
   const columnQuery = column ? `&column=${encodeURIComponent(column)}` : ''
   return apiClient.get(
-    `/api/forms/${encodeURIComponent(formId)}/fields/${encodeURIComponent(fieldKey)}/assets?afterId=${afterId}&limit=100${columnQuery}`,
+    `/api/forms/${encodeURIComponent(formId)}/fields/${encodeURIComponent(fieldKey)}/assets?afterId=${afterId}&limit=100${columnQuery}${knownRevision ? "&knownRevision=" + encodeURIComponent(knownRevision) : ""}`,
     signal
   )
 }
@@ -664,7 +667,7 @@ export interface LogSheetSubmitResult {
   localId: string
   serverId?: number | string
   error?: string | null
-  outcome?: 'SUBMITTED' | 'SUPERSEDED' | 'EXPIRED' | 'CANCELLED' | 'DUPLICATE' | 'ERROR'
+  outcome?: 'SUBMITTED' | 'SUPERSEDED' | 'EXPIRED' | 'CANCELLED' | 'DUPLICATE' | 'RETRY_LATER' | 'ERROR'
   /**
    * Backend V25: `true` when the server refused to apply this round but kept it as a void
    * submission for review. `false` (backend V26, issue B-04 §2) when it would normally have kept
@@ -742,7 +745,7 @@ export async function submitLogSheetsBatch(
   signal?: AbortSignal
 ): Promise<LogSheetSubmitResult[]> {
   return apiClient.post<LogSheetSubmitResult[]>(
-    '/api/log-sheets/batch',
+    '/api/log-sheets/batch?itemRetry=true',
     { logSheets },
     signal
   )
@@ -820,6 +823,7 @@ export interface LogSheetProgressItem {
  * form, and the oldest. Shown on the panel's «نشست‌های اپ موبایل»; changes nothing else.
  */
 export interface SyncBacklogReport {
+  inventory?: { rounds: number; archives: number; forms: number; nfc: number; files: number; editors: number }
   undeliveredCount: number
   oldestUndeliveredAt: number | null
 }

@@ -1,3 +1,4 @@
+import { commitPull, readPullScope, type PullScope } from './pullScope'
 import { fetchFillableForms } from '@/services/api'
 import { replaceFormDefinitions } from '@/services/storage/formDefinitions'
 import { mapFormFieldSnapshots, mapRequiredLookups } from '@/services/forms/mapFormFields'
@@ -8,8 +9,9 @@ import type { CachedFormDefinition } from '@/types'
  * Pulls fillable form definitions into IndexedDB so offline create still has a schema.
  * Never throws — a catalog failure must not break inbox / log-sheet sync.
  */
-export async function pullFillableForms(signal?: AbortSignal): Promise<CachedFormDefinition[]> {
+export async function pullFillableForms(signal?: AbortSignal, expected?: PullScope): Promise<CachedFormDefinition[]> {
   try {
+    const scope = expected ?? await readPullScope()
     const dtos = await fetchFillableForms(signal)
     const forms: CachedFormDefinition[] = dtos.map(dto => ({
       id: toIdString(dto.id),
@@ -23,7 +25,7 @@ export async function pullFillableForms(signal?: AbortSignal): Promise<CachedFor
       requiredLookups: mapRequiredLookups(dto.requiredLookups),
       fetchedAt: Date.now()
     }))
-    await replaceFormDefinitions(forms)
+    await commitPull(scope, () => replaceFormDefinitions(forms))
     return forms
   } catch (err) {
     console.warn('Fillable form catalog pull failed', err)

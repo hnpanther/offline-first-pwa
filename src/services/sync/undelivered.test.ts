@@ -182,13 +182,13 @@ describe('reportUndeliveredBacklogIfChanged', () => {
 
   it('sends the first time, not again while unchanged, again on a change, and again after an hour', async () => {
     expect(await reportUndeliveredBacklogIfChanged(undefined, NOW)).toBe(true)
-    expect(reportSyncBacklog).toHaveBeenLastCalledWith({ undeliveredCount: 0, oldestUndeliveredAt: null }, undefined)
+    expect(reportSyncBacklog).toHaveBeenLastCalledWith({ undeliveredCount: 0, oldestUndeliveredAt: null, inventory: expect.objectContaining({ rounds: 0 }) }, undefined)
 
     expect(await reportUndeliveredBacklogIfChanged(undefined, NOW + 1_000)).toBe(false)
 
     await saveLogSheet(row({ localId: 'late', lastSubmitOutcome: 'EXPIRED', completedAt: NOW - HOUR }))
     expect(await reportUndeliveredBacklogIfChanged(undefined, NOW + 2_000)).toBe(true)
-    expect(reportSyncBacklog).toHaveBeenLastCalledWith({ undeliveredCount: 1, oldestUndeliveredAt: NOW - HOUR }, undefined)
+    expect(reportSyncBacklog).toHaveBeenLastCalledWith({ undeliveredCount: 1, oldestUndeliveredAt: NOW - HOUR, inventory: expect.objectContaining({ rounds: 1 }) }, undefined)
 
     expect(await reportUndeliveredBacklogIfChanged(undefined, NOW + 3_000)).toBe(false)
     expect(await reportUndeliveredBacklogIfChanged(undefined, NOW + 2_000 + HOUR)).toBe(true)

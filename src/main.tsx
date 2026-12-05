@@ -17,11 +17,11 @@ import { FONT_SANS } from '@/theme'
 import { t } from '@/i18n'
 import 'vazirmatn/Vazirmatn-font-face.css'
 
-// Register the Vite PWA service worker with auto-update
+// Register the Vite PWA service worker without interrupting open editors
 registerSW({
   immediate: true,
   onNeedRefresh() {
-    console.info('[PWA] New content available, refreshing...')
+    console.info('[PWA] Update ready for the next launch after all tabs close.')
   },
   onOfflineReady() {
     console.info('[PWA] App ready to work offline.')

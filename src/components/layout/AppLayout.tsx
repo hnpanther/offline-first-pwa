@@ -22,7 +22,7 @@ export function AppLayout() {
   useOnlineStatus()
   useSyncManager()
   useMasterDataSync()
-  useInboxSync()
+  useInboxSync(true)
   // Backend V28: lock a session that has gone too long without the server, never mid-form.
   const offlineSession = useOfflineSessionGuard()
   // Backend V28: a revoke or wipe order reaches a signed-in tablet within 30 minutes online, even

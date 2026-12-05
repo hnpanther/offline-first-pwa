@@ -26,7 +26,10 @@ let storeState: Record<string, unknown> = {}
 
 vi.mock('@/services/storage/db', () => ({
   db: {
+    settings: { get: async () => undefined },
+    transaction: async (_mode: string, _tables: unknown, work: () => Promise<unknown>) => work(),
     syncMeta: {
+      bulkGet: async (keys: string[]) => keys.map(key => ({ key, value: syncMetaStore.get(key) })),
       get: async (key: string) =>
         syncMetaStore.has(key) ? { key, value: syncMetaStore.get(key) } : undefined,
       put: async (row: { key: string; value: unknown }) => {

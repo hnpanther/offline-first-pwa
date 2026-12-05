@@ -32,17 +32,14 @@ server is the problem.
 |---|---|
 | The **systemd and WinSW** nginx configs set **no security headers at all**: every `add_header` in them is `Cache-Control`. The **Docker** deployment does set them, built and verified on 2026-10-21 (CSP with `connect-src 'self'`, `nosniff`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`). The service worker installs under that CSP and the app opens offline | [deployment.md](deployment.md), [docker/DEPLOY.md §7](../docker/DEPLOY.md) |
 | `dist/index.html` carries **no `integrity` attributes** — Vite does not emit SRI by default | verified against a real build |
-| The service worker is `registerType: 'autoUpdate'` with `skipWaiting: true` and `clientsClaim: true` | `vite.config.ts` |
+| The service worker uses prompt mode and activates after the last client closes | `vite.config.ts` |
 | Therefore a deploy reaches the whole browser fleet **within minutes, with no user action** | [deployment.md § Publishing a new build](deployment.md#publishing-a-new-build) |
 | The APK **bundles** its web assets and fetches none of them | [apk.md §4](apk.md) |
 | The API client sends a bearer token explicitly; CORS runs with `allowCredentials: false` | `services/api/client.ts`, backend `CorsConfig` |
 
 ## The amplification worth stating plainly
 
-The same mechanism that makes deployment painless makes a compromise automatic: **modify
-`dist/` on nginx and every browser-based tablet is running that code within minutes**, with no
-prompt and nothing for an operator to notice. `deployment.md` already names this as the reason to
-check one tablet before walking away; it is also the reason this section exists.
+Browser tablets install the static files published on nginx. Replacing those files changes the code each tablet runs when its waiting worker activates after the last client closes. Check one tablet through a close and reopen after publishing a build.
 
 **It does not reach the APK.** Packaged assets are not fetched, so a compromised nginx can alter
 what the browsers run and not what the app runs. That asymmetry is worth holding on to when
@@ -430,39 +427,9 @@ and no SIM, which is exactly the setup in which nothing corrects the clock.
 
 ---
 
-# 8. A deploy reloads every browser tablet, mid-form
+# 8. Protect open editors during deployments
 
-*Found in the same review. Nothing is built yet. The APK is not affected: it fetches none of its
-assets.*
-
-## What is true today
-
-| Fact | Where |
-|---|---|
-| `registerType: 'autoUpdate'` with `skipWaiting` and `clientsClaim` | `vite.config.ts` |
-| In that mode, `vite-plugin-pwa`'s register code calls `window.location.reload()` on the workbox `controlling` event, **without asking** | `node_modules/vite-plugin-pwa/dist/client/build/register.js` |
-| `main.tsx` passes an `onNeedRefresh` that only logs | `main.tsx` |
-| Unsaved values in an open asset form live in memory: React state plus the page-owned `FormDraftCache`. A reload discards both | `LogSheetFillPage.tsx`, `utils/formDraftCache.ts` |
-| An update is noticed on the next full page load: opening the app, Android restoring a killed tab, any navigation that reloads. It is then applied seconds later | service worker lifecycle |
-
-So the first time each browser tablet opens the app after a deploy, it reloads a few seconds
-later. Anything typed into an open form in that window and not yet saved is lost, with nothing on
-screen to say why. Saved entries are safe.
-
-## The options, cheapest first
-
-1. **Operational rule, no code:** deploy outside shift hours, and say so in
-   `deployment.md § Publishing a new build`.
-2. **Prompt mode:** `registerType: 'prompt'`. Apply the waiting worker when no asset form is open,
-   or from a small "new version" chip the operator taps. The cost is that a tablet can run an old
-   build for longer, so `deployment.md`'s "the fleet updates within minutes" stops being true and
-   must be rewritten in the same change.
-3. **Persist the draft cache** to IndexedDB, so any reload, not only this one, restores what was
-   typed. The broadest fix, and the most work.
-
-## What would make it urgent
-
-Deploying during shifts, or a report of "the screen refreshed and my numbers disappeared".
+Implemented in the web delivery. The new service worker waits until every client of the current installation closes. Round questions, asset readings and ad-hoc form input have local editor recovery. Timed session checks defer interruptions on fill routes. Operators still explicitly save or submit work for delivery. The packaged Android app updates through its installation process.
 
 ---
 

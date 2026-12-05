@@ -1,3 +1,4 @@
+import { v4 as uuidv4 } from 'uuid'
 import { db } from '@/services/storage/db'
 import type { AuthSession, LoginResponse } from '@/types/auth'
 import { isSessionValid } from '@/types/auth'
@@ -29,6 +30,7 @@ export async function peekAuthSession(): Promise<AuthSession | null> {
 
 export async function saveAuthSession(response: LoginResponse): Promise<AuthSession> {
   const session: AuthSession = {
+    generation: uuidv4(),
     accessToken: response.accessToken,
     tokenType: response.tokenType,
     expiresAt: response.expiresAt,

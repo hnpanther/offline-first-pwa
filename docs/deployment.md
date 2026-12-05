@@ -794,11 +794,7 @@ robocopy .\dist "D:\MyApp\nginx\html\offline-first-pwa\dist" /MIR
 
 No nginx reload is needed — these are static files.
 
-Tablets pick the new build up through the service worker, which is configured to update itself
-and take over immediately (`registerType: autoUpdate`, `skipWaiting`, `clientsClaim`). In practice
-that means **the fleet updates within minutes of a deploy, without anyone touching a device** —
-which is exactly why `sw.js` must never be cached, and why a bad build reaches everyone quickly.
-Check one tablet before walking away.
+The new web worker downloads while operators use the current build. It activates once all app windows for that installation close. Save and close every tab, reopen the app, and verify the expected version. A tablet still running an older immediate-activation build should finish and save its current work before the first rollout.
 
 > **A rollback is not symmetric with a deploy.** Reinstalling an older build on a tablet whose
 > IndexedDB was written by a newer one leaves the app unable to open its database; it refuses to

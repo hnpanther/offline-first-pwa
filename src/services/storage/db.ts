@@ -40,6 +40,7 @@ class AppDatabase extends Dexie {
    * and never part of the unsynced-work count. Lookup lists stay in their own stores.
    */
   formAssetDirectory!: Table<{
+    revision?: string
     id: string
     formId: string
     fieldKey: string
@@ -412,6 +413,7 @@ interface UnsyncedWorkProbe {
 }
 
 const UNSYNCED_WORK_STORES: readonly UnsyncedWorkProbe[] = [
+  { store: 'syncMeta', isUnsynced: row => typeof row.key === 'string' && row.key.startsWith('form-editor:') },
   { store: 'logSheets', isUnsynced: row => row?.syncStatus !== 'synced' },
   {
     store: 'logSheetUserArchives',

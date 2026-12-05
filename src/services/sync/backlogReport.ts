@@ -14,7 +14,7 @@ import { db } from '@/services/storage/db'
 import { getAllLogSheets } from '@/services/storage'
 import { getAuthSession } from '@/services/auth'
 import { reportSyncBacklog } from '@/services/api'
-import { computeUndeliveredBacklog, type UndeliveredBacklog } from '@/services/sync/undelivered'
+import { computeUndeliveredBacklog, latestEditMarker, isRefusalHeldByServer, type UndeliveredBacklog } from '@/services/sync/undelivered'
 import type { LogSheet } from '@/types'
 import { serverNow } from '@/services/clock/serverClock'
 
@@ -22,6 +22,7 @@ const META_KEY = 'lastBacklogReport'
 const RESEND_AFTER_MS = 60 * 60 * 1000
 
 interface StoredReport {
+  inventory?: string
   count: number
   oldestAt: number | null
   at: number
@@ -46,6 +47,34 @@ async function lastReport(): Promise<StoredReport | null> {
   return value && typeof value.count === 'number' && typeof value.at === 'number' ? value : null
 }
 
+export async function wipeInventory() {
+  return db.transaction('r', [db.logSheets, db.logSheetUserArchives, db.formSubmissions, db.attachments, db.nfcFaultReports, db.syncMeta], async () => {
+    const liveActions = new Set<string>()
+    const atRisk = (sheet: LogSheet) => {
+      if (sheet.status === 'submitted') return sheet.syncStatus !== 'synced' && !isRefusalHeldByServer(sheet)
+      const marker = latestEditMarker(sheet)
+      return marker != null && marker > (sheet.lateProgressKeptMarker ?? -1)
+    }
+    let rounds = 0
+    let archives = 0
+    await db.logSheets.each(sheet => {
+      if (atRisk(sheet)) {
+        rounds++
+        if (sheet.clientActionId) liveActions.add(sheet.clientActionId)
+      }
+    })
+    await db.logSheetUserArchives.each(({ sheet }) => {
+      if (atRisk(sheet) && !(sheet.clientActionId && liveActions.has(sheet.clientActionId))) archives++
+    })
+    const forms = await db.formSubmissions.filter(row => !!row.pendingDiscard || !!row.syncConflict ||
+      (row.status === 'draft' ? !row.serverId || row.draftSyncStatus !== 'synced' : row.syncStatus !== 'synced')).count()
+    const files = await db.attachments.filter(row => !!row.pendingDelete || row.syncStatus !== 'synced').count()
+    const nfc = await db.nfcFaultReports.where('syncStatus').notEqual('synced').count()
+    const editors = await db.syncMeta.where('key').startsWith('form-editor:').count()
+    return { rounds, archives, forms, files, nfc, editors }
+  })
+}
+
 export async function currentUndeliveredBacklog(now = Date.now()): Promise<UndeliveredBacklog> {
   return computeUndeliveredBacklog(await getAllLogSheets(), serverNow(now))
 }
@@ -65,22 +94,26 @@ export async function reportUndeliveredBacklogIfChanged(
   const backlog = sheets
     ? computeUndeliveredBacklog(sheets, serverNow(now))
     : await currentUndeliveredBacklog(now)
+  const inventory = await wipeInventory()
+  const digest = JSON.stringify(inventory)
   const previous = await lastReport()
   const unchanged =
     previous != null &&
     previous.session === sessionKey &&
+    previous.inventory === digest &&
     previous.count === backlog.count &&
     previous.oldestAt === backlog.oldestAt &&
     now - previous.at < RESEND_AFTER_MS
   if (unchanged) return false
 
   await reportSyncBacklog(
-    { undeliveredCount: backlog.count, oldestUndeliveredAt: backlog.oldestAt },
+    { undeliveredCount: backlog.count, oldestUndeliveredAt: backlog.oldestAt, inventory },
     signal
   )
   await db.syncMeta.put({
     key: META_KEY,
     value: {
+      inventory: digest,
       count: backlog.count,
       oldestAt: backlog.oldestAt,
       at: now,

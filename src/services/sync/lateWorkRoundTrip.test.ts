@@ -419,7 +419,7 @@ describe('the backlog report', () => {
 
     await syncManager.sync()
     expect(reportSyncBacklog).toHaveBeenCalledOnce()
-    expect(reportSyncBacklog.mock.calls[0][0]).toEqual({
+    expect(reportSyncBacklog.mock.calls[0][0]).toMatchObject({
       undeliveredCount: 1,
       oldestUndeliveredAt: DUE + HOUR
     })

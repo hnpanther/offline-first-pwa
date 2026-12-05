@@ -333,6 +333,9 @@ class SyncManager {
 
   private async submitLogSheets(sheets: LogSheet[], tally: PassTally): Promise<ChunkedSubmitOutcome> {
     if (sheets.length === 0) return {}
+    sheets = sheets.filter(sheet => !sheet.deliveryRetry ||
+      sheet.deliveryRetry.actionId !== sheet.clientActionId || sheet.deliveryRetry.after <= Date.now())
+    if (!sheets.length) return {}
     const items = sheets.map(sheet => ({ sheet, payload: toBatchPayload(sheet) }))
     const byLocalId = new Map(sheets.map(sheet => [sheet.localId, sheet]))
     const signal = this.abortController?.signal
@@ -358,6 +361,22 @@ class SyncManager {
   /** Records the server's answer for one round. @returns whether the round is now delivered. */
   private async applyLogSheetResult(sheet: LogSheet, result: LogSheetSubmitResult): Promise<boolean> {
     const archivedRef = parseArchivedLogSheetViewId(sheet.localId)
+    if (result.outcome === 'RETRY_LATER') {
+      const attempts = Math.min(6, (sheet.deliveryRetry?.actionId === sheet.clientActionId
+        ? sheet.deliveryRetry?.attempts ?? 0 : 0) + 1)
+      const retry = { actionId: sheet.clientActionId, attempts, after: Date.now() + Math.min(900000, 30000 * 2 ** (attempts - 1)) }
+      if (archivedRef) {
+        await updateArchivedLogSheetSnapshot(archivedRef.serverId, archivedRef.userId,
+          { syncStatus: 'pending', deliveryRetry: retry }, sheet.clientActionId)
+      } else {
+        await db.transaction('rw', db.logSheets, async () => {
+          const current = await db.logSheets.where('localId').equals(sheet.localId).first()
+          if (current?.status === 'submitted' && current.syncStatus !== 'synced' && current.clientActionId === sheet.clientActionId)
+            await db.logSheets.update(current.id, { deliveryRetry: retry, syncStatus: 'pending' })
+        })
+      }
+      return false
+    }
     if (archivedRef) {
       const accepted = result.outcome === 'SUBMITTED' || result.outcome === 'DUPLICATE'
       await this.applyArchivedLogSheetOutcome(

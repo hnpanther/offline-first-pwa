@@ -51,7 +51,7 @@ function fakeServer() {
     requested.push(url)
     const path = url.replace(/^https?:\/\/[^/]+/, '')
     if (path === '/api/health') return json({ status: 'ok' })
-    if (path === '/api/log-sheets/batch') {
+    if (path === '/api/log-sheets/batch?itemRetry=true') {
       return json([{ localId: 'local-1', outcome: 'SUBMITTED', serverId: 55 }])
     }
     if (path === '/api/bootstrap') {
@@ -172,7 +172,7 @@ describe('a browser on a new domain, with a bundle built for the old one', () =>
 
     await syncManager.sync()
 
-    expect(requested).toContain('/api/log-sheets/batch')
+    expect(requested).toContain('/api/log-sheets/batch?itemRetry=true')
     expect(requested.every(url => url.startsWith('/api/'))).toBe(true)
     expect((await getLogSheet('local-1'))?.syncStatus).toBe('synced')
   })
@@ -184,7 +184,7 @@ describe('a browser on a new domain, with a bundle built for the old one', () =>
 
     await syncManager.sync()
 
-    expect(requested).toContain('/api/log-sheets/batch')
+    expect(requested).toContain('/api/log-sheets/batch?itemRetry=true')
     expect(requested.some(url => url.includes('abc.com'))).toBe(false)
     expect((await getLogSheet('local-1'))?.syncStatus).toBe('synced')
   })
@@ -234,7 +234,7 @@ describe('the packaged app — the same bundle, unchanged behaviour', () => {
 
     await syncManager.sync()
 
-    expect(requested).toContain(`${SEED}/api/log-sheets/batch`)
+    expect(requested).toContain(`${SEED}/api/log-sheets/batch?itemRetry=true`)
     expect(requested.every(url => url.startsWith(`${SEED}/api/`))).toBe(true)
     expect((await getLogSheet('local-1'))?.syncStatus).toBe('synced')
   })
@@ -246,7 +246,7 @@ describe('the packaged app — the same bundle, unchanged behaviour', () => {
 
     await syncManager.sync()
 
-    expect(requested).toContain(`${NEW_ORIGIN}/api/log-sheets/batch`)
+    expect(requested).toContain(`${NEW_ORIGIN}/api/log-sheets/batch?itemRetry=true`)
     expect(requested.every(url => url.startsWith(`${NEW_ORIGIN}/api/`))).toBe(true)
     expect(requested.some(url => url.startsWith('/') || url.includes('localhost'))).toBe(false)
   })

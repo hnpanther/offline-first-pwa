@@ -1,3 +1,4 @@
+import { readPullScope, commitPull, sameScope, type PullScope } from '@/services/sync/pullScope'
 import { useCallback, useEffect } from 'react'
 import { requiredFromBundles, syncRequiredLookups } from '@/services/lookups/lookupSync'
 import { pullInbox } from '@/services/sync/pullInbox'
@@ -20,8 +21,9 @@ const BOOTSTRAP_STALE_MS = 60 * 60 * 1000
 type SetInbox = ReturnType<typeof useAppStore.getState>['setInbox']
 
 async function applyInboxSnapshot(setInbox: SetInbox): Promise<boolean> {
+  const scope = await readPullScope()
   const snap = await loadInboxSnapshot()
-  if (!snap) return false
+  if (!snap || !scope.token || !sameScope(scope, await readPullScope())) return false
   setInbox(snap.assigned, snap.available, snap.teamOpen ?? [], snap.lastSyncAt)
   return true
 }
@@ -36,42 +38,60 @@ async function applyInboxSnapshot(setInbox: SetInbox): Promise<boolean> {
  * app stays usable while the binding heals.
  */
 export async function pullAndMergeInbox(setInbox: SetInbox): Promise<void> {
-  const { assigned, assignedSheets, available, teamOpen, serverTime } = await pullInbox()
-  await pullBootstrapIfStale(BOOTSTRAP_STALE_MS)
-
-  const sessionUserId = await ensureSessionUserId()
-  if (sessionUserId) {
-    await mergeInboxIntoLocalSheets(assigned)
-    // Fillable form catalog (carrier 3) — best-effort; offline create uses the cached copy.
-    // History of the caller's own submitted/approved/voided filings. Neither call touches
-    // log-sheet rows.
-    await pullFillableForms()
-    await pullOwnFormHistory()
-    // A fresh sign-in forces its own bootstrap (`pullBootstrapIfStale(0)`). Wait for that
-    // write before reading the form lease, then union it with this inbox's round lists.
-    // Only those two sets — syncRequiredLookups drops anything else, and we must not hand it
-    // a wider catalog. Log-sheet merge above does not wait on this.
-    await waitForBootstrapInFlight()
-    const formLookups = await loadRequiredFormLookups()
-    await syncRequiredLookups(
-      loginLookupLease(requiredFromBundles(assigned), formLookups)
-    )
-    // After lookup paging, in its own function that swallows errors. An asset-directory
-    // failure must not change which lists were downloaded.
-    await pullAssetDirectories()
+  const scope = await readPullScope()
+  if (!scope.token) return
+  if (!scope.user) {
+    await ensureSessionUserId()
+    const bound = await readPullScope()
+    if (!bound.user || bound.token !== scope.token) return
+    scope.user = bound.user
   }
+  if (flight && sameScope(flight.scope, scope)) return flight.job
+  const started = Date.now()
+  const job = Promise.resolve(typeof navigator !== 'undefined' && navigator.locks
+    ? navigator.locks.request('mobile-inbox-refresh', async () => {
+        if (!sameScope(scope, await readPullScope())) return
+        const snapshot = await loadInboxSnapshot()
+        if (snapshot && snapshot.lastSyncAt >= started) {
+          await applyInboxSnapshot(setInbox)
+          return
+        }
+        await refreshBoundInbox(scope, setInbox)
+      })
+    : refreshBoundInbox(scope, setInbox))
+  flight = { scope, job }
+  try { await job } finally { if (flight?.job === job) flight = undefined }
+}
+
+let flight: { scope: PullScope; job: Promise<void> } | undefined
+
+async function refreshBoundInbox(scope: PullScope, setInbox: SetInbox): Promise<void> {
+  const { assigned, assignedSheets, available, teamOpen, serverTime } = await pullInbox()
+  await commitPull(scope, () => mergeInboxIntoLocalSheets(assigned))
+  await pullBootstrapIfStale(BOOTSTRAP_STALE_MS)
+  await pullFillableForms(undefined, scope)
+  await pullOwnFormHistory()
+  await waitForBootstrapInFlight()
+  const formLookups = await loadRequiredFormLookups()
+  await syncRequiredLookups(loginLookupLease(requiredFromBundles(assigned), formLookups), Date.now(), undefined, scope)
+  await pullAssetDirectories(undefined, scope)
   const syncAt = Date.now()
-  await saveInboxSnapshot({
+  await commitPull(scope, () => saveInboxSnapshot({
+    ownerId: scope.user,
+    site: scope.site,
+    expiresAt: scope.expiresAt,
+    generation: scope.generation,
     assigned: assignedSheets,
     available,
     teamOpen,
     lastSyncAt: syncAt,
     serverTime
-  })
+  }))
+  if (!sameScope(scope, await readPullScope())) return
   setInbox(assignedSheets, available, teamOpen, syncAt)
 }
 
-export function useInboxSync(): {
+export function useInboxSync(automatic = false): {
   refreshInbox: (showLoading?: boolean, skipPostSync?: boolean) => Promise<void>
 } {
   const isOnline = useAppStore(s => s.isOnline)
@@ -86,6 +106,7 @@ export function useInboxSync(): {
     async (showLoading = false, skipPostSync = false) => {
       if (!navigator.onLine || !isAuthenticated) return
 
+      const started = await readPullScope()
       const isFirstLoad = useAppStore.getState().inboxLastSyncAt == null
       if (showLoading || isFirstLoad) setInboxLoading(true)
       setInboxError(null)
@@ -101,6 +122,7 @@ export function useInboxSync(): {
           await syncManager.sync()
         }
       } catch (err) {
+        if (!sameScope(started, await readPullScope())) return
         const fromCache = await applyInboxSnapshot(setInbox)
         if (isTransientNetworkError(err)) {
           useAppStore.getState().setServerReachable(false)
@@ -134,21 +156,17 @@ export function useInboxSync(): {
   )
 
   useEffect(() => {
-    if (!isAuthenticated) return
+    if (!automatic || !isAuthenticated) return
     if (canReachServer(isOnline, serverReachable)) return
-    void loadInboxSnapshot().then(snap => {
-      if (!snap) return
-      const state = useAppStore.getState()
-      if (state.inboxAssigned.length > 0 || state.inboxAvailable.length > 0) return
-      setInbox(snap.assigned, snap.available, snap.teamOpen ?? [], snap.lastSyncAt)
-    })
-  }, [isAuthenticated, isOnline, serverReachable, setInbox])
+    const state = useAppStore.getState()
+    if (!state.inboxAssigned.length && !state.inboxAvailable.length) void applyInboxSnapshot(setInbox)
+  }, [automatic, isAuthenticated, isOnline, serverReachable, setInbox])
 
   useEffect(() => {
-    if (isAuthenticated && navigator.onLine) {
+    if (automatic && isAuthenticated && canReachServer(isOnline, serverReachable)) {
       void refreshInbox(false)
     }
-  }, [isAuthenticated, isOnline, refreshInbox])
+  }, [automatic, isAuthenticated, isOnline, serverReachable, refreshInbox])
 
   return { refreshInbox }
 }

@@ -1,3 +1,4 @@
+import { roundEditor } from '@/services/storage/roundEditor'
 import {
   Box,
   Typography,
@@ -60,7 +61,6 @@ import { offerTagToField, releaseFieldTagClaim } from '@/services/scan/nfcFieldC
 import { useFieldDefinitions } from '@/hooks/useFieldDefinitions'
 import { sheetFieldDefinitions } from '@/utils/sheetFieldDefinitions'
 import {
-  createFormDraftCache,
   formInitialValues,
   needsFormInitialisation,
   type FormDraftCache
@@ -246,8 +246,8 @@ function AssetFillDialog({
   // `watch`'s subscription form does not re-render this component — it only writes to a Map.
   useEffect(() => {
     if (!draftKey || readOnly) return
-    const subscription = watch(values => {
-      draftCache.remember(draftKey, values as Record<string, unknown>)
+    const subscription = watch((values, change) => {
+      if (change.name) draftCache.remember(draftKey, values as Record<string, unknown>)
     })
     return () => subscription.unsubscribe()
   }, [draftKey, readOnly, watch, draftCache])
@@ -571,7 +571,8 @@ export function LogSheetFillPage() {
   // In-progress asset-form values, kept here because this component survives what the dialog
   // does not. See utils/formDraftCache.ts. `useMemo` with no dependencies rather than a ref, so
   // it is an ordinary stable value that effects can depend on.
-  const draftCache = useMemo(() => createFormDraftCache(), [])
+  const draftCache = useMemo(() => roundEditor(settings.serverUrl, sessionUserId, localId,
+    () => setSaveError('ذخیرهٔ خودکار ممکن نشد. پاسخ را ذخیره کنید.')), [settings.serverUrl, sessionUserId, localId])
 
   // NFC
   const { isScanning, isSupported, lastTag, error: nfcScanError, startScan, stopScan } = useNFC()
@@ -710,6 +711,7 @@ export function LogSheetFillPage() {
 
         if (redirectIfNotAccessibleRef.current(sheet)) return
 
+        if (sheet.status === 'draft') await draftCache.restore()
         const { entries, nfcBackfilled } = await enrichEntriesWithNfc(sheet.entries ?? [])
         const classes = await loadAssetClassesForEntries(entries)
         await loadFieldDefsForEntries(entries, sheet)
@@ -930,10 +932,6 @@ export function LogSheetFillPage() {
     if (!logSheet || !localId) return
     setSaveError(null)
     try {
-      // The values are about to be in IndexedDB, so the in-memory draft has done its job. Dropped
-      // before the write rather than after: if the write throws, the dialog stays open holding
-      // the same values, and a stale draft underneath it would only be able to disagree.
-      draftCache.forget(assetId)
       // Defaults to 'nfc' only because that is how every entry was opened before the other
       // channels existed; every path that opens the dialog sets this explicitly.
       const filledVia = activeEntryFilledVia ?? 'nfc'
@@ -952,6 +950,7 @@ export function LogSheetFillPage() {
           progressSyncStatus: 'pending'
         }
       })
+      draftCache.forget(assetId)
       const refreshed = await getLogSheet(localId)
       if (refreshed) {
         const { entries } = await enrichEntriesWithNfc(refreshed.entries ?? [])
@@ -986,6 +985,7 @@ export function LogSheetFillPage() {
           progressSyncStatus: 'pending'
         }
       })
+      draftCache.forget('round-questions')
       const refreshed = await getLogSheet(localId)
       if (refreshed) {
         const { entries: enriched } = await enrichEntriesWithNfc(refreshed.entries ?? [])
@@ -1696,6 +1696,7 @@ export function LogSheetFillPage() {
           is not a property of any row in it. */}
       {sheetQuestions.length > 0 && (
         <SheetQuestionsCard
+          draftCache={draftCache}
           questions={sheetQuestions}
           values={sheetAnswers}
           readOnly={!canEdit}

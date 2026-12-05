@@ -1,3 +1,4 @@
+import { readPullScope, sameScope } from './pullScope'
 import { fetchFormHistoryPage, type FormSubmissionDto } from '@/services/api'
 import { serverNow } from '@/services/clock/serverClock'
 import { getSessionUserId } from '@/services/auth/sessionContext'
@@ -19,6 +20,7 @@ interface Checkpoint {
 
 export async function pullOwnFormHistory(signal?: AbortSignal): Promise<void> {
   try {
+    const scope = await readPullScope()
     const userId = await getSessionUserId()
     if (!userId) return
     const key = `form-history:${userId}`
@@ -44,9 +46,9 @@ export async function pullOwnFormHistory(signal?: AbortSignal): Promise<void> {
       const next: Checkpoint = page.hasMore
         ? { after: page.next, since: cursor.since, through: page.through }
         : { after: page.next, since: 0 }
-      const applied = await db.transaction('rw', db.formSubmissions, db.syncMeta, async () => {
+      const applied = await db.transaction('rw', [db.formSubmissions, db.syncMeta, db.settings], async () => {
         const current = (await db.syncMeta.get(key))?.value as Checkpoint | undefined
-        if (await getSessionUserId() !== userId || current?.after !== saved?.after ||
+        if (!sameScope(scope, await readPullScope()) || await getSessionUserId() !== userId || current?.after !== saved?.after ||
             current?.through !== saved?.through || current?.since !== saved?.since) return false
         await mergeOwnFormHistory(page.items, titles, userId, cutoff)
         await db.syncMeta.put({ key, value: next })

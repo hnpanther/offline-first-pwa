@@ -847,3 +847,7 @@ field-level and footer feedback before correcting the answer and submitting loca
 ## Current form release status
 
 F-06, F-07, F-08 and F-10 are complete. The current PWA uses the paged changes feed. For staging, physical tablet acceptance and rollout see the [shared release checklist](../../backend-offline-first/docs/issue.md#current-form-release-checklist).
+
+### Mobile delivery priorities 12–17
+
+Open editors retain recovery data in IndexedDB and service-worker activation waits for the last open client. Session-bound inbox pulls share in-flight work. Equipment directories retain their last complete revision during interrupted downloads. The round queue backs off on a transient item response and submits late archives under the original owner's action ID. Wipe reports include independent counts for archives, forms, photos and other files, NFC reports and editor recovery. See the [paired issue register](../../backend-offline-first/docs/issue.md#delivery-notes-for-priorities-1217) for the wire changes and regression cases.

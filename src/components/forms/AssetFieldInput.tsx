@@ -1,7 +1,7 @@
 import { Autocomplete, Box, TextField } from '@mui/material'
 import { useEffect, useState } from 'react'
 import { searchFormAssets, type AssetFieldHit } from '@/services/api'
-import { searchAssetDirectory } from '@/services/forms/formAssetDirectory'
+import { hasAssetDirectory, searchAssetDirectory } from '@/services/forms/formAssetDirectory'
 import { ScanFieldAdornment } from './ScanFieldAdornment'
 import type { ScanFieldConfig } from '@/services/scan/scanFieldFill'
 import { assetAnswer, assetDisplay, assetHitForAnswer, matchScannedAsset, type AssetAnswer } from '@/utils/assetValue'
@@ -45,6 +45,8 @@ export function AssetFieldInput({
   const [options, setOptions] = useState<AssetFieldHit[]>([])
   const [problem, setProblem] = useState<string | null>(null)
 
+  const [missingDirectory, setMissingDirectory] = useState(false)
+
   const selected = assetHitForAnswer(value, options)
   const selectedLabel = selected ? (assetDisplay(value) ?? '') : ''
 
@@ -71,6 +73,9 @@ export function AssetFieldInput({
           if (cancelled) return
           setProblem(null)
           setOptions(local)
+          const missing = !local.length && !await hasAssetDirectory(formId, fieldKey, column)
+          if (cancelled) return
+          setMissingDirectory(missing)
           if (typeof navigator !== 'undefined' && navigator.onLine === false) return
         } else if (typeof navigator !== 'undefined' && navigator.onLine === false) {
           setProblem('انتخاب این تجهیز فقط وقتی سرور سایت در دسترس است انجام می‌شود.')
@@ -81,6 +86,7 @@ export function AssetFieldInput({
           const found = await searchFormAssets(formId, fieldKey, input, controller.signal, column)
           if (cancelled) return
           setProblem(null)
+          setMissingDirectory(false)
           // An empty answer must not wipe the directory. A foreign network can fail open
           // with nothing, and the assets already on the device stay searchable.
           if (!onlineOnly && (!found || found.length === 0)) return
@@ -161,6 +167,7 @@ export function AssetFieldInput({
   }
 
   const helper = error
+    ?? (missingDirectory && !onlineOnly ? 'فهرست آفلاین این تجهیز هنوز روی دستگاه کامل نشده است. به سرور سایت متصل شوید.' : null)
     ?? problem
     ?? (onlineOnly ? 'جستجو و اسکن از سرور سایت انجام می‌شود.' : 'بدون اتصال، جستجو از نسخهٔ ذخیره‌شده روی دستگاه است.')
 

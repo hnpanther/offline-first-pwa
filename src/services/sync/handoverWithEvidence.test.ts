@@ -132,6 +132,34 @@ beforeEach(async () => {
 })
 
 describe('a round handed from A to B on one tablet, with a photograph', () => {
+  it('reports a queued photo and editor recovery even when there are no live rounds', async () => {
+    const { wipeInventory } = await import('./backlogReport')
+    await db.logSheets.clear()
+    await db.syncMeta.put({ key: 'form-editor:test', value: {} })
+    expect(await wipeInventory()).toMatchObject({ rounds: 0, files: 1, editors: 1 })
+  })
+
+  it.each([false, true])('retries a transient item after backoff with the same action (archived=%s)', async archived => {
+    await signIn(A)
+    if (archived) {
+      await db.logSheets.clear()
+      await db.logSheetUserArchives.put({ id: '55:4', userId: A, serverId: '55', archivedAt: NOW,
+        sheet: { ...completedByA(), dueAt: NOW - 900000, serverStatus: 'EXPIRED' } })
+    }
+    answer({ outcome: 'RETRY_LATER' })
+    await syncManager.sync()
+    await syncManager.sync()
+    expect(submitLogSheetsBatch).toHaveBeenCalledTimes(1)
+    vi.spyOn(Date, 'now').mockReturnValue(NOW + 31000)
+    answer({ outcome: archived ? 'EXPIRED' : 'SUBMITTED', kept: true })
+    await syncManager.sync()
+    expect(submitLogSheetsBatch).toHaveBeenCalledTimes(2)
+    expect(submitLogSheetsBatch.mock.calls[1][0][0].clientActionId).toBe('action-a')
+    await syncManager.sync()
+    expect(submitLogSheetsBatch).toHaveBeenCalledTimes(2)
+    await db.logSheetUserArchives.clear()
+  })
+
   it('sends nothing of A’s while B is signed in', async () => {
     await signIn(B)
     answer({ outcome: 'SUBMITTED' })

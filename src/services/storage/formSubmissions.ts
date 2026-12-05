@@ -250,14 +250,14 @@ export async function saveLocalFormDraft(
     const changedBehindEditor = finalizedWhileOpen || (displayed && existing.serverUpdatedAt !== displayed.serverUpdatedAt &&
       (existing.reporterUnitId !== displayed.reporterUnitId ||
         JSON.stringify(existing.formData) !== JSON.stringify(displayed.formData)))
-    if (!changedBehindEditor && !existing.syncConflict) await reconcileRemovedMedia(existing, formData)
+    if (!changedBehindEditor && !existing.syncConflict && !displayed?.syncConflict) await reconcileRemovedMedia(existing, formData)
     const now = Math.max(Date.now(), (existing.locallyEditedAt ?? 0) + 1, (existing.draftSyncedAt ?? 0) + 1)
     const next: LocalFormSubmission = {
       ...existing,
       formData,
       draftClientActionId: uuidv4(),
       status: 'draft',
-      syncConflict: existing.syncConflict || !!changedBehindEditor,
+      syncConflict: existing.syncConflict || !!displayed?.syncConflict || !!changedBehindEditor,
       lastSavedByName: saverName ?? existing.lastSavedByName,
       reporterUnitId: reporterUnitId ?? existing.reporterUnitId,
       subjectUnitId: reporterUnitId ?? existing.reporterUnitId,

@@ -1,3 +1,4 @@
+import { commitPull, readPullScope } from '@/services/sync/pullScope'
 /**
  * Per-user session isolation on shared tablets.
  * Ensures inbox cache and open drafts from a previous login are not shown to the next user.
@@ -82,6 +83,7 @@ export async function ensureSessionUserId(): Promise<string | null> {
   }
 
   try {
+    const scope = await readPullScope();
     const bootstrap = await fetchBootstrap();
     const userId = toIdString(bootstrap.userId);
     if (!userId) {
@@ -89,7 +91,7 @@ export async function ensureSessionUserId(): Promise<string | null> {
       return null;
     }
 
-    await setSessionUserId(userId);
+    await commitPull(scope, () => setSessionUserId(userId));
     useAppStore.getState().setSessionUserId(userId);
     useAppStore.getState().setSessionBindingPending(false);
 

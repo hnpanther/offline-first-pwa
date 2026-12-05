@@ -1,3 +1,4 @@
+import { commitPull, readPullScope, type PullScope } from '@/services/sync/pullScope'
 import { ApiError } from '@/services/api/client'
 import { fetchLookupPage, type LookupDevicePage, type RequiredLookup } from '@/services/api'
 import { db } from '@/services/storage/db'
@@ -36,11 +37,13 @@ type FetchPage = typeof fetchLookupPage
 export async function syncRequiredLookups(
   required: RequiredLookup[],
   now: number = Date.now(),
-  fetchPage: FetchPage = fetchLookupPage
+  fetchPage: FetchPage = fetchLookupPage,
+  expected?: PullScope
 ): Promise<LookupSyncResult> {
   const result: LookupSyncResult = { fetched: [], dropped: [], failed: [] }
   try {
-    await expireLookups(now)
+    const scope = expected ?? await readPullScope()
+    await commitPull(scope, () => expireLookups(now))
 
     const wanted = new Map<string, RequiredLookup>()
     for (const r of required) {
@@ -51,7 +54,7 @@ export async function syncRequiredLookups(
 
     for (const meta of await db.lookupLists.toArray()) {
       if (!wanted.has(meta.id)) {
-        await dropList(meta.code)
+        await commitPull(scope, () => dropList(meta.code))
         result.dropped.push(meta.code)
       }
     }
@@ -67,11 +70,11 @@ export async function syncRequiredLookups(
       if (!due) continue
       try {
         await fetchPass(need.code, meta?.parentMetadataVersion === 1 ? meta.cursorSince : 0,
-          meta?.parentMetadataVersion === 1 ? meta.cursorAfterId : 0, now, fetchPage)
+          meta?.parentMetadataVersion === 1 ? meta.cursorAfterId : 0, now, fetchPage, scope)
         result.fetched.push(need.code)
       } catch (err) {
         if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
-          await dropList(need.code)
+          await commitPull(scope, () => dropList(need.code))
           result.dropped.push(need.code)
         } else {
           result.failed.push(need.code)
@@ -84,14 +87,14 @@ export async function syncRequiredLookups(
   return result
 }
 
-async function fetchPass(code: string, since: number, afterId: number, now: number, fetchPage: FetchPage) {
+async function fetchPass(code: string, since: number, afterId: number, now: number, fetchPage: FetchPage, scope: PullScope) {
   let cursorSince = since
   let cursorAfter = afterId
   let passRevision: number | null = null
   for (let i = 0; i < MAX_PAGES_PER_PASS; i++) {
     const page: LookupDevicePage = await fetchPage(code, cursorSince, cursorAfter, PAGE_SIZE)
     if (passRevision == null) passRevision = page.revision
-    await applyPage(page, passRevision, now)
+    await commitPull(scope, () => applyPage(page, passRevision!, now))
     if (!page.hasMore) return
     cursorSince = page.nextSince
     cursorAfter = page.nextAfterId
@@ -112,17 +115,19 @@ async function fetchPass(code: string, since: number, afterId: number, now: numb
 export async function refreshLookup(
   code: string,
   now: number = Date.now(),
-  fetchPage: FetchPage = fetchLookupPage
+  fetchPage: FetchPage = fetchLookupPage,
+  expected?: PullScope
 ): Promise<'fetched' | 'dropped' | 'failed'> {
+  const scope = expected ?? await readPullScope()
   try {
     const meta = await db.lookupLists.get(listKey(code))
     await fetchPass(code, meta?.parentMetadataVersion === 1 ? meta.cursorSince : 0,
-      meta?.parentMetadataVersion === 1 ? meta.cursorAfterId : 0, now, fetchPage)
+      meta?.parentMetadataVersion === 1 ? meta.cursorAfterId : 0, now, fetchPage, scope)
     return 'fetched'
   } catch (err) {
     if (err instanceof ApiError && (err.status === 403 || err.status === 404)) {
       // The grant is gone (no open round assigned to this user needs the list): drop the copy.
-      await dropList(code)
+      await commitPull(scope, () => dropList(code))
       return 'dropped'
     }
     return 'failed'
