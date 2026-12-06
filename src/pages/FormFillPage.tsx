@@ -46,6 +46,11 @@ import { listKey } from '@/services/lookups/lookupStore'
 import { formFilingUnits, defaultFilingUnit } from '@/utils/formFilingUnits'
 import { offlineFormFillBlocked } from '@/utils/formFillGate'
 import { persianFormTitle } from '@/utils/persianFormTitle'
+import {
+  formEditorBaseDigest,
+  recoveryChangedBehindEditor,
+  type FormEditorRecovery
+} from '@/utils/formEditorRecovery'
 import { useNFC } from '@/hooks/useNFC'
 import { offerTagToField, releaseFieldTagClaim } from '@/services/scan/nfcFieldCapture'
 import { useAppStore } from '@/store'
@@ -113,10 +118,23 @@ export function FormFillPage() {
   const generation = useRef(0)
   const unitRef = useRef('')
   const recoveryBase = useRef<number | undefined>(undefined)
+  const recoveryDigest = useRef<string>(formEditorBaseDigest(null))
   const remember = (values: Record<string, unknown>, unit: string) => {
     const key = recoveryKey.current
-    if (key) void db.syncMeta.put({ key, value: { values: structuredClone(values), unit, base: recoveryBase.current } })
+    const record: FormEditorRecovery = {
+      values: structuredClone(values),
+      unit,
+      base: recoveryBase.current,
+      baseDigest: recoveryDigest.current,
+      savedAt: Date.now()
+    }
+    if (key) void db.syncMeta.put({ key, value: record })
       .catch(() => setError('ذخیرهٔ خودکار ممکن نشد. پیش‌نویس را ذخیره کنید.'))
+  }
+  /** The editor now stands on this saved row: later input is compared with it. */
+  function rebaseRecovery(saved: LocalFormSubmission) {
+    recoveryBase.current = saved.serverUpdatedAt
+    recoveryDigest.current = formEditorBaseDigest(saved)
   }
   useEffect(() => {
     const watch = form.watch((values, change) => {
@@ -132,11 +150,10 @@ export function FormFillPage() {
     const version = ++generation.current
     recoveryKey.current = ''
     async function restore(id: string, schema: string | undefined, unit: string, values: Record<string, unknown>,
-      choices: OperationalUnit[], editable: boolean, base?: number) {
+      choices: OperationalUnit[], editable: boolean, base?: number, row?: LocalFormSubmission) {
       const [owner, settings] = await Promise.all([getSessionUserId(), getSettings()])
       const key = editable && owner ? 'form-editor:' + JSON.stringify([settings.serverUrl, owner, mode, id, schema]) : ''
-      const stored = key ? (await db.syncMeta.get(key))?.value as
-        { values: Record<string, unknown>; unit: string; base?: number } | undefined : undefined
+      const stored = key ? (await db.syncMeta.get(key))?.value as FormEditorRecovery | undefined : undefined
       if (version !== generation.current) return
       const restoredUnit = stored && choices.some(choice => choice.id === stored.unit) ? stored.unit : unit
       form.reset(stored?.values ?? values)
@@ -144,7 +161,10 @@ export function FormFillPage() {
       unitRef.current = restoredUnit
       recoveryKey.current = key
       recoveryBase.current = stored ? stored.base : base
-      if (stored && stored.base !== base) setSubmission(current => current ? { ...current, syncConflict: true } : current)
+      recoveryDigest.current = stored?.baseDigest ?? formEditorBaseDigest(row ?? null)
+      if (recoveryChangedBehindEditor(stored, row ?? null, base)) {
+        setSubmission(current => current ? { ...current, syncConflict: true } : current)
+      }
       if (stored) setInfo('ورودی ذخیره‌نشدهٔ شما بازیابی شد.')
     }
     setRemote(null)
@@ -180,7 +200,7 @@ export function FormFillPage() {
         const choices = formFilingUnits(allUnits, def?.subjectUnitIds ?? [], accessible, plantWide)
         setUnits(choices)
         await restore(row.localId, row.schemaVersionId, row.reporterUnitId, row.formData ?? {}, choices,
-          row.status === 'draft' && row.createdByUserId === sessionUserId, row.serverUpdatedAt)
+          row.status === 'draft' && row.createdByUserId === sessionUserId, row.serverUpdatedAt, row)
         await noteLookupGate(def?.requiredLookups)
       } else if (formId) {
         const def = await getFormDefinition(formId)
@@ -201,6 +221,9 @@ export function FormFillPage() {
     } finally {
       if (version === generation.current) setLoading(false)
     }
+    // The signed-in user is not read inside, but a different user must reload the page: the
+    // recovery key and the visibility check both belong to the session.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [form, formId, localId, mode, plantWide, authSession?.username])
 
   /** This form's own lists, not every leased catalog. Offline fill waits until they are here. */
@@ -227,6 +250,9 @@ export function FormFillPage() {
 
   useEffect(() => {
     void load()
+    // Not a DOM ref: bumping the counter is what invalidates a load still in flight, so the
+    // cleanup must change the current value rather than a copy.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     return () => { generation.current++; recoveryKey.current = '' }
   }, [load])
 
@@ -259,7 +285,7 @@ export function FormFillPage() {
     }
     if (submission) {
       const saved = await saveLocalFormDraft(submission.localId, values, reporterUnitId, recordedAt, saverName, submission)
-      if (saved) { await clearRecovery(); recoveryBase.current = saved.serverUpdatedAt; setSubmission(saved) }
+      if (saved) { await clearRecovery(); rebaseRecovery(saved); setSubmission(saved) }
       return saved ?? null
     }
     if (!definition) return null
@@ -315,6 +341,10 @@ export function FormFillPage() {
     setInfo(null)
     try {
       const outcome = await queueFormDraftDiscard(submission.localId)
+      if (outcome === 'busy') {
+        setError(t.forms.discardWhileSending)
+        return
+      }
       await clearRecovery()
       if (outcome === 'queued') void syncManager.pushFormDraftsNow()
       navigate('/forms')
@@ -439,7 +469,7 @@ export function FormFillPage() {
                     return
                   }
                   const saved = await saveReviewedFormDraft(submission.localId, remote, values, reporterUnitId, recordedAt, saverName)
-                  recoveryBase.current = saved.serverUpdatedAt
+                  rebaseRecovery(saved)
                   await clearRecovery()
                   setSubmission(saved)
                   setRemote(null)

@@ -794,7 +794,7 @@ robocopy .\dist "D:\MyApp\nginx\html\offline-first-pwa\dist" /MIR
 
 No nginx reload is needed — these are static files.
 
-The new web worker downloads while operators use the current build. It activates once all app windows for that installation close. Save and close every tab, reopen the app, and verify the expected version. A tablet still running an older immediate-activation build should finish and save its current work before the first rollout.
+The new web worker downloads while operators use the current build. It activates once all app windows for that installation close. It also activates when an operator taps «به‌روزرسانی» ("update") on the notice «نسخهٔ جدید برنامه آماده است» ("a new version of the app is ready"). That notice appears on every page except an open round or form, so tell operators to accept it from a list page. To check a tablet yourself, save and close every tab, reopen the app, and verify the expected version. A tablet still running an older immediate-activation build should finish and save its current work before the first rollout.
 
 > **A rollback is not symmetric with a deploy.** Reinstalling an older build on a tablet whose
 > IndexedDB was written by a newer one leaves the app unable to open its database; it refuses to

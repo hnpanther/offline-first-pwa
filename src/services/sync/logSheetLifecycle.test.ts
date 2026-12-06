@@ -513,3 +513,54 @@ describe('judging lateness by when the work was done, not when the link came bac
     ).toBe(true)
   })
 })
+
+describe('an inbox holding one round the server described incompletely (issue P-11)', () => {
+  /** A second assigned round whose issued parameter dictionary misses its only asset. */
+  function brokenBundle(): LogSheetBundleDto {
+    const bundle = inboxBundle({ id: 56, dueAt: FUTURE } as Partial<LogSheetBundleDto['sheet']>)
+    bundle.sheet.entrySchema = { version: 1, filtered: true, definitions: [[]], byAsset: {} }
+    return bundle
+  }
+
+  it('skips that round and still merges every other one', async () => {
+    await saveLogSheet(
+      localSheet({ dueAt: PAST, serverStatus: 'EXPIRED', syncError: SYNC_OUTCOME_MESSAGES.EXPIRED })
+    )
+    await saveLogSheet(localSheet({ id: 'local-2', localId: 'local-2', serverId: '56' }))
+
+    const result = await mergeInboxIntoLocalSheets([brokenBundle(), inboxBundle({ dueAt: FUTURE })])
+
+    expect(result.skipped).toEqual(['56'])
+    const merged = await readSheet()
+    expect(merged.dueAt).toBe(FUTURE)
+    expect(merged.syncError).toBeUndefined()
+    // The skipped round is still assigned: not marked revoked, readings untouched.
+    const skipped = await getLogSheet('local-2')
+    expect(skipped?.syncError).toBeUndefined()
+    expect(skipped?.entries[0]?.formData).toEqual(READINGS)
+  })
+
+  it('runs each round and the revocation pass as separate units of writes', async () => {
+    await saveLogSheet(localSheet())
+    const units: number[] = []
+    const commit = async <T,>(work: () => Promise<T>): Promise<T> => {
+      units.push(units.length)
+      return work()
+    }
+
+    await mergeInboxIntoLocalSheets([inboxBundle({ dueAt: FUTURE }), brokenBundle()], { commit })
+
+    // Two rounds, then reconcile + expire.
+    expect(units).toHaveLength(3)
+  })
+
+  it('still stops on any other failure, such as a session change', async () => {
+    await saveLogSheet(localSheet())
+    const commit = async <T,>(): Promise<T> => {
+      throw new Error('The mobile session changed during refresh.')
+    }
+
+    await expect(mergeInboxIntoLocalSheets([inboxBundle({ dueAt: FUTURE })], { commit }))
+      .rejects.toThrow('session changed')
+  })
+})

@@ -54,12 +54,24 @@ async function currentUserDisplayName(): Promise<string | undefined> {
   return session?.fullName || session?.username || undefined
 }
 
+/**
+ * A bundle this build refuses to store, because its issued parameter dictionary is missing a
+ * piece. Thrown before any write. The inbox skips that one round (issue P-11); opening it shows
+ * the message.
+ */
+export class InvalidLogSheetBundleError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'InvalidLogSheetBundleError'
+  }
+}
+
 export async function applyLogSheetBundle(bundle: LogSheetBundleDto): Promise<LogSheet> {
   const issued = bundle.sheet.entrySchema
   if (issued && (issued.version !== 1 || !Array.isArray(issued.definitions) || !issued.byAsset ||
       !Object.values(issued.byAsset).every(i => Number.isInteger(i) && Array.isArray(issued.definitions[i])) ||
       !(bundle.entries ?? []).every(entry => Object.prototype.hasOwnProperty.call(issued.byAsset, toIdString(entry.assetId))))) {
-    throw new Error('تعریف صادرشدهٔ پارامترهای این لاگ‌شیت ناقص است.')
+    throw new InvalidLogSheetBundleError('تعریف صادرشدهٔ پارامترهای این لاگ‌شیت ناقص است.')
   }
   const issuedPatch = issued ? { entrySchema: {
     ...issued,
@@ -461,88 +473,113 @@ export async function ensureLocalLogSheet(
 export interface MergeInboxOptions {
   /** Ignored — assigned bundles always include fresh server context. */
   refreshEntriesOnline?: boolean
+  /**
+   * Runs each unit of local writes: one bundle, then the revocation pass. The inbox pull
+   * passes a session-checked transaction (`commitPull`), so a session change still stops the
+   * merge, while one bundle no longer holds every table for the whole inbox (issue P-11).
+   */
+  commit?: <T>(work: () => Promise<T>) => Promise<T>
 }
 
 /** Provision local copies from inbox assigned bundles (always refresh server context). */
 export async function mergeInboxIntoLocalSheets(
   assigned: LogSheetBundleDto[],
-  _options?: MergeInboxOptions
-): Promise<void> {
+  options?: MergeInboxOptions
+): Promise<{ skipped: string[] }> {
   // Server time: every comparison below is against the server's own `dueAt` (PWA roadmap §7).
   const now = serverNow()
+  const commit = options?.commit ?? (<T>(work: () => Promise<T>) => work())
   const assignedSheets: ServerLogSheet[] = []
+  const skipped: string[] = []
 
   for (const bundle of assigned) {
-    await applyLogSheetBundle(bundle)
+    // Listed whether or not the bundle can be applied: a round whose bundle is refused is
+    // still assigned, and must not read as revoked below.
     assignedSheets.push(bundle.sheet)
-
-    const serverId = toIdString(bundle.sheet.id)
-    const local = await getLogSheetByServerId(serverId)
-    if (!local) continue
-
-    const dueAt = bundle.sheet.dueAt ?? local.dueAt
-    const serverStatus = bundle.sheet.status ?? local.serverStatus
-    const extended =
-      dueAt != null &&
-      dueAt > now &&
-      serverStatus !== 'EXPIRED'
-
-    const updates: Partial<LogSheet> = {
-      dueAt,
-      serverStatus,
-      templateName: bundle.sheet.templateName ?? local.templateName,
-      scopeSummary: bundle.sheet.scopeSummary ?? local.scopeSummary,
-      assignmentType: bundle.sheet.assignmentType ?? local.assignmentType,
-      operatorName: bundle.sheet.operatorName ?? local.operatorName,
-      assigneeUserId:
-        bundle.sheet.assigneeUserId != null
-          ? toIdString(bundle.sheet.assigneeUserId)
-          : local.assigneeUserId,
-      ...revivalUpdatesAfterReassign(local, bundle.sheet, () => uuidv4())
+    try {
+      await commit(() => mergeAssignedBundle(bundle, now))
+    } catch (err) {
+      // One round the server described incompletely leaves its local copy as it was. Every
+      // other round, the form catalogue and the lookup lease still refresh (issue P-11).
+      if (!(err instanceof InvalidLogSheetBundleError)) throw err
+      skipped.push(toIdString(bundle.sheet.id))
+      console.warn('Inbox bundle skipped', toIdString(bundle.sheet.id), err.message)
     }
-
-    if (extended) {
-      // The sheet reaching this point at all means it's currently in this operator's own
-      // "assigned" inbox bucket with a future dueAt — genuinely reopened. See
-      // resolveReopenedSheetUpdates for exactly which stale flags this clears and why.
-      Object.assign(updates, resolveReopenedSheetUpdates(local, () => uuidv4()))
-      // The round is open again, so readings the server only KEPT after the deadline (issue
-      // P-01) can now be delivered as ordinary progress and applied: forget that they were sent
-      // late, and the progress lane sends them again on its next pass. Their edit markers were
-      // never cleared, which is what keeps them winning this very merge over the server's values.
-      if (local.lateProgressSentMarker != null) {
-        updates.lateProgressSentMarker = undefined
-      }
-    } else if (
-      local.status === 'submitted' &&
-      local.syncStatus === 'failed' &&
-      // serverStatus is the reliable signal — syncError may instead hold the backend's own
-      // translated message rather than this client's SYNC_OUTCOME_MESSAGES.EXPIRED text.
-      (local.serverStatus === 'EXPIRED' || local.syncError === SYNC_OUTCOME_MESSAGES.EXPIRED) &&
-      completedWithinDeadline(local)
-    ) {
-      updates.syncError = undefined
-      updates.syncStatus = 'pending'
-      updates.clientActionId = uuidv4()
-    } else if (
-      isLogSheetExpiredForSync({ ...local, dueAt, serverStatus }, now) &&
-      local.status === 'submitted' &&
-      // Only a row the server has already answered (issue P-02). A completion still waiting in
-      // the queue must reach the server, which keeps late work (backend V25); marking it failed
-      // here took it out of the queue before it was ever sent — the same stand-in for the
-      // server's answer that `markExpiredSheets` was, by a second route.
-      local.syncStatus === 'failed'
-    ) {
-      updates.serverStatus = 'EXPIRED'
-      updates.syncStatus = 'failed'
-      updates.syncError = SYNC_OUTCOME_MESSAGES.EXPIRED
-    }
-
-    await updateLogSheet(local.localId, updates)
   }
 
-  await reconcileInboxRevocations(assignedSheets)
-  await expireStaleLocalDrafts(now)
+  await commit(async () => {
+    await reconcileInboxRevocations(assignedSheets)
+    await expireStaleLocalDrafts(now)
+  })
+  return { skipped }
+}
+
+async function mergeAssignedBundle(bundle: LogSheetBundleDto, now: number): Promise<void> {
+  await applyLogSheetBundle(bundle)
+
+  const serverId = toIdString(bundle.sheet.id)
+  const local = await getLogSheetByServerId(serverId)
+  if (!local) return
+
+  const dueAt = bundle.sheet.dueAt ?? local.dueAt
+  const serverStatus = bundle.sheet.status ?? local.serverStatus
+  const extended =
+    dueAt != null &&
+    dueAt > now &&
+    serverStatus !== 'EXPIRED'
+
+  const updates: Partial<LogSheet> = {
+    dueAt,
+    serverStatus,
+    templateName: bundle.sheet.templateName ?? local.templateName,
+    scopeSummary: bundle.sheet.scopeSummary ?? local.scopeSummary,
+    assignmentType: bundle.sheet.assignmentType ?? local.assignmentType,
+    operatorName: bundle.sheet.operatorName ?? local.operatorName,
+    assigneeUserId:
+      bundle.sheet.assigneeUserId != null
+        ? toIdString(bundle.sheet.assigneeUserId)
+        : local.assigneeUserId,
+    ...revivalUpdatesAfterReassign(local, bundle.sheet, () => uuidv4())
+  }
+
+  if (extended) {
+    // The sheet reaching this point at all means it's currently in this operator's own
+    // "assigned" inbox bucket with a future dueAt — genuinely reopened. See
+    // resolveReopenedSheetUpdates for exactly which stale flags this clears and why.
+    Object.assign(updates, resolveReopenedSheetUpdates(local, () => uuidv4()))
+    // The round is open again, so readings the server only KEPT after the deadline (issue
+    // P-01) can now be delivered as ordinary progress and applied: forget that they were sent
+    // late, and the progress lane sends them again on its next pass. Their edit markers were
+    // never cleared, which is what keeps them winning this very merge over the server's values.
+    if (local.lateProgressSentMarker != null) {
+      updates.lateProgressSentMarker = undefined
+    }
+  } else if (
+    local.status === 'submitted' &&
+    local.syncStatus === 'failed' &&
+    // serverStatus is the reliable signal — syncError may instead hold the backend's own
+    // translated message rather than this client's SYNC_OUTCOME_MESSAGES.EXPIRED text.
+    (local.serverStatus === 'EXPIRED' || local.syncError === SYNC_OUTCOME_MESSAGES.EXPIRED) &&
+    completedWithinDeadline(local)
+  ) {
+    updates.syncError = undefined
+    updates.syncStatus = 'pending'
+    updates.clientActionId = uuidv4()
+  } else if (
+    isLogSheetExpiredForSync({ ...local, dueAt, serverStatus }, now) &&
+    local.status === 'submitted' &&
+    // Only a row the server has already answered (issue P-02). A completion still waiting in
+    // the queue must reach the server, which keeps late work (backend V25); marking it failed
+    // here took it out of the queue before it was ever sent — the same stand-in for the
+    // server's answer that `markExpiredSheets` was, by a second route.
+    local.syncStatus === 'failed'
+  ) {
+    updates.serverStatus = 'EXPIRED'
+    updates.syncStatus = 'failed'
+    updates.syncError = SYNC_OUTCOME_MESSAGES.EXPIRED
+  }
+
+  await updateLogSheet(local.localId, updates)
 }
 
 export async function expireStaleLocalDrafts(now = serverNow()): Promise<void> {

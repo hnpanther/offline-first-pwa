@@ -962,6 +962,37 @@ The other three outcomes stay supervisor territory, and `SUPERSEDED` / `EXPIRED`
 
 ## Recently hardened (do not undo)
 
+### Restored form input is compared by content, never by `serverUpdatedAt` (issue P-10)
+`FormFillPage` used to mark a conflict when the recovery record's `base` differed from the row's
+`serverUpdatedAt`. This device's own draft upload moves that stamp without changing an answer.
+So save, draft-lane acknowledgement, more typing and a reload turned into a conflict that
+`isFormFinalOwnedByUser` refuses to send. A new filing was always affected, because its first
+record had `base: undefined`. The record now carries `baseDigest` (`utils/formEditorRecovery.ts`),
+and a conflict means the answers or filing unit differ. After any save, call `rebaseRecovery(saved)`.
+Do not reintroduce a timestamp comparison: a draft upload is not a change behind the editor.
+
+### The inbox merge commits one round at a time (issue P-11)
+`mergeInboxIntoLocalSheets(assigned, { commit })` runs each round, then the revocation pass,
+inside `commit`. The inbox pull passes `work => commitPull(scope, work)`. Two things must hold.
+First, wrapping the whole merge in one `commitPull` again would lock every table for the whole
+inbox. Second, an incomplete `entrySchema` must stay an `InvalidLogSheetBundleError` thrown
+**before any write**. The merge skips only that class. A Dexie error inside a round's transaction
+has already aborted it and must propagate. A skipped round is still pushed into `assignedSheets`
+first. Otherwise `reconcileInboxRevocations` reads it as revoked.
+
+### Editor recovery rows need an owner that still exists (issue P-12)
+Every `form-editor:*` key names its parent, and `purgeOrphanEditorRecovery` parses that name. A
+new key shape must be added to `parseEditorRecoveryKey`, or its rows are never cleaned. The
+version-mismatch guard counts these rows as unsynced work, so orphans block a rollback for good.
+Do not debounce `roundEditor.remember` without cancelling the pending write in `forget`: a late
+put would bring back a row the editor just deleted.
+
+### A downloaded build is offered, never forced (issue P-14)
+`registerType: 'prompt'` with no `skipWaiting` is what keeps a deploy from reloading an open
+editor. `AppUpdateNotice` is the only caller of `applyAppUpdate()`, and it hides itself on every
+`isFillRoute` path. A new fill route must be added to `isFillRoute`. Otherwise the notice appears
+inside an editor, and the offline-session guard would also interrupt it.
+
 ### Requests have timeouts; they did not
 `apiClient` wraps every `fetch` — JSON, multipart and blob — in `AbortSignal.any([callerSignal,
 timeout])`. `REQUEST_TIMEOUT_MS` is 20s for JSON, `UPLOAD_TIMEOUT_MS` 120s for media.

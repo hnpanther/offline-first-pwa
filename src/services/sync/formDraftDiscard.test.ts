@@ -184,4 +184,22 @@ describe('cancelling a form draft', () => {
     expect(discardFormDraft).toHaveBeenCalledWith('55', undefined, expect.any(Object))
     expect(await getFormSubmission(row.localId)).toBeUndefined()
   })
+  it('refuses to cancel a final whose submit is on the wire, so its acceptance is not ignored (issue P-15)', async () => {
+    const row = await createLocalFormDraft({
+      formDefinitionId: '10',
+      reporterUnitId: '1',
+      subjectUnitId: '1',
+      fieldDefinitionsSnapshot: [field],
+      formData: { note: 'x' }
+    })
+    const finalised = await markFormSubmissionLocallyFinal(row.localId, { note: 'x' })
+    await updateFormSubmission(row.localId, { syncStatus: 'syncing' })
+
+    expect(await queueFormDraftDiscard(row.localId)).toBe('busy')
+
+    const kept = await getFormSubmission(row.localId)
+    expect(kept?.status).toBe('submitted')
+    expect(kept?.pendingDiscard).toBeFalsy()
+    expect(kept?.clientActionId).toBe(finalised?.clientActionId)
+  })
 })

@@ -2345,7 +2345,7 @@ npm run build:mobile
 sudo systemctl reload nginx
 ```
 
-The service worker waits for all open app tabs to close before activating the next build. A deployment leaves an open editor running. Local recovery restores unsaved input for the same operator, site and form or round. Use Save to queue the readings for delivery.
+The service worker waits for all open app tabs to close before activating the next build. Until then, every page except an open round or form shows «نسخهٔ جدید برنامه آماده است» ("a new version of the app is ready"), and «به‌روزرسانی» ("update") applies the new build at once. A deployment leaves an open editor running. Local recovery restores unsaved input for the same operator, site and form or round. Use Save to queue the readings for delivery.
 
 **Differences from dev (`preview:mobile`):**
 

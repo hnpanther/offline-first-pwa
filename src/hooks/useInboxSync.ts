@@ -67,7 +67,10 @@ let flight: { scope: PullScope; job: Promise<void> } | undefined
 
 async function refreshBoundInbox(scope: PullScope, setInbox: SetInbox): Promise<void> {
   const { assigned, assignedSheets, available, teamOpen, serverTime } = await pullInbox()
-  await commitPull(scope, () => mergeInboxIntoLocalSheets(assigned))
+  // One session-checked transaction per round rather than one for the whole inbox (issue
+  // P-11): an operator's save waits for one bundle, not all of them, and a round the server
+  // described incompletely is skipped instead of stopping the pull.
+  await mergeInboxIntoLocalSheets(assigned, { commit: work => commitPull(scope, work) })
   await pullBootstrapIfStale(BOOTSTRAP_STALE_MS)
   await pullFillableForms(undefined, scope)
   await pullOwnFormHistory()

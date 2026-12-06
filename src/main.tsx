@@ -2,6 +2,7 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { App } from './App'
 import { registerSW } from 'virtual:pwa-register'
+import { markAppUpdateReady, registerAppUpdate } from '@/services/pwa/appUpdate'
 import { openDatabase, DatabaseVersionMismatchError } from '@/services/storage/db'
 import { getSettings, saveSettings } from '@/services/storage'
 import { loadServerClock } from '@/services/clock/serverClockStore'
@@ -17,16 +18,18 @@ import { FONT_SANS } from '@/theme'
 import { t } from '@/i18n'
 import 'vazirmatn/Vazirmatn-font-face.css'
 
-// Register the Vite PWA service worker without interrupting open editors
-registerSW({
+// Register the Vite PWA service worker without interrupting open editors. A downloaded build
+// waits; `AppUpdateNotice` offers it on pages without an editor (issue P-14).
+registerAppUpdate(registerSW({
   immediate: true,
   onNeedRefresh() {
-    console.info('[PWA] Update ready for the next launch after all tabs close.')
+    console.info('[PWA] Update downloaded and waiting.')
+    markAppUpdateReady()
   },
   onOfflineReady() {
     console.info('[PWA] App ready to work offline.')
   }
-})
+}))
 
 function renderApp() {
   ReactDOM.createRoot(document.getElementById('root')!).render(

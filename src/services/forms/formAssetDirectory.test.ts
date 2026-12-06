@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/services/storage/db'
-import { clearAssetDirectories, hasAssetDirectory, lineParameterCatalogues, parametersForAsset, pullAssetDirectories, searchAssetDirectory } from '@/services/forms/formAssetDirectory'
+import { MAX_DIRECTORY_PAGES, clearAssetDirectories, hasAssetDirectory, lineParameterCatalogues, parametersForAsset, pullAssetDirectories, searchAssetDirectory } from '@/services/forms/formAssetDirectory'
 
 vi.mock('@/services/api', () => ({
   fetchAssetDirectoryPage: vi.fn(),
@@ -181,5 +181,66 @@ describe('asset directory cache', () => {
     })
     await clearAssetDirectories()
     expect(await db.formAssetDirectory.count()).toBe(0)
+  })
+  function offlineAssetField(id: string, key: string) {
+    return { id, classId: '', key, label: key, dataType: 'asset', order: 1, version: 1, required: false, deleted: false, synced: true, createdAt: 0, updatedAt: 0, validation: { capture: 'OFFLINE' } }
+  }
+
+  it('folds Persian letters, joiners and digits the same way as every other search (issue P-13)', async () => {
+    await db.formDefinitions.put({ id: '81', code: 'F', title: 'فرم', active: true, subjectUnitIds: [],
+      fetchedAt: 1, requiredLookups: [], fields: [offlineAssetField('2', 'pump')] })
+    vi.mocked(fetchAssetDirectoryPage).mockResolvedValue({
+      revision: 'r1', nextAfterId: 2, hasMore: false,
+      // Stored with an Arabic yeh and kaf, a ZWNJ and Persian digits, as an older system wrote them.
+      assets: [
+        { assetId: 1, code: 'P-۱۲', label: 'پمپ آب‌بندي كندانس', tag: '04:AA' },
+        { assetId: 2, code: 'V-3', label: 'شیر', tag: null }
+      ]
+    })
+    await pullAssetDirectories()
+
+    expect((await searchAssetDirectory('81', 'pump', 'آببندی')).map(hit => hit.assetId)).toEqual([1])
+    expect((await searchAssetDirectory('81', 'pump', 'کندانس')).map(hit => hit.assetId)).toEqual([1])
+    expect((await searchAssetDirectory('81', 'pump', 'p-12')).map(hit => hit.assetId)).toEqual([1])
+    expect(await searchAssetDirectory('81', 'pump', '')).toHaveLength(2)
+    // A later download under a new revision replaces what the search sees.
+    vi.mocked(fetchAssetDirectoryPage).mockResolvedValue({
+      revision: 'r2', nextAfterId: 3, hasMore: false,
+      assets: [{ assetId: 3, code: 'P-۱۲', label: 'جدید', tag: null }]
+    })
+    await pullAssetDirectories()
+    expect((await searchAssetDirectory('81', 'pump', '12')).map(hit => hit.assetId)).toEqual([3])
+  })
+
+  it('keeps downloading the other fields when one field fails (issue P-13)', async () => {
+    await db.formDefinitions.put({ id: '82', code: 'F', title: 'فرم', active: true, subjectUnitIds: [],
+      fetchedAt: 1, requiredLookups: [], fields: [offlineAssetField('1', 'gone'), offlineAssetField('2', 'pump')] })
+    await db.formAssetDirectory.put({ id: '82:gone', formId: '82', fieldKey: 'gone', assets: [{ assetId: 5, code: 'OLD', label: 'قدیمی' }], syncedAt: 1 })
+    vi.mocked(fetchAssetDirectoryPage).mockImplementation(async (_form, key) => {
+      if (key === 'gone') throw new Error('404')
+      return { revision: 'r1', nextAfterId: 9, hasMore: false, assets: [{ assetId: 9, code: 'P-9', label: 'پمپ' }] }
+    })
+
+    await pullAssetDirectories()
+
+    expect(await hasAssetDirectory('82', 'pump')).toBe(true)
+    // The failing field keeps its last complete copy rather than being swept as stale.
+    expect((await searchAssetDirectory('82', 'gone', '')).map(hit => hit.assetId)).toEqual([5])
+  })
+
+  it('stops a directory that never ends and keeps the previous copy (issue P-13)', async () => {
+    await db.formDefinitions.put({ id: '83', code: 'F', title: 'فرم', active: true, subjectUnitIds: [],
+      fetchedAt: 1, requiredLookups: [], fields: [offlineAssetField('2', 'pump')] })
+    await db.formAssetDirectory.put({ id: '83:pump', formId: '83', fieldKey: 'pump', assets: [{ assetId: 1, code: 'P-1', label: 'پمپ' }], syncedAt: 1 })
+    const fetch = vi.mocked(fetchAssetDirectoryPage)
+    fetch.mockImplementation(async (_form, _key, after) => ({
+      revision: 'endless', nextAfterId: after + 1, hasMore: true,
+      assets: [{ assetId: after + 1, code: 'X' + after, label: 'x' }]
+    }))
+
+    await pullAssetDirectories()
+
+    expect(fetch).toHaveBeenCalledTimes(MAX_DIRECTORY_PAGES)
+    expect((await db.formAssetDirectory.get('83:pump'))?.assets.map(hit => hit.assetId)).toEqual([1])
   })
 })

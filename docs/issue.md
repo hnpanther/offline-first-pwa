@@ -27,6 +27,12 @@ marked `Fixed` with the commit, not deleted.
 | [P-07](#p-07) | Low | Bug | `toBatchPayload` invents an idempotency key it does not store | **Fixed (2026-11-17)** |
 | [P-08](#p-08) | Low | Performance | The whole `logSheets` table is read several times per 30 s tick | **Fixed (2026-11-18)** |
 | [P-09](#p-09) | Info | Security | What the device holds, and what protects it | Accepted, restated — the eviction warning, **wipe on revoke and the offline-session lock are built (2026-11-18, backend V28)** |
+| [P-10](#p-10) | High | Sync | Restored form input is marked a conflict after this device’s own draft upload | **Fixed (2026-12-06)** |
+| [P-11](#p-11) | Medium | Sync / Performance | The inbox merge is one transaction over every table, and one incomplete bundle stops the whole pull | **Fixed (2026-12-06)** |
+| [P-12](#p-12) | Medium | Storage | Editor recovery rows outlive their round or filing | **Fixed (2026-12-06)** |
+| [P-13](#p-13) | Medium | Bug / Performance | Offline asset search is not Persian-aware, one failing field stops the others, no page cap | **Fixed (2026-12-06)** |
+| [P-14](#p-14) | Medium | Security / Operations | A downloaded build waits for every window to close, which an installed app rarely does | **Fixed (2026-12-06)** — offered on pages without an editor |
+| [P-15](#p-15) | Low | Data integrity | Cancelling a final whose submit is on the wire ignores the server’s acceptance | **Fixed (2026-12-06)** |
 | [D-01](#d-01--nothing-limits-the-rate-of-login-attempts-medium) | Medium | Deployment | Nothing limits the rate of sign-in attempts | **Fixed in 1.0.2** |
 | [D-02](#d-02--no-hsts-lowmedium) | Low–Medium | Deployment | No HSTS | **Fixed in 1.0.2** |
 | [D-03](#d-03--the-cipher-list-is-nginxs-default-low) | Low | Deployment | Default cipher list (CBC on TLS 1.2) | **Fixed in 1.0.2** |
@@ -851,3 +857,115 @@ F-06, F-07, F-08 and F-10 are complete. The current PWA uses the paged changes f
 ### Mobile delivery priorities 12–17
 
 Open editors retain recovery data in IndexedDB and service-worker activation waits for the last open client. Session-bound inbox pulls share in-flight work. Equipment directories retain their last complete revision during interrupted downloads. The round queue backs off on a transient item response and submits late archives under the original owner's action ID. Wipe reports include independent counts for archives, forms, photos and other files, NFC reports and editor recovery. See the [paired issue register](../../backend-offline-first/docs/issue.md#delivery-notes-for-priorities-1217) for the wire changes and regression cases.
+
+## December 6 review of the working branches
+
+A read-only review of PWA `654da73` and backend `5a2774a` on
+`feat/cbm-log-sheet-parameter-rules` raised six tablet findings (P-10 to P-15) and four
+backend findings ([R-29 to R-32](../../backend-offline-first/docs/issue.md#december-6-review-of-the-working-branches)).
+All six tablet findings are fixed below, each with a regression test. Nothing was committed.
+
+### P-10
+
+**Restored form input was marked a conflict after this device's own draft upload.** High: it
+blocks the final submit. `FormFillPage` compared the recovery record's `base` with the row's
+`serverUpdatedAt`. Here is the sequence. The operator saves, and `recoveryBase` takes the
+`serverUpdatedAt` the row had before the draft lane ran. The draft lane is acknowledged and moves
+`serverUpdatedAt` without changing an answer. The operator types on, and the app reloads or is
+killed. On reopening, `stored.base !== row.serverUpdatedAt` set `syncConflict`, and
+`isFormFinalOwnedByUser` refuses a conflicted row. A new filing was always affected: its first
+record carried `base: undefined`. [Fill page](../src/pages/FormFillPage.tsx)
+
+**Fixed.** The recovery record also carries `baseDigest`, a key-sorted JSON of the answers and
+filing unit the editor stood on (`utils/formEditorRecovery.ts`). On reopening, a conflict means the
+stored answers or unit differ from that digest. A draft upload changes neither, while a panel edit
+merged through history changes the answers. After a save the editor rebases to the saved row. A
+record written before the digest existed falls back to the old comparison, which errs towards a
+conflict. Test: `utils/formEditorRecovery.test.ts`.
+
+### P-11
+
+**The inbox merge was one transaction over every table, and one incomplete bundle stopped the
+whole pull.** Medium. `refreshBoundInbox` wrapped all of `mergeInboxIntoLocalSheets` in one
+`commitPull`, which is `db.transaction('rw', db.tables)`. An operator's save waited for every
+bundle. `applyLogSheetBundle` throws for an incomplete `entrySchema`. That throw rolled back every
+bundle and skipped the form catalogue, the lookup lease and the asset directories. The pull failed
+the same way on every pass. [Inbox hook](../src/hooks/useInboxSync.ts) · [Merge](../src/services/sync/logSheetSync.ts)
+
+**Fixed.** `mergeInboxIntoLocalSheets` takes a `commit` option. The inbox pull passes
+`work => commitPull(scope, work)`, so each round, and then the revocation pass, is its own
+session-checked transaction. A session change still stops the merge at the next unit. An
+incomplete bundle throws `InvalidLogSheetBundleError` before any write. The merge skips that round
+and returns it in `skipped`. The round still counts as assigned, so it is not marked revoked.
+Opening it shows the message. Any other error still propagates. Tests: the «one round the server
+described incompletely» block in `services/sync/logSheetLifecycle.test.ts`.
+`hooks/inboxSessionRace.test.ts` passes unchanged.
+
+### P-12
+
+**Editor recovery rows outlived their round or filing.** Medium. `roundEditor` and
+`FormFillPage` write `form-editor:*` rows to `syncMeta`, and only the editor removed them, on a
+save or a cancel. A row whose round was purged, or whose filing was delivered, discarded or
+deleted, stayed for good. The version-mismatch guard counted such rows as unsynced work, so after
+a rollback the tablet refused to start. They also inflated `editors` in the pre-wipe inventory.
+
+**Fixed.** `services/storage/editorRecovery.ts` adds `purgeOrphanEditorRecovery`. It runs after the
+retention purges in every sync pass, before the backlog report, and when the device comes online.
+In one transaction with the reads that decide it, it removes three kinds of row: a round row whose
+`logSheets` row is gone; a saved filing's row whose `formSubmissions` row is gone; and an unsaved
+new filing's row 30 days after its last keystroke. A row written before `savedAt` existed is
+stamped and ages from then. A row whose parent exists is kept at any age. Archived-view and
+unrecognised keys are left alone. Test: `services/storage/editorRecovery.test.ts`.
+
+The per-keystroke write was looked at and kept: debouncing it would mean a delete could be
+overtaken by a pending write.
+
+### P-13
+
+**Offline asset search was not Persian-aware, one failing field stopped the others, and a
+directory had no page cap.** Medium. `searchAssetDirectory` only lower-cased the text. On every
+keystroke it read the whole directory row, every parameter list included. `pullAssetDirectories`
+had one `try`, so a field that answered 404 stopped every later field and the stale-row sweep.
+`readPages` had no page limit. [Asset directory](../src/services/forms/formAssetDirectory.ts)
+
+**Fixed.**
+- Search folds text with `utils/persianSearch`: «ي/ی», «ك/ک», ZWNJ, harakat, and Persian or Arabic-Indic digits.
+- The folded text is built once per directory revision and kept for the page. A row removed by any path, or a new revision, rebuilds it.
+- Each field downloads in its own `try`. A failure keeps that field's last complete copy, and a session change still stops the pull.
+- `MAX_DIRECTORY_PAGES` (2,000 × 100 = 200,000 assets) stops a server that never ends a cursor, and the previous copy is kept.
+
+Tests: three cases in `services/forms/formAssetDirectory.test.ts`.
+
+### P-14
+
+**A downloaded build waited for every window to close.** Medium. Prompt mode with no
+`skipWaiting` meant a deploy could not reload an open editor (R-03). But `onNeedRefresh` only
+logged, and an installed Android app is rarely fully closed. A tablet could therefore keep running
+an old build without limit, through security fixes and wire changes such as `X-Entry-Schema`.
+
+**Fixed.** `services/pwa/appUpdate.ts` keeps the function `registerSW` returned.
+`AppUpdateNotice` shows «نسخهٔ جدید برنامه آماده است» ("a new version of the app is ready") with a
+«به‌روزرسانی» ("update") button on every page that is not a fill route (`isFillRoute`), so an
+operator inside a round or a form never sees it. The button activates the waiting worker and
+reloads that window. Saved work is in IndexedDB, and unsaved input has its recovery rows.
+`roadmap.md` §8 and `deployment.md` «Publishing a new build» say the same. Test:
+`services/pwa/appUpdate.test.ts`.
+
+### P-15
+
+**Cancelling a final whose submit is on the wire ignored the server's acceptance.** Low.
+`queueFormDraftDiscard` turned any undelivered final into a discard and dropped its
+`clientActionId`. `applyFormFinalSyncResult` then ignored the in-flight OK, because its action id
+no longer matched. The server kept the filing while the operator had been told «لغو شد»
+("cancelled"). Both buttons are shown only for drafts, so this needed a race. It is still closed.
+
+**Fixed.** The cancel reads and writes in one transaction. It answers `'busy'` while
+`syncStatus === 'syncing'`, and the page says «ارسال نهایی این فرم در جریان است…» ("the final
+submit of this form is in progress…"). Test: `services/sync/formDraftDiscard.test.ts`.
+
+### Lint
+
+`npm run lint` (`--max-warnings 0`) failed before this review on two `react-hooks/exhaustive-deps`
+warnings in `FormFillPage`. Both are intended: the user dependency reloads the page for a different
+session, and the generation counter is what invalidates an in-flight load. They are now marked as
+such, and lint passes.

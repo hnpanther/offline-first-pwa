@@ -439,7 +439,11 @@ if (hasPermission(session, PERM_FORMS_DRAFT)) {
   discards the id it just created and does not leave the filing for the final-submit lane. The body of a draft upsert is the row re-read at send
   time, so an edit made while an earlier draft in the same pass is in flight is the body that
   is marked synced. A local final that has not reached the server is turned back into that
-  discard. A filing the server already accepted stays submitted.
+  discard. A filing the server already accepted stays submitted. A final whose submit is on the
+  wire (`syncStatus: 'syncing'`) is not turned into a discard: `queueFormDraftDiscard` answers
+  `'busy'`, and the page says «ارسال نهایی این فرم در جریان است…» ("the final submit of this form
+  is in progress…"). Dropping its action id would make the device ignore the server's acceptance
+  of a filing the operator was told was cancelled (issue P-15).
 
 Final submit (`POST /api/forms/submit`) runs later in the same pass, after fault reports and
 the log-sheet batch — idempotent via `clientActionId` (`DUPLICATE` = accepted). It does **not**
@@ -477,7 +481,14 @@ keeps its warning and danger band, its state gate and its entry limit. The chose
 uses its own list when one was sent, and otherwise its class. Search and that parameter list
 use the directory at once. A network that is not the site server must not hide it. It does not page
 `GET /api/lookups/{code}/items` and it does not call `syncRequiredLookups`. A failure is
-logged and swallowed. Sign-out clears the store with `clearAssetDirectories`. While the
+logged and swallowed, **per field** (issue P-13). A field whose download fails keeps its last
+complete copy, and the other fields still refresh. Only a session change or an abort stops
+the whole pass. A directory may take at most `MAX_DIRECTORY_PAGES` (2,000 pages of 100, which
+is 200,000 assets). A server that keeps answering `hasMore` past that keeps the previous copy.
+Offline search folds text with `utils/persianSearch`, the same as every other search on the
+tablet: «ي/ی», «ك/ک», ZWNJ, harakat, and Persian or Arabic-Indic digits. The folded text is built
+once per directory revision. It is not read from IndexedDB on each keystroke, because the row
+also carries every parameter list. Sign-out clears the store with `clearAssetDirectories`. While the
 device is offline, a field that is not online-only searches that directory immediately.
 An online-only asset or lookup field searches live and, when the site server cannot be
 reached, says so instead of inventing an answer. A scan on those fields is a code or a tag. On a form, the fill page hands the NFC read to
@@ -917,6 +928,14 @@ its rule is narrow: **update what the server owns, never destroy what the operat
 | A completion was submitted but never sent, and the deadline passed | Marked failed/`EXPIRED`, data kept, available as a void submission when it is pushed |
 | A supervisor **approved** the completed round | The local row takes `serverStatus: 'APPROVED'` and stays delivered. Nothing else changes: the readings are the record of what happened at the equipment, and a review is not a reason to touch them |
 | Nothing changed | Nothing changes — the merge is idempotent across passes |
+| The server sent one round whose issued parameter dictionary (`entrySchema`) is incomplete | That round is skipped and its local copy stays as it was. It still counts as assigned, so it is not marked revoked. Every other round, the form catalogue, the lookup lease and the asset directories still refresh. Opening the round shows «تعریف صادرشدهٔ پارامترهای این لاگ‌شیت ناقص است» ("the issued parameter definition of this log sheet is incomplete") (issue P-11) |
+
+**Units of writes.** The inbox pull passes `commit: work => commitPull(scope, work)`. Each round
+is its own session-checked transaction, and so is the closing revocation and expiry pass. A
+session change still stops the merge at the next unit, before any write for the new session.
+An operator's save waits for one round's merge, not for the whole inbox (issue P-11). Only
+`InvalidLogSheetBundleError`, thrown before any write, is skipped. Every other error still fails
+the pull.
 
 > **Absence is not a reason.** The inbox says only that a sheet is no longer assigned, never
 > why: released, reassigned or cancelled all look identical. `shouldMarkDraftRevokedForMissingInbox`

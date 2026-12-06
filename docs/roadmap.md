@@ -32,8 +32,8 @@ server is the problem.
 |---|---|
 | The **systemd and WinSW** nginx configs set **no security headers at all**: every `add_header` in them is `Cache-Control`. The **Docker** deployment does set them, built and verified on 2026-10-21 (CSP with `connect-src 'self'`, `nosniff`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`). The service worker installs under that CSP and the app opens offline | [deployment.md](deployment.md), [docker/DEPLOY.md §7](../docker/DEPLOY.md) |
 | `dist/index.html` carries **no `integrity` attributes** — Vite does not emit SRI by default | verified against a real build |
-| The service worker uses prompt mode and activates after the last client closes | `vite.config.ts` |
-| Therefore a deploy reaches the whole browser fleet **within minutes, with no user action** | [deployment.md § Publishing a new build](deployment.md#publishing-a-new-build) |
+| The service worker uses prompt mode and activates after the last client closes, or when the operator taps «به‌روزرسانی» ("update") on a page without an editor (issue P-14) | `vite.config.ts`, `components/common/AppUpdateNotice.tsx` |
+| Therefore a deploy reaches a browser tablet **the next time it is reopened, or when its operator accepts the update** — not by itself mid-shift | [deployment.md § Publishing a new build](deployment.md#publishing-a-new-build) |
 | The APK **bundles** its web assets and fetches none of them | [apk.md §4](apk.md) |
 | The API client sends a bearer token explicitly; CORS runs with `allowCredentials: false` | `services/api/client.ts`, backend `CorsConfig` |
 
@@ -429,7 +429,7 @@ and no SIM, which is exactly the setup in which nothing corrects the clock.
 
 # 8. Protect open editors during deployments
 
-Implemented in the web delivery. The new service worker waits until every client of the current installation closes. Round questions, asset readings and ad-hoc form input have local editor recovery. Timed session checks defer interruptions on fill routes. Operators still explicitly save or submit work for delivery. The packaged Android app updates through its installation process.
+Implemented in the web delivery. The new service worker waits until every client of the current installation closes. An installed app is rarely fully closed, so `AppUpdateNotice` also offers the waiting build («نسخهٔ جدید برنامه آماده است», "a new version of the app is ready") on every page that is not a fill route. Tapping «به‌روزرسانی» ("update") activates it and reloads that window. An operator inside a round or a form never sees it (issue P-14). Round questions, asset readings and ad-hoc form input have local editor recovery. Timed session checks defer interruptions on fill routes. Operators still explicitly save or submit work for delivery. The packaged Android app updates through its installation process.
 
 ---
 

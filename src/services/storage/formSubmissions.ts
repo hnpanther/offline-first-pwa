@@ -109,23 +109,33 @@ export async function deleteLocalFormDraft(localId: string): Promise<void> {
  * Author cancel. The row is marked and kept until the draft lane has asked the server,
  * so a save already in flight can still see the cancel and drop the draft it creates.
  * A filing the server already accepted is left alone.
+ *
+ * `'busy'`: the final submit of this filing is on the wire. Turning it into a discard now would
+ * drop the final's action id, so the server's acceptance would be ignored while the server
+ * keeps the filing — the operator would be told «cancelled» about a submitted form (issue
+ * P-15). The caller says so and the operator tries again once the send has an outcome.
  */
-export async function queueFormDraftDiscard(localId: string): Promise<'gone' | 'queued'> {
-  const row = await getFormSubmission(localId)
-  if (!row) return 'gone'
-  // A filing the server already accepted as final is not a draft to drop.
-  if (row.status === 'submitted' && row.syncStatus === 'synced') return 'gone'
-  if (row.status !== 'draft' && row.status !== 'submitted') return 'gone'
-  await updateFormSubmission(localId, {
-    pendingDiscard: true,
-    status: 'draft',
-    syncStatus: 'pending',
-    clientActionId: undefined,
-    locallyEditedAt: undefined
+export async function queueFormDraftDiscard(localId: string): Promise<'gone' | 'queued' | 'busy'> {
+  return db.transaction('rw', db.formSubmissions, async (): Promise<'gone' | 'queued' | 'busy'> => {
+    const row = await getFormSubmission(localId)
+    if (!row) return 'gone'
+    // A filing the server already accepted as final is not a draft to drop.
+    if (row.status === 'submitted' && row.syncStatus === 'synced') return 'gone'
+    if (row.status === 'submitted' && row.syncStatus === 'syncing') return 'busy'
+    if (row.status !== 'draft' && row.status !== 'submitted') return 'gone'
+    await db.formSubmissions.put({
+      ...row,
+      pendingDiscard: true,
+      status: 'draft',
+      syncStatus: 'pending',
+      clientActionId: undefined,
+      locallyEditedAt: undefined,
+      updatedAt: Date.now()
+    })
+    // Keep the row until the draft lane runs. A save already in flight can still return a
+    // server id after the network looks down; deleting now would leave that draft behind.
+    return 'queued'
   })
-  // Keep the row until the draft lane runs. A save already in flight can still return a
-  // server id after the network looks down; deleting now would leave that draft behind.
-  return 'queued'
 }
 
 export async function getPendingFormDiscards(userId: string | null): Promise<LocalFormSubmission[]> {

@@ -2,6 +2,7 @@ import { useEffect, useCallback } from 'react'
 import { syncManager, type SyncEvent } from '@/services/sync'
 import { cleanupLocalLogSheets } from '@/services/sync/cleanupLogSheets'
 import { cleanupLocalFormSubmissions } from '@/services/sync/cleanupFormSubmissions'
+import { purgeOrphanEditorRecovery } from '@/services/storage/editorRecovery'
 import { expireLookups } from '@/services/lookups/lookupStore'
 import { pullAndMergeInbox } from '@/hooks/useInboxSync'
 import { useAppStore } from '@/store'
@@ -27,6 +28,7 @@ export function useSyncManager(): void {
     if (!isOnline || !authSession) return
     void cleanupLocalLogSheets()
       .then(() => cleanupLocalFormSubmissions())
+      .then(() => purgeOrphanEditorRecovery())
       .then(() => {
         setLastSyncAt(Date.now())
       })

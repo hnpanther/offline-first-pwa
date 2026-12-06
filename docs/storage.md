@@ -60,7 +60,7 @@ This is the data that matters. Losing it loses field readings.
 | Store | Key + indexes | Holds |
 |---|---|---|
 | `logSheets` | `id, localId, serverId, templateId, status, createdAt` | Sheets and their drafts. Backend V25 added four plain, non-indexed fields (no Dexie version bump): `serverKeptAt` (a refused submission the server kept), and `lateProgressSentMarker` / `lateProgressKeptMarker` / `lateProgressKeptAt` (an expired draft's edits sent once, and kept) — see [sync.md](sync.md) «Deadlines, offline». Backend V26 added `serverKeepRefusedAt` (a refusal answered `kept: false`), also plain. The sync tick reads the queue and the progress lane through the **`status`** index (`getLogSheetsByStatus`, issue P-08) |
-| `formSubmissions` | `id, localId, serverId, formDefinitionId, status, syncStatus, createdByUserId, createdAt` | Ad-hoc form drafts / finals (carrier 3). Separate from log sheets — never counted in round compliance. `draftSyncStatus` / `locallyEditedAt` are plain properties for the draft-upsert lane (like progress); `syncStatus` is the final-submit lane. `createdByUserId` scopes outbound sync on a shared tablet. List and deep-link visibility also require `reporterUnitId` or `subjectUnitId` in bootstrap `accessibleUnitIds` (plant-wide skips the unit filter; an empty accessible set keeps the operator's own rows). The stored `formTitle` may be bilingual; the screen shows the Persian segment only (`persianFormTitle`). Synced rows follow the same `deviceRetention` windows as rounds via `cleanupFormSubmissions.ts`. Open drafts and pending finals are never purged. Failed finals follow the same unsynced / legacy windows as refused rounds (default switch-off keeps them forever; forms have no `kept` receipt). Sign-out does not delete these rows or their signature blobs |
+| `formSubmissions` | `id, localId, serverId, formDefinitionId, status, syncStatus, createdByUserId, createdAt` | Ad-hoc form drafts / finals (carrier 3). Separate from log sheets — never counted in round compliance. `draftSyncStatus` / `locallyEditedAt` are plain properties for the draft-upsert lane (like progress); `syncStatus` is the final-submit lane. `createdByUserId` scopes outbound sync on a shared tablet. List and deep-link visibility also require `reporterUnitId` or `subjectUnitId` in bootstrap `accessibleUnitIds` (plant-wide skips the unit filter; an empty accessible set keeps the operator's own rows). The stored `formTitle` may be bilingual; the screen shows the Persian segment only (`persianFormTitle`). Synced rows follow the same `deviceRetention` windows as rounds via `cleanupFormSubmissions.ts`. Open drafts and pending finals are never purged. Failed finals are never purged either, under any policy: a form has no `kept` receipt, so the device copy may be the only one. Sign-out does not delete these rows or their signature blobs |
 | `attachments` | `id, logSheetLocalId, logSheetServerId, formSubmissionLocalId, formSubmissionId, assetId, fieldKey, syncStatus, createdAt` | Media blobs. Owner is XOR: log-sheet keys **or** form-submission keys. `createdByUserId` is a **plain, unindexed** property — see below; so is `idRemintedFrom` (issue P-06) |
 | `nfcFaultReports` | `id, logSheetServerId, assetId, syncStatus, createdAt` | Reported broken chips |
 | `logSheetUserArchives` | `id, serverId, userId` | Completed sheets, per user |
@@ -87,7 +87,27 @@ content.
 | Store | Key | Holds |
 |---|---|---|
 | `settings` | `key` | `AppSettings` — server URL, sync interval, NFC mode, screen orientation, and the server-owned values bootstrap mirrors here (`attachmentLimits`, the scan and annotation policies, and since backend V24 the optional `deviceRetention` — absent until a server sends it, which is what keeps the purge on the shipped constants; no Dexie version change, it is a field of the one settings row) |
-| `syncMeta` | `key` | Last-sync timestamps per resource; `lastBacklogReport` (backend V25) — the last «ارسال‌نشده» count sent to the server and the session it went to, so an unchanged number is not resent every pass; `serverClock` (roadmap §7) — the measured `server − device` offset, its round trip, when it was measured and the server time last seen; `sessionLastContactAt` (backend V28) — server time of the last authenticated answer, which the offline-session ceiling counts from, cleared at sign-out; `deviceStatusCheckedAt` (backend V28) — device time of the signed-in device-status check, which spaces them 30 minutes apart |
+| `syncMeta` | `key` | Last-sync timestamps per resource; `lastBacklogReport` (backend V25) — the last «ارسال‌نشده» count sent to the server and the session it went to, so an unchanged number is not resent every pass; `serverClock` (roadmap §7) — the measured `server − device` offset, its round trip, when it was measured and the server time last seen; `sessionLastContactAt` (backend V28) — server time of the last authenticated answer, which the offline-session ceiling counts from, cleared at sign-out; `deviceStatusCheckedAt` (backend V28) — device time of the signed-in device-status check, which spaces them 30 minutes apart; `form-editor:*` — unsaved editor input, see below |
+
+**Editor recovery rows (`form-editor:*` in `syncMeta`).** Unsaved input survives a reload, a
+waiting service worker or a killed tab (backend issue R-03). There are three key shapes:
+
+| Key | Written by | Value | Removed |
+|---|---|---|---|
+| `form-editor:round:[site,owner,sheetLocalId]:<entry>` | `roundEditor` (asset readings, round questions) | the form values | by the editor on save or cancel; by `purgeOrphanEditorRecovery` once the `logSheets` row is gone |
+| `form-editor:[site,owner,"edit",localId,schema]` | `FormFillPage` on a saved filing | `{values, unit, base, baseDigest, savedAt}` | on save or cancel; once the `formSubmissions` row is gone |
+| `form-editor:[site,owner,"new",formId,schema]` | `FormFillPage` before the first save | the same | on the first save; 30 days after `savedAt` (a row without one is stamped and ages from then) |
+
+`purgeOrphanEditorRecovery` (`services/storage/editorRecovery.ts`) runs after the retention
+purges in each sync pass, and when the device comes online. It decides and deletes in one
+transaction. A row whose parent still exists is kept at any age (issue P-12). These rows are not
+cleared at sign-out: each is bound to its owner and site. They count as unsynced work in the
+version-mismatch guard and as `editors` in the pre-wipe inventory.
+
+`baseDigest` is a key-sorted JSON of the answers and filing unit the editor stood on. On reopening,
+a filing is in conflict only when its stored answers or unit differ from it. `serverUpdatedAt`
+is not compared, because this device's own draft upload moves it (issue P-10). A record without
+`baseDigest`, written by an earlier build, falls back to comparing `base` with `serverUpdatedAt`.
 
 `settings` also holds, since backend V28, the optional `offlineSessionLimit` (`{enabled, hours}`),
 absent until a server sends it — which means never lock. No Dexie version change for either.

@@ -1,6 +1,14 @@
-import { commitPull, readPullScope, type PullScope } from '@/services/sync/pullScope'
+import { commitPull, readPullScope, sameScope, type PullScope } from '@/services/sync/pullScope'
 import { fetchAssetDirectoryPage, fetchLineParameters, type AssetFieldHit } from '@/services/api'
 import { db } from '@/services/storage/db'
+import { normalizeForSearch } from '@/utils/persianSearch'
+
+/**
+ * Pages one directory may take: 2,000 × 100 = 200,000 assets, the largest plant the design is
+ * sized for. The server's cursor already has to move forward; this bounds a server that keeps
+ * answering `hasMore` (issue P-13). Exceeding it keeps the previous complete copy.
+ */
+export const MAX_DIRECTORY_PAGES = 2000
 
 /** Cache key for one asset field on one form. Not a lookup list. */
 export function assetDirectoryId(formId: string, fieldKey: string, column?: string): string {
@@ -23,27 +31,17 @@ export async function pullAssetDirectories(signal?: AbortSignal, expected?: Pull
         const targets = offlineAssetTargets(field)
         for (const target of targets) {
           const id = assetDirectoryId(form.id, field.key, target.column)
+          // Kept even when this field's download fails below: its last complete copy stays.
           keep.add(id)
-          const markerKey = 'asset-directory-revision:' + id
-          const marker = (await db.syncMeta.get(markerKey))?.value
-          const knownRevision = typeof marker === 'string' &&
-            await db.formAssetDirectory.where('id').equals(id).count() ? marker : undefined
-          const page = await readPages(form.id, field.key, signal, target.column, knownRevision)
-          if (!page) continue
-          await commitPull(scope, async () => {
-            await db.formAssetDirectory.put({
-              revision: page.revision,
-              id,
-              formId: form.id,
-              fieldKey: field.key,
-              assets: page.assets,
-              definitions: page.definitions,
-              assetDefinitions: page.assetDefinitions,
-              syncedAt: Date.now()
-            })
-            if (page.revision) await db.syncMeta.put({ key: markerKey, value: page.revision })
-            else await db.syncMeta.delete(markerKey)
-          })
+          try {
+            await pullOneDirectory(scope, form.id, field.key, target.column, id, signal)
+          } catch (err) {
+            // A session change stops the whole pull. Anything else is this field's problem
+            // only — a field removed since the catalogue was cached answers 404 — and must not
+            // keep every other field's directory stale (issue P-13).
+            if (signal?.aborted || !sameScope(scope, await readPullScope())) throw err
+            console.warn('Asset directory pull failed for', id, err)
+          }
         }
       }
     }
@@ -58,11 +56,43 @@ export async function pullAssetDirectories(signal?: AbortSignal, expected?: Pull
   }
 }
 
+async function pullOneDirectory(
+  scope: PullScope,
+  formId: string,
+  fieldKey: string,
+  column: string | undefined,
+  id: string,
+  signal?: AbortSignal
+): Promise<void> {
+  const markerKey = 'asset-directory-revision:' + id
+  const marker = (await db.syncMeta.get(markerKey))?.value
+  const knownRevision = typeof marker === 'string' &&
+    await db.formAssetDirectory.where('id').equals(id).count() ? marker : undefined
+  const page = await readPages(formId, fieldKey, signal, column, knownRevision)
+  if (!page) return
+  await commitPull(scope, async () => {
+    await db.formAssetDirectory.put({
+      revision: page.revision,
+      id,
+      formId,
+      fieldKey,
+      assets: page.assets,
+      definitions: page.definitions,
+      assetDefinitions: page.assetDefinitions,
+      syncedAt: Date.now()
+    })
+    if (page.revision) await db.syncMeta.put({ key: markerKey, value: page.revision })
+    else await db.syncMeta.delete(markerKey)
+  })
+  searchIndex.delete(id)
+}
+
 export async function clearAssetDirectories(): Promise<void> {
   await db.transaction('rw', db.formAssetDirectory, db.syncMeta, async () => {
     await db.formAssetDirectory.clear()
     await db.syncMeta.where('key').startsWith('asset-directory-revision:').delete()
   })
+  searchIndex.clear()
 }
 
 export async function hasAssetDirectory(formId: string, fieldKey: string, column?: string): Promise<boolean> {
@@ -70,21 +100,61 @@ export async function hasAssetDirectory(formId: string, fieldKey: string, column
   return (await db.formAssetDirectory.where('id').equals(id).count()) > 0
 }
 
+/**
+ * Search text of each directory, normalised once and kept for the life of the page.
+ *
+ * A directory row also carries every class and asset parameter list, so reading it from
+ * IndexedDB on each keystroke cost far more than the match (issue P-13). An entry is used only
+ * while the stored revision marker still equals the one it was built from; a directory saved
+ * without a revision is read again each time, as before.
+ */
+interface DirectorySearchIndex {
+  marker: string
+  hits: AssetFieldHit[]
+  text: string[][]
+}
+const searchIndex = new Map<string, DirectorySearchIndex>()
+
+async function directorySearchIndex(id: string): Promise<DirectorySearchIndex | null> {
+  const marker = (await db.syncMeta.get('asset-directory-revision:' + id))?.value
+  const cached = searchIndex.get(id)
+  // A key-only count: cheap, and a row removed by any path never answers from the cache.
+  if (cached && typeof marker === 'string' && cached.marker === marker &&
+      await db.formAssetDirectory.where('id').equals(id).count()) return cached
+  const row = await db.formAssetDirectory.get(id)
+  if (!row) {
+    searchIndex.delete(id)
+    return null
+  }
+  const built: DirectorySearchIndex = {
+    marker: typeof marker === 'string' ? marker : '',
+    hits: row.assets,
+    text: row.assets.map(hit => [hit.code, hit.label, hit.tag].map(part => normalizeForSearch(part)))
+  }
+  if (typeof marker === 'string' && marker) searchIndex.set(id, built)
+  else searchIndex.delete(id)
+  return built
+}
+
+/**
+ * Up to 20 assets whose code, label or tag contains the query, folded the same way as every
+ * other search on the tablet (`utils/persianSearch`): «ي/ی», «ك/ک», ZWNJ, harakat, and
+ * Persian or Arabic-Indic digits.
+ */
 export async function searchAssetDirectory(
   formId: string,
   fieldKey: string,
   query: string,
   column?: string
 ): Promise<AssetFieldHit[]> {
-  const row = await db.formAssetDirectory.get(assetDirectoryId(formId, fieldKey, column))
-  if (!row) return []
-  const needle = query.trim().toLowerCase()
-  return row.assets
-    .filter(hit => {
-      if (!needle) return true
-      return [hit.code, hit.label, hit.tag].some(part => (part ?? '').toLowerCase().includes(needle))
-    })
-    .slice(0, 20)
+  const index = await directorySearchIndex(assetDirectoryId(formId, fieldKey, column))
+  if (!index) return []
+  const needle = normalizeForSearch(query)
+  const out: AssetFieldHit[] = []
+  for (let i = 0; i < index.hits.length && out.length < 20; i++) {
+    if (!needle || index.text[i].some(part => part.includes(needle))) out.push(index.hits[i])
+  }
+  return out
 }
 
 function offlineAssetTargets(field: { dataType?: string; validation?: { capture?: string; columns?: { key: string; dataType: string; validation?: { capture?: string } }[] } }): { column?: string }[] {
@@ -176,7 +246,8 @@ async function readPages(
   const assetDefinitions: Record<string, StoredAssetParameter[]> = {}
   let afterId = 0
   let revision: string | undefined
-  for (;;) {
+  for (let pages = 0; ; pages++) {
+    if (pages >= MAX_DIRECTORY_PAGES) throw new Error('Asset directory exceeds the page limit')
     const body = afterId === 0 && knownRevision
       ? await fetchAssetDirectoryPage(formId, fieldKey, afterId, signal, column, knownRevision)
       : column

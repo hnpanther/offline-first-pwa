@@ -57,6 +57,7 @@ import { toIdString } from '@/utils/ids'
 import { clearLocalEditMarkers } from '@/utils/logSheetLocalData'
 import { purgeLocalLogSheets } from '@/services/sync/cleanupLogSheets'
 import { cleanupLocalFormSubmissions } from '@/services/sync/cleanupFormSubmissions'
+import { purgeOrphanEditorRecovery } from '@/services/storage/editorRecovery'
 import { reportUndeliveredBacklogIfChanged } from '@/services/sync/backlogReport'
 import {
   payloadBytes,
@@ -278,6 +279,9 @@ class SyncManager {
       const survivors = await purgeLocalLogSheets(await getAllLogSheets())
       // Same deviceRetention windows as rounds — never touches undelivered form drafts.
       await cleanupLocalFormSubmissions()
+      // After both purges, so a recovery row whose round or filing just left goes with it and
+      // the backlog report below counts only input that can still be restored (issue P-12).
+      await purgeOrphanEditorRecovery()
       this.emit({ type: 'complete', syncedCount: tally.synced, failedCount: tally.failed, pendingCount: remaining })
       this.noteRefusals(
         sheetsOutcome.refusedError ?? reportsOutcome.refusedError,

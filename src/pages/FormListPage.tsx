@@ -213,9 +213,11 @@ export function FormListPage({ mode = 'active' }: { mode?: 'active' | 'history' 
                                 disabled={loading}
                                 onClick={() => {
                                   if (!window.confirm('این پیش‌نویس لغو شود؟ اگر روی سرور باشد، آنجا هم حذف می‌شود.')) return
-                                  void queueFormDraftDiscard(row.localId).then(outcome => {
+                                  void queueFormDraftDiscard(row.localId).then(async outcome => {
                                     if (outcome === 'queued') void syncManager.pushFormDraftsNow()
-                                    void reload()
+                                    await reload()
+                                    // After the reload, which clears the banner.
+                                    if (outcome === 'busy') setError(t.forms.discardWhileSending)
                                   })
                                 }}
                               >
