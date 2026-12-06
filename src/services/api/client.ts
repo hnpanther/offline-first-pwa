@@ -205,19 +205,23 @@ async function request<T>(
 
   let response: Response
   const headers = await buildHeaders()
-  const timeout = withTimeout(signal, REQUEST_TIMEOUT_MS)
+  const serialized = body === undefined ? undefined : JSON.stringify(body)
+  const isBatch = method === 'POST' && ['/api/log-sheets/batch', '/api/nfc-fault-reports/batch'].includes(path.split('?')[0])
+  const bytes = isBatch && serialized ? new TextEncoder().encode(serialized).byteLength : 0
+  const timeout = withTimeout(signal, Math.min(360_000, REQUEST_TIMEOUT_MS + Math.ceil(bytes * 1000 / (25 * 1024))))
   try {
     response = await fetch(url, {
       method,
       headers,
-      body: body !== undefined ? JSON.stringify(body) : undefined,
+      body: serialized,
       signal: timeout.signal
     })
   } catch (error) {
     useAppStore.getState().setServerReachable(false)
-    throw new ApiError(0, isTimeout(error)
+    const expired = !signal?.aborted && (isTimeout(error) || isTimeout(timeout.signal.reason))
+    throw new ApiError(0, expired
       ? 'پاسخی از سرور دریافت نشد (زمان انتظار به پایان رسید).'
-      : 'ارتباط با سرور برقرار نشد.')
+      : 'ارتباط با سرور برقرار نشد.', expired ? { code: 'CLIENT_TIMEOUT' } : undefined)
   } finally {
     timeout.done()
   }

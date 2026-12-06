@@ -131,6 +131,32 @@ describe('submitInChunks', () => {
     expect(outcome.transientError).toBe('ارتباط با سرور برقرار نشد.')
   })
 
+  it('splits a timed-out group and retains the stalled singleton with its original ID', async () => {
+    const applied: string[] = []
+    const onOversized = vi.fn()
+    const send = vi.fn(async (part: { localId: string }[]) => {
+      if (part.some(item => item.localId === 'l-1')) throw new ApiError(0, 'slow', { code: 'CLIENT_TIMEOUT' })
+      return part.map(item => item.localId)
+    })
+    const result = await submitInChunks(items(4), {
+      send, onResults: async rows => void applied.push(...rows), onOversized
+    }, LIMITS)
+    expect(applied).toEqual(['l-0', 'l-2', 'l-3'])
+    expect(result.refusedError).toBeTruthy()
+    expect(onOversized).not.toHaveBeenCalled()
+  })
+
+  it('bounds repeated gateway timeouts without acknowledging an item', async () => {
+    const send = vi.fn(async () => { throw new ApiError(504, 'timeout') })
+    const onResults = vi.fn()
+    const onOversized = vi.fn()
+    const result = await submitInChunks(items(100), { send, onResults, onOversized }, LIMITS)
+    expect(send.mock.calls.length).toBeLessThanOrEqual(7)
+    expect(result.refusedError).toBeTruthy()
+    expect(onResults).not.toHaveBeenCalled()
+    expect(onOversized).not.toHaveBeenCalled()
+  })
+
   it('goes on past a refused request, and reports the refusal', async () => {
     let call = 0
     const send = vi.fn(async (chunk: { localId: string }[]) => {

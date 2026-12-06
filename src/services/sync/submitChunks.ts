@@ -112,6 +112,9 @@ export async function submitInChunks<T, R>(
   const outcome: ChunkedSubmitOutcome = {}
   const queue = chunkForSubmit(items, limits, handlers.sizeOf)
 
+  // Enough splits to isolate one slow item and try its sibling on an unresponsive link.
+  const timeoutBudget = Math.ceil(Math.log2(Math.max(1, limits.maxItems))) + 2
+  let timeouts = 0
   while (queue.length > 0) {
     const chunk = queue.shift()!
     let results: R[]
@@ -119,11 +122,21 @@ export async function submitInChunks<T, R>(
       results = await handlers.send(chunk)
     } catch (err) {
       const kind = classifySubmitFailure(err)
-      if (kind === 'transient') {
+      const timedOut = err instanceof ApiError &&
+        (err.status === 408 || err.status === 504 || (err.status === 0 && err.code === 'CLIENT_TIMEOUT'))
+      if (timedOut) {
+        timeouts++
+        if (chunk.length === 1 || timeouts >= timeoutBudget) {
+          outcome.refusedError = 'ارسال روی این اتصال کند است. موارد تأییدنشده در صف باقی مانده‌اند.'
+          if (timeouts >= timeoutBudget) break
+          continue
+        }
+      }
+      if (kind === 'transient' && !timedOut) {
         outcome.transientError = messageOf(err)
         break
       }
-      if (kind === 'too-large') {
+      if (kind === 'too-large' || timedOut) {
         if (chunk.length === 1) {
           await handlers.onOversized(chunk[0])
         } else {

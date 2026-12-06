@@ -663,7 +663,8 @@ oversized round held back every round behind it. `submitChunks.ts` now:
 |---|---|
 | **Chunks** | at most **20 items and ~8 MB of UTF-8 JSON** per request (`DEFAULT_SUBMIT_LIMITS`), in queue order; an item over the byte budget gets a request of its own |
 | **Applies each answer as it arrives** | so a later failure can never lose an earlier request's outcomes |
-| `0`, `408`, `429`, `502`–`504`, or not an API answer | **transient** — the pass stops; everything unsent stays exactly as it was; no error is flashed |
+| Local deadline, HTTP 408 or 504 | Split the group with its original IDs. Keep stalled singletons pending and report repeated stalls. |
+| Connection failure, cancellation, 429, 502, 503 or no API answer | **transient** — the pass stops; everything unsent stays exactly as it was; no error is flashed |
 | `413` | the request is **halved** and both halves go next; a single item still too large is marked `failed` with `SYNC_OUTCOME_MESSAGES.TOO_LARGE` (kept on the device, counted «ارسال‌نشده», never purged) |
 | any other status | **refused** — the items stay `pending`, the *other* requests still go; after `REFUSED_PASSES_BEFORE_SHOWING` (**3**) such passes in a row the sync indicator shows the server's message (`error` event with `transient: false`). One clean pass resets the count |
 
@@ -1938,3 +1939,7 @@ The retention pass rechecks the current parent, current settings and linked uplo
 A completed bundle for the operator's own edited draft queues a separate evidence-only delivery when the server advertises support. On an older site the draft stays local. A retained conflict is available to the supervisor. When the server declines to retain it, the device copy remains available. A late submission response may update only the submitted action it identifies. Entry edits and NFC enrichment merge against the current row. A progress acknowledgement clears only the markers sent in its request.
 
 Draft discard sends the last observed version or the original draft action ID. A reopened filing or stale cancellation returns a conflict. The surviving server draft and earlier submission history remain available for review.
+
+### Slow round and NFC batches
+
+The request deadline is 20 seconds plus the UTF-8 body size at 25 KiB/s, capped at six minutes. Local deadlines and HTTP 408/504 split a group using the original action IDs. Slow singletons stay queued while siblings can deliver. Each pass bounds timeout attempts. Repeated stalled passes use the existing operator warning. Disconnection or cancellation stops the pass.
