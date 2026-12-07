@@ -251,7 +251,10 @@ export function mapServerEntryToLocal(
     // Server-authoritative display, like nfcSerial. Taken even when this device's draft wins
     // the answers: the previous reading is not something the operator edits. Omitted from the
     // upload on purpose — toBatchPayload lists the fields it sends and this is not one of them.
-    previousReadings: entry.previousReadings ?? undefined
+    previousReadings: entry.previousReadings ?? undefined,
+    // Same rule as previousReadings: the server's latest picture of the asset, taken whoever's
+    // answers win, and never part of the upload.
+    assetCard: entry.assetCard ?? undefined
   }
 }
 

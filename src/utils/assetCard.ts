@@ -1,0 +1,204 @@
+/**
+ * Pure rules behind the asset card (backend V57): labels, the columns of the recent-rounds table,
+ * where «more history» starts, and how a fetched page joins what is already shown.
+ *
+ * Kept out of the component so the parts that are easy to get wrong — a column order that follows
+ * the form rather than a JSON object, a page that repeats the rounds already on screen, a button
+ * that offers a server call to an offline tablet — are tested without a browser.
+ */
+import type {
+  AssetAlarmLevel,
+  AssetCard,
+  AssetCardAlarm,
+  AssetCardNeed,
+  AssetCardRound,
+  AssetConditionState
+} from '@/types'
+
+export const ALARM_LEVEL_LABELS: Record<AssetAlarmLevel, string> = {
+  NORMAL: 'عادی',
+  WARNING: 'هشدار',
+  DANGER: 'خطر'
+}
+
+const CRITICALITY_LABELS: Record<NonNullable<AssetCard['criticality']>, string> = {
+  CRITICAL: 'حیاتی',
+  IMPORTANT: 'مهم',
+  NORMAL: 'عادی'
+}
+
+/** Persian label of a criticality; empty for an unclassified asset or an unknown value. */
+export function criticalityLabel(value: AssetCard['criticality'] | string | undefined): string {
+  // Own keys only: `in` would also find toString and friends on the prototype.
+  return value && Object.prototype.hasOwnProperty.call(CRITICALITY_LABELS, value)
+    ? CRITICALITY_LABELS[value as keyof typeof CRITICALITY_LABELS]
+    : ''
+}
+
+const CONDITION_LABELS: Record<AssetConditionState, string> = {
+  NORMAL: 'نرمال',
+  MONITORING: 'تحت پایش',
+  WARNING: 'هشدار',
+  DANGER: 'خطر',
+  CRITICAL: 'بحرانی',
+  UNKNOWN: 'نامشخص'
+}
+
+/**
+ * The condition worth showing, or undefined: NORMAL, an absent value (a server before V58) and
+ * anything unexpected all show nothing, because a «نرمال» mark on every asset would be noise.
+ */
+export function shownCondition(card: AssetCard | undefined | null): AssetConditionState | undefined {
+  const condition = card?.condition
+  if (!condition || condition === 'NORMAL') return undefined
+  return Object.prototype.hasOwnProperty.call(CONDITION_LABELS, condition) ? condition : undefined
+}
+
+export function conditionLabel(condition: AssetConditionState): string {
+  return CONDITION_LABELS[condition]
+}
+
+const PRIORITY_LABELS: Record<NonNullable<AssetCardNeed['priority']>, string> = {
+  LOW: 'کم',
+  MEDIUM: 'متوسط',
+  HIGH: 'زیاد'
+}
+
+/** «روانکاری — اولویت زیاد — در حال انجام», or «… — ثبت‌شده در واحد دیگر» for a restricted need. */
+export function needSummary(need: AssetCardNeed): string {
+  const parts = [need.typeLabel]
+  if (need.priority && Object.prototype.hasOwnProperty.call(PRIORITY_LABELS, need.priority)) {
+    parts.push(`اولویت ${PRIORITY_LABELS[need.priority]}`)
+  }
+  if (need.restricted) parts.push('ثبت‌شده در واحد دیگر')
+  else if (need.state === 'IN_PROGRESS') parts.push('در حال انجام')
+  else if (need.state === 'OPEN') parts.push('باز')
+  return parts.join(' — ')
+}
+
+/** The worst level the card reports, defaulting to NORMAL for a card from an unexpected server. */
+export function alarmLevelOf(card: AssetCard | undefined | null): AssetAlarmLevel {
+  const level = card?.alarmLevel
+  return level === 'DANGER' || level === 'WARNING' ? level : 'NORMAL'
+}
+
+/** Whether the asset deserves a mark on the round's asset list. */
+export function needsAttention(card: AssetCard | undefined | null): boolean {
+  return alarmLevelOf(card) !== 'NORMAL'
+}
+
+/** «باز» or «در حال پیگیری»; empty for a restricted alarm, which carries no state. */
+export function alarmStateLabel(alarm: AssetCardAlarm): string {
+  if (alarm.restricted) return ''
+  if (alarm.state === 'ACKNOWLEDGED') return 'در حال پیگیری'
+  if (alarm.state === 'OPEN') return 'باز'
+  return ''
+}
+
+export interface CardColumn {
+  key: string
+  label: string
+}
+
+/**
+ * The parameters any shown round answered, in the order of the form being filled and with its
+ * labels. A key the form no longer names is still shown, under its own key, after the named
+ * ones: a reading does not vanish from history because its field was renamed or retired.
+ *
+ * The order never comes from `values`: the server reads it from jsonb, which stores keys in its
+ * own order, not the operator's.
+ */
+export function cardColumns(
+  rounds: readonly AssetCardRound[] | undefined,
+  fields: readonly { key: string; label?: string }[]
+): CardColumn[] {
+  const answered = new Set<string>()
+  for (const round of rounds ?? []) {
+    for (const key of Object.keys(round.values ?? {})) answered.add(key)
+  }
+  const columns: CardColumn[] = []
+  for (const field of fields) {
+    if (answered.delete(field.key)) columns.push({ key: field.key, label: field.label || field.key })
+  }
+  for (const key of answered) columns.push({ key, label: key })
+  return columns
+}
+
+export interface HistoryCursor {
+  beforeAt: number
+  beforeSheetId: number
+}
+
+/**
+ * Where «more history» starts: strictly older than the last round the card already shows, so the
+ * first page never repeats them. No recent rounds on the card (the count was set to zero) starts
+ * from the newest.
+ */
+export function historyStart(card: AssetCard | undefined | null): HistoryCursor | undefined {
+  const rounds = card?.recentRounds
+  if (!rounds || rounds.length === 0) return undefined
+  const last = rounds[rounds.length - 1]
+  return { beforeAt: last.acceptedAt, beforeSheetId: last.logSheetId }
+}
+
+/**
+ * Whether to offer «more history» at all. An empty list means the server found no accepted round
+ * before this one, so there is nothing older to fetch; an absent list means the administrator
+ * turned the recent rounds off, and the history is still there to ask for.
+ */
+export function offersMoreHistory(card: AssetCard | undefined | null): boolean {
+  if (!card) return false
+  return card.recentRounds === undefined || card.recentRounds.length > 0
+}
+
+export type HistoryAvailability = 'ready' | 'offline' | 'unsynced'
+
+/**
+ * Whether the history call can be made now. `unsynced` is a round raised on this device that the
+ * server has not yet given an id: there is no URL to ask.
+ */
+export function historyAvailability(
+  serverId: number | string | undefined | null,
+  serverReachable: boolean
+): HistoryAvailability {
+  if (serverId == null || serverId === '') return 'unsynced'
+  return serverReachable ? 'ready' : 'offline'
+}
+
+/**
+ * Joins a fetched page onto what is shown: newest first, one row per round. A repeated round
+ * (a double tap, a retried request) keeps its first copy.
+ */
+export function appendHistory(
+  shown: readonly AssetCardRound[],
+  page: readonly AssetCardRound[]
+): AssetCardRound[] {
+  const seen = new Set(shown.map(round => round.logSheetId))
+  const joined = [...shown]
+  for (const round of page) {
+    if (seen.has(round.logSheetId)) continue
+    seen.add(round.logSheetId)
+    joined.push(round)
+  }
+  return joined.sort((a, b) => b.acceptedAt - a.acceptedAt || b.logSheetId - a.logSheetId)
+}
+
+/**
+ * The worst live alarm of each parameter, for a mark beside the field it concerns. A restricted
+ * alarm counts too: the operator may not see another unit's details, but should still read that
+ * parameter with care.
+ */
+export function alarmedFields(card: AssetCard | undefined | null): Record<string, 'WARNING' | 'DANGER'> {
+  const marks: Record<string, 'WARNING' | 'DANGER'> = {}
+  for (const alarm of card?.alarms ?? []) {
+    if (!alarm.fieldKey) continue
+    const severity = alarm.severity === 'DANGER' ? 'DANGER' : 'WARNING'
+    if (marks[alarm.fieldKey] !== 'DANGER') marks[alarm.fieldKey] = severity
+  }
+  return marks
+}
+
+/** Whether a reading of this round breached its band, for the table's emphasis. */
+export function breached(round: AssetCardRound, key: string): boolean {
+  return round.breachedFields?.includes(key) ?? false
+}

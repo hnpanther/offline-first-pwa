@@ -13,6 +13,8 @@
 
 import { apiClient, ApiError } from './client'
 import type {
+  AssetCard,
+  AssetCardRound,
   AssetClass,
   AssetEntry,
   AssetScanMode,
@@ -204,6 +206,11 @@ export interface ServerLogSheetEntry {
    * Absent when this asset has no earlier sample. Stale until the next bundle refresh.
    */
   previousReadings?: Record<string, string> | null
+  /**
+   * The asset card (backend V57): criticality, status, live alarms and the last accepted rounds.
+   * Display only, never sent back on submit. Absent from a server older than V57.
+   */
+  assetCard?: AssetCard | null
 }
 
 export interface LogSheetContextDto {
@@ -282,6 +289,37 @@ export async function fetchLogSheetInbox(
   signal?: AbortSignal
 ): Promise<LogSheetInboxResponse> {
   return measuredRequest(() => apiClient.get<LogSheetInboxResponse>('/api/log-sheets/inbox', signal))
+}
+
+/** A page of an asset's older accepted rounds; `next` is absent on the last page. */
+export interface AssetHistoryPage {
+  rounds: AssetCardRound[]
+  next?: { beforeAt: number; beforeSheetId: number }
+}
+
+/**
+ * GET /api/log-sheets/{id}/assets/{assetId}/history — older accepted rounds of one asset of this
+ * round, strictly before the cursor. Online only: the card in the bundle is what works offline.
+ * Refused with 403 when the round is not visible to this user or does not name the asset.
+ */
+export async function fetchAssetHistory(
+  serverId: number | string,
+  assetId: number | string,
+  cursor?: { beforeAt: number; beforeSheetId: number },
+  limit?: number,
+  signal?: AbortSignal
+): Promise<AssetHistoryPage> {
+  const params = new URLSearchParams()
+  if (cursor) {
+    params.set('beforeAt', String(cursor.beforeAt))
+    params.set('beforeSheetId', String(cursor.beforeSheetId))
+  }
+  if (limit != null) params.set('limit', String(limit))
+  const query = params.toString()
+  return apiClient.get<AssetHistoryPage>(
+    `/api/log-sheets/${encodeURIComponent(String(serverId))}/assets/${encodeURIComponent(String(assetId))}/history${query ? `?${query}` : ''}`,
+    signal
+  )
 }
 
 export async function fetchLogSheetBundle(

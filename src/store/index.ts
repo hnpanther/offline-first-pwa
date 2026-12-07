@@ -6,7 +6,7 @@ import type { ServerLogSheet } from '@/services/api'
 import { DEFAULT_SETTINGS } from '@/services/storage/db'
 
 /** Why the app signed the operator out on its own (backend V28) — see `signOutNotice`. */
-export type SignOutNotice = 'offlineLockedLimit' | 'offlineLockedClock' | 'deviceRevoked'
+export type SignOutNotice = 'offlineLockedLimit' | 'offlineLockedClock' | 'offlineLockedToken' | 'deviceRevoked'
 
 // ---------------------------------------------------------------------------
 // NFC slice

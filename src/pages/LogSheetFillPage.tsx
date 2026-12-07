@@ -54,6 +54,8 @@ import {
 } from '@/services/storage/nfcFaultReports'
 import { DynamicClassForm } from '@/components/forms/DynamicClassForm'
 import { SheetQuestionsCard } from '@/components/logsheet/SheetQuestionsCard'
+import { AssetAlarmChip, AssetCardPanel } from '@/components/logsheet/AssetCardPanel'
+import { alarmedFields } from '@/utils/assetCard'
 import { sheetFormDelivery } from '@/utils/sheetFormDelivery'
 import { QrScanDialog } from '@/components/logsheet/QrScanDialog'
 import { qrScanSupport } from '@/services/scan/qrScanner'
@@ -344,6 +346,15 @@ function AssetFillDialog({
                 void handleSubmit(onSubmit)()
               }}
             >
+            {/* Before the first field: an open alarm or a run of high readings changes how the
+                next value is read, so it is seen before typing rather than after. */}
+            <AssetCardPanel
+              key={toIdString(entry.assetId)}
+              card={entry.assetCard}
+              fields={fields}
+              logSheetServerId={logSheet?.serverId}
+              assetId={toIdString(entry.assetId)}
+            />
             {unissued.length > 0 && !readOnly && (
               <Alert severity="warning">با ذخیرهٔ فرم، پاسخ‌های خارج از تعریف صادرشده حذف می‌شوند: {unissued.join('، ')}</Alert>
             )}
@@ -372,6 +383,7 @@ function AssetFillDialog({
                 // Where this asset's signatures stand: the server's verdict from the last bundle,
                 // and this device's baseline (backend roadmap §32).
                 previousReadings={entry.previousReadings}
+                alarmedFields={alarmedFields(entry.assetCard)}
                 signatureContext={
                   logSheet
                     ? {
@@ -1808,6 +1820,8 @@ export function LogSheetFillPage() {
                           }}
                         />
                       )}
+                      {/* An open alarm on the asset, before the row is opened. */}
+                      <AssetAlarmChip card={entry.assetCard} />
                       {entry.filledByName && (
                         /* At a glance, before opening anything: which rows are somebody
                            else's work. Without it the operator has to open every asset to

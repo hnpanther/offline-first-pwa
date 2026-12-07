@@ -21,7 +21,12 @@ import { gateOf, loginWithDevice, type DeviceGate } from '@/services/device/devi
 import { setUnauthorizedHandler } from '@/services/api/client'
 import { useAppStore } from '@/store'
 import { serverNow } from '@/services/clock/serverClock'
-import { clearSessionContact, markSessionStarted } from '@/services/auth/offlineSession'
+import {
+  clearSessionContact,
+  markSessionStarted,
+  signOutNoticeForLock,
+  type OfflineLockReason
+} from '@/services/auth/offlineSession'
 import type { AuthSession } from '@/types/auth'
 import { isSessionValid } from '@/types/auth'
 import { postLoginPath } from '@/utils/loginRedirect'
@@ -173,16 +178,14 @@ export function useAuth() {
    * sign-out — nothing local is deleted, unsent work stays and is sent after the next sign-in —
    * with the login page told why.
    */
-  const signOut = useCallback(async (reason?: { offlineLocked?: 'limit' | 'clock'; deviceRevoked?: boolean }) => {
+  const signOut = useCallback(async (reason?: { offlineLocked?: OfflineLockReason; deviceRevoked?: boolean }) => {
     useAppStore.getState().setSessionBindingPending(false)
     // Set before the session is cleared: clearing it makes ProtectedRoute redirect on its own, and
     // that redirect replaces the router state below — the store is what survives (see the store).
     useAppStore.getState().setSignOutNotice(
-      reason?.offlineLocked === 'clock'
-        ? 'offlineLockedClock'
-        : reason?.offlineLocked
-          ? 'offlineLockedLimit'
-          : reason?.deviceRevoked
+      reason?.offlineLocked
+        ? signOutNoticeForLock(reason.offlineLocked)
+        : reason?.deviceRevoked
             ? 'deviceRevoked'
             : null
     )

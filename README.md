@@ -104,6 +104,17 @@ The backend has the same arrangement — see its `README.md`, `AGENTS.md` and `d
   when, and a hash of what the signature covers (the same form, the whole round, or nothing). When
   a covered answer changes after signing, the field says «امضا پیش از تغییر … گرفته شده» so the
   operator can sign again
+- **The asset card** (backend V57–V58) — above every asset form: criticality, operational status,
+  live alarms, live maintenance needs, the asset's condition and its last accepted rounds, carried in
+  the round's bundle so it works offline, with «به‌روز تا …» ("up to date as of …") saying how old it
+  is. A parameter with a live alarm is marked beside its field. Another unit's alarm or need shows only
+  the parameter or type and how serious it is. Online, «سوابق بیشتر» ("more history") pages further back
+  through the asset's history; offline it says the history needs the site server. See
+  [docs/sync.md](docs/sync.md), *Bundle merge*
+- **A session that ends with the shift** (backend V55, issue R-13) — when the server switches it on, a
+  signed-in tablet also locks a set time after its sign-in token expires, offline too, so the next
+  shift cannot record readings under the previous operator's name. Nothing is deleted; a warning
+  appears 30 minutes before
 - **Role-based UI** — admin settings and NFC tag inspector; supervisor assign/release/reassign
 - **Device enrolment** — when the server turns it on (backend Settings, off by default), a
   tablet that is not enrolled sees «ثبت این دستگاه» under the login form: it shows a request

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { getSettings } from '@/services/storage'
 import { currentOfflineSessionVerdict, type OfflineSessionVerdict } from '@/services/auth/offlineSession'
+import { peekAuthSession } from '@/services/auth'
 import { useAuth } from '@/hooks/useAuth'
 
 /** How often a signed-in app re-checks the ceiling while it stays open. */
@@ -51,7 +52,13 @@ export function useOfflineSessionGuard(): OfflineSessionVerdict {
       if (lockingRef.current) return
       let next: OfflineSessionVerdict
       try {
-        next = await currentOfflineSessionVerdict((await getSettings()).offlineSessionLimit)
+        // The raw session, expiry ignored: the token rule needs `expiresAt` even once it has passed.
+        const session = await peekAuthSession()
+        next = await currentOfflineSessionVerdict(
+          (await getSettings()).offlineSessionLimit,
+          Date.now(),
+          session?.expiresAt ?? null
+        )
       } catch {
         // The policy could not be read. Not locking is the reading that cannot cost work; the next
         // check tries again.
@@ -60,7 +67,7 @@ export function useOfflineSessionGuard(): OfflineSessionVerdict {
       setVerdict(next)
       if (!next.locked || !mayInterrupt(trigger, pathRef.current)) return
       lockingRef.current = true
-      console.warn('[offline-session] locking: no answer from the server for too long', next)
+      console.warn('[offline-session] locking the session', next)
       await signOut({ offlineLocked: next.reason ?? 'limit' })
     },
     [signOut]

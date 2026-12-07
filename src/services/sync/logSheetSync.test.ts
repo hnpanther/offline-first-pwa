@@ -61,13 +61,15 @@ describe('toBatchPayload', () => {
           subFunctionTag: 'T',
           classId: '7',
           formData: { temp: 22 },
-          previousReadings: { temp: '18 · 1404/09/01 07:00' }
+          previousReadings: { temp: '18 · 1404/09/01 07:00' },
+          assetCard: { alarmLevel: 'DANGER', recentRounds: [] }
         }
       ]
     }
 
     const payload = toBatchPayload(sheet)
     expect(payload.entries?.[0]).not.toHaveProperty('previousReadings')
+    expect(payload.entries?.[0]).not.toHaveProperty('assetCard')
   })
 
   it('omits entry timestamps when not set locally', () => {

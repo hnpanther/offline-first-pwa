@@ -555,4 +555,21 @@ describe('timestamps follow whichever side won the values', () => {
     expect(local.formData).toEqual({ temp: 25 })
     expect(local.previousReadings).toEqual({ temp: '70 · 1404/09/04 08:10' })
   })
+
+  it('takes the server asset card whoever wins the answers, and drops it when the server stops sending one', () => {
+    const card = { alarmLevel: 'WARNING' as const, recentRounds: [{ logSheetId: 3, acceptedAt: 1_000 }] }
+    const existing: LogSheetEntryData = {
+      ...base(),
+      formData: { temp: 25 },
+      locallyEditedAt: 9_000,
+      assetCard: { alarmLevel: 'DANGER' }
+    }
+    const refreshed = mapServerEntryToLocal({ ...serverEntry, formData: { temp: 10 }, assetCard: card }, existing, true, true)
+    expect(refreshed.formData).toEqual({ temp: 25 })
+    expect(refreshed.assetCard).toEqual(card)
+
+    // An older server sends no card: the stale one must not linger as if it were current.
+    const fromOldServer = mapServerEntryToLocal({ ...serverEntry, assetCard: null }, refreshed, true, true)
+    expect(fromOldServer.assetCard).toBeUndefined()
+  })
 })

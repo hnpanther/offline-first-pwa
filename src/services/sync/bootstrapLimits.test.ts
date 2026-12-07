@@ -495,12 +495,30 @@ describe('the offline-session ceiling over bootstrap', () => {
   it('adopts the plant ceiling, clamped, and keeps it when a later server says nothing', async () => {
     fetchBootstrap.mockResolvedValue(bootstrapPayload({ offlineSession: { limitEnabled: true, limitHours: 2 } }))
     await pullBootstrap()
-    expect((await getSettings()).offlineSessionLimit).toEqual({ enabled: true, hours: 8 })
-    expect(useAppStore.getState().settings.offlineSessionLimit).toEqual({ enabled: true, hours: 8 })
+    // A server before V55 sends no token-expiry fields: the lock at token expiry stays off.
+    const adopted = { enabled: true, hours: 8, endAtTokenExpiry: false, tokenGraceMinutes: 60 }
+    expect((await getSettings()).offlineSessionLimit).toEqual(adopted)
+    expect(useAppStore.getState().settings.offlineSessionLimit).toEqual(adopted)
 
     fetchBootstrap.mockResolvedValue(bootstrapPayload())
     await pullBootstrap()
-    expect((await getSettings()).offlineSessionLimit).toEqual({ enabled: true, hours: 8 })
+    expect((await getSettings()).offlineSessionLimit).toEqual(adopted)
+  })
+
+  it('adopts the lock at token expiry and its grace (V55), clamped', async () => {
+    fetchBootstrap.mockResolvedValue(bootstrapPayload({
+      offlineSession: { limitEnabled: false, limitHours: 24, endAtTokenExpiry: true, tokenGraceMinutes: 30 }
+    }))
+    await pullBootstrap()
+    expect((await getSettings()).offlineSessionLimit)
+      .toEqual({ enabled: false, hours: 24, endAtTokenExpiry: true, tokenGraceMinutes: 30 })
+
+    fetchBootstrap.mockResolvedValue(bootstrapPayload({
+      offlineSession: { limitEnabled: false, limitHours: 24, endAtTokenExpiry: 'true', tokenGraceMinutes: -5 }
+    }))
+    await pullBootstrap()
+    expect((await getSettings()).offlineSessionLimit)
+      .toEqual({ enabled: false, hours: 24, endAtTokenExpiry: false, tokenGraceMinutes: 60 })
   })
 
   it('turns it off again when the plant does', async () => {
@@ -508,13 +526,15 @@ describe('the offline-session ceiling over bootstrap', () => {
     await pullBootstrap()
     fetchBootstrap.mockResolvedValue(bootstrapPayload({ offlineSession: { limitEnabled: false, limitHours: 24 } }))
     await pullBootstrap()
-    expect((await getSettings()).offlineSessionLimit).toEqual({ enabled: false, hours: 24 })
+    expect((await getSettings()).offlineSessionLimit)
+      .toEqual({ enabled: false, hours: 24, endAtTokenExpiry: false, tokenGraceMinutes: 60 })
   })
 
   it('a malformed switch is off — a value nobody chose must not lock anybody out', async () => {
     fetchBootstrap.mockResolvedValue(bootstrapPayload({ offlineSession: { limitEnabled: 'yes', limitHours: 'x' } }))
     await pullBootstrap()
-    expect((await getSettings()).offlineSessionLimit).toEqual({ enabled: false, hours: 72 })
+    expect((await getSettings()).offlineSessionLimit)
+      .toEqual({ enabled: false, hours: 72, endAtTokenExpiry: false, tokenGraceMinutes: 60 })
   })
 })
 

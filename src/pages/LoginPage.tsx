@@ -22,6 +22,22 @@ import type { Reachability } from '@/services/api/serverProbe'
 import { t } from '@/i18n'
 import { postLoginPath } from '@/utils/loginRedirect'
 import { checkForWipeOrder, confirmPendingWipe, takeWipedNotice } from '@/services/device/deviceWipe'
+import { signOutNoticeForLock, type OfflineLockReason } from '@/services/auth/offlineSession'
+import type { SignOutNotice } from '@/store'
+
+/** The sentence the login page shows for a sign-out the app made on its own. */
+function signOutMessage(notice: SignOutNotice): string {
+  switch (notice) {
+    case 'offlineLockedClock':
+      return t.auth.offlineLockedClock
+    case 'offlineLockedToken':
+      return t.auth.offlineLockedToken
+    case 'offlineLockedLimit':
+      return t.auth.offlineLockedLimit
+    case 'deviceRevoked':
+      return t.auth.deviceRevokedSignedOut
+  }
+}
 
 const REACHABILITY_COLOR: Record<Reachability, string> = {
   checking: 'text.disabled',
@@ -37,7 +53,7 @@ interface LoginForm {
 interface LoginLocationState {
   sessionEnded?: boolean
   /** Backend V28: the offline-session ceiling locked the app — and why. */
-  offlineLocked?: 'limit' | 'clock'
+  offlineLocked?: OfflineLockReason
   /** Backend V28: the device-status watch found this device revoked under enforced enrolment. */
   deviceRevoked?: boolean
 }
@@ -74,13 +90,7 @@ export function LoginPage() {
     const routerState = location.state as LoginLocationState | null
     // Backend V28: the store first — router state can lose the race to ProtectedRoute's redirect.
     if (signOutNotice) {
-      setSessionNotice(
-        signOutNotice === 'offlineLockedClock'
-          ? t.auth.offlineLockedClock
-          : signOutNotice === 'offlineLockedLimit'
-            ? t.auth.offlineLockedLimit
-            : t.auth.deviceRevokedSignedOut
-      )
+      setSessionNotice(signOutMessage(signOutNotice))
       setSignOutNotice(null)
       // The specific reason wins over the generic one. While this sign-out was clearing the
       // session, a request already in flight can find it gone and raise `sessionEnded` too; left
@@ -91,7 +101,7 @@ export function LoginPage() {
       return
     }
     if (routerState?.offlineLocked) {
-      setSessionNotice(routerState.offlineLocked === 'clock' ? t.auth.offlineLockedClock : t.auth.offlineLockedLimit)
+      setSessionNotice(signOutMessage(signOutNoticeForLock(routerState.offlineLocked)))
       navigate(location.pathname, { replace: true, state: null })
       return
     }

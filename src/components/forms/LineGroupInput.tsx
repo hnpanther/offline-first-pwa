@@ -11,6 +11,7 @@ import { parametersForAsset } from '@/services/forms/formAssetDirectory'
 import { attachmentKindForDataType } from '@/services/storage/attachments'
 import { AttachmentFieldInput } from './AttachmentFieldInput'
 import { LookupFieldInput } from './LookupFieldInput'
+import { searchesWholePlant } from '@/utils/assetValue'
 
 interface Props {
   label: string
@@ -565,6 +566,7 @@ function ColumnCellBody({
         fieldKey={fieldKey}
         column={column.key}
         onlineOnly={column.validation?.capture !== 'OFFLINE'}
+        plantWide={searchesWholePlant(column.validation)}
         value={cell}
         onChange={onCell}
         disabled={readOnly}

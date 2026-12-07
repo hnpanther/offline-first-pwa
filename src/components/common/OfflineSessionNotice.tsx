@@ -13,7 +13,9 @@ export function OfflineSessionNotice({ verdict }: { verdict: OfflineSessionVerdi
   if (verdict.locked || !verdict.warn || verdict.lockAt == null) return null
   return (
     <Alert severity="warning" sx={{ mb: 2 }} data-testid="offline-session-notice">
-      {t.auth.offlineLockSoon(formatJalaliDateTime(verdict.lockAt))}
+      {verdict.reason === 'token'
+        ? t.auth.sessionEndsSoon(formatJalaliDateTime(verdict.lockAt))
+        : t.auth.offlineLockSoon(formatJalaliDateTime(verdict.lockAt))}
     </Alert>
   )
 }

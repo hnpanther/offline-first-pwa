@@ -4,7 +4,18 @@ import { searchFormAssets, type AssetFieldHit } from '@/services/api'
 import { hasAssetDirectory, searchAssetDirectory } from '@/services/forms/formAssetDirectory'
 import { ScanFieldAdornment } from './ScanFieldAdornment'
 import type { ScanFieldConfig } from '@/services/scan/scanFieldFill'
-import { assetAnswer, assetDisplay, assetHitForAnswer, matchScannedAsset, type AssetAnswer } from '@/utils/assetValue'
+import {
+  PLANT_WIDE_MIN_LENGTH,
+  assetAnswer,
+  assetDisplay,
+  assetHitForAnswer,
+  isPendingAsset,
+  matchScannedAsset,
+  offersPendingCode,
+  pendingAssetAnswer,
+  termLength,
+  type AssetAnswer
+} from '@/utils/assetValue'
 
 export interface AssetFieldInputProps {
   label: string
@@ -14,11 +25,38 @@ export interface AssetFieldInputProps {
   column?: string
   /** True when the field must not fall back to a downloaded directory. */
   onlineOnly: boolean
+  /**
+   * The author ticked «search every active asset while online» (backend V56). The server then
+   * searches the plant; the downloaded directory still holds only the field's coverage.
+   */
+  plantWide?: boolean
   value: unknown
   onChange: (value: unknown) => void
   error?: string
   disabled?: boolean
   scan?: ScanFieldConfig | null
+}
+
+/** The id of the one row that is not equipment: «keep this code for the server». */
+const PENDING_CHOICE = '__pending_code__'
+
+const NEEDS_SERVER = 'انتخاب این تجهیز فقط وقتی سرور سایت در دسترس است انجام می‌شود.'
+
+function pendingChoice(term: string): AssetFieldHit {
+  return {
+    assetId: PENDING_CHOICE,
+    code: term.trim(),
+    label: `ثبت «${term.trim()}» برای شناسایی هنگام همگام‌سازی`,
+    tag: null
+  } as unknown as AssetFieldHit
+}
+
+function isPendingChoice(hit: AssetFieldHit | null | undefined): boolean {
+  return !!hit && String(hit.assetId) === PENDING_CHOICE
+}
+
+function offline(): boolean {
+  return typeof navigator !== 'undefined' && navigator.onLine === false
 }
 
 function asAnswer(hit: AssetFieldHit, method: string): AssetAnswer {
@@ -33,22 +71,31 @@ function asAnswer(hit: AssetFieldHit, method: string): AssetAnswer {
 }
 
 /**
- * Picks one piece of equipment. Online search uses the same coverage as the offline directory.
- * A scan writes a code or tag into the search; it does not check a chip serial and it does not
- * open the round's asset matcher.
+ * Picks one piece of equipment. Online search uses the same coverage as the offline directory,
+ * unless the field searches the whole plant while connected. A scan writes a code or tag into the
+ * search; it does not check a chip serial and it does not open the round's asset matcher.
+ *
+ * On a plant-wide field that may be filled offline, equipment outside the downloaded copy can
+ * still be named without the server: the typed code, or the scanned tag, is kept as an answer
+ * «waiting for identification», and the server identifies it across the plant at sync.
  */
 export function AssetFieldInput({
-  label, formId, fieldKey, column, onlineOnly, value, onChange, error, disabled, scan
+  label, formId, fieldKey, column, onlineOnly, plantWide = false, value, onChange, error, disabled, scan
 }: AssetFieldInputProps) {
   const current = assetAnswer(value)
   const [input, setInput] = useState(() => assetDisplay(value) ?? '')
   const [options, setOptions] = useState<AssetFieldHit[]>([])
   const [problem, setProblem] = useState<string | null>(null)
+  // Whether the last attempt to ask the site server got an answer. Only then is a plant-wide
+  // search complete; until then a code the tablet does not hold may be kept for the server.
+  const [serverReachable, setServerReachable] = useState(true)
 
   const [missingDirectory, setMissingDirectory] = useState(false)
 
   const selected = assetHitForAnswer(value, options)
-  const selectedLabel = selected ? (assetDisplay(value) ?? '') : ''
+  // A settled choice is either a row, or a code waiting for the server; neither is a query.
+  const selectedLabel = selected || isPendingAsset(value) ? (assetDisplay(value) ?? '') : ''
+  const shortForPlant = plantWide && termLength(input) < PLANT_WIDE_MIN_LENGTH
 
   useEffect(() => {
     setInput(selectedLabel)
@@ -76,15 +123,26 @@ export function AssetFieldInput({
           const missing = !local.length && !await hasAssetDirectory(formId, fieldKey, column)
           if (cancelled) return
           setMissingDirectory(missing)
-          if (typeof navigator !== 'undefined' && navigator.onLine === false) return
-        } else if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-          setProblem('انتخاب این تجهیز فقط وقتی سرور سایت در دسترس است انجام می‌شود.')
+          if (offline()) {
+            setServerReachable(false)
+            return
+          }
+        } else if (offline()) {
+          setServerReachable(false)
+          setProblem(NEEDS_SERVER)
           setOptions([])
+          return
+        }
+        // The server would answer one character with the field's own coverage, which is not
+        // what a plant-wide field promises; ask it from two characters on.
+        if (shortForPlant) {
+          if (onlineOnly) setOptions([])
           return
         }
         try {
           const found = await searchFormAssets(formId, fieldKey, input, controller.signal, column)
           if (cancelled) return
+          setServerReachable(true)
           setProblem(null)
           setMissingDirectory(false)
           // An empty answer must not wipe the directory. A foreign network can fail open
@@ -92,8 +150,10 @@ export function AssetFieldInput({
           if (!onlineOnly && (!found || found.length === 0)) return
           setOptions(found ?? [])
         } catch {
-          if (cancelled || !onlineOnly) return
-          setProblem('انتخاب این تجهیز فقط وقتی سرور سایت در دسترس است انجام می‌شود.')
+          if (cancelled) return
+          setServerReachable(false)
+          if (!onlineOnly) return
+          setProblem(NEEDS_SERVER)
           setOptions([])
         }
       })()
@@ -103,37 +163,52 @@ export function AssetFieldInput({
       controller.abort()
       clearTimeout(timer)
     }
-  }, [formId, fieldKey, column, input, onlineOnly, selectedLabel])
+  }, [formId, fieldKey, column, input, onlineOnly, selectedLabel, shortForPlant])
 
-  async function resolve(term: string): Promise<AssetFieldHit[]> {
-    if (!formId) return []
+  /** Search for a scan. `reached` says whether the site server answered this time. */
+  async function resolve(term: string): Promise<{ hits: AssetFieldHit[]; reached: boolean }> {
+    if (!formId) return { hits: [], reached: false }
     if (!onlineOnly) {
       const local = await searchAssetDirectory(formId, fieldKey, term, column)
-      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      if (offline()) {
+        setServerReachable(false)
         setProblem(null)
-        return local
+        return { hits: local, reached: false }
       }
       try {
         const found = await searchFormAssets(formId, fieldKey, term, undefined, column)
+        setServerReachable(true)
         setProblem(null)
-        return found?.length ? found : local
+        return { hits: found?.length ? found : local, reached: true }
       } catch {
+        setServerReachable(false)
         setProblem(null)
-        return local
+        return { hits: local, reached: false }
       }
     }
-    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-      setProblem('انتخاب این تجهیز فقط وقتی سرور سایت در دسترس است انجام می‌شود.')
-      return []
+    if (offline()) {
+      setServerReachable(false)
+      setProblem(NEEDS_SERVER)
+      return { hits: [], reached: false }
     }
     try {
       const found = await searchFormAssets(formId, fieldKey, term, undefined, column)
+      setServerReachable(true)
       setProblem(null)
-      return found ?? []
+      return { hits: found ?? [], reached: true }
     } catch {
-      setProblem('انتخاب این تجهیز فقط وقتی سرور سایت در دسترس است انجام می‌شود.')
-      return []
+      setServerReachable(false)
+      setProblem(NEEDS_SERVER)
+      return { hits: [], reached: false }
     }
+  }
+
+  function keepForServer(term: string, method: 'MANUAL' | 'SCAN') {
+    const answer = pendingAssetAnswer(term, method)
+    setProblem(null)
+    onChange(answer)
+    setOptions([])
+    setInput(assetDisplay(answer) ?? term)
   }
 
   async function applyScan(payload: string) {
@@ -149,14 +224,24 @@ export function AssetFieldInput({
         return
       }
     }
-    const found = await resolve(payload)
+    const { hits: found, reached } = await resolve(payload)
     const hit = matchScannedAsset(payload, found)
     if (!hit) {
+      // Equipment of another unit cannot be in the downloaded copy. Without the server, the
+      // scanned tag is the evidence: kept, and identified across the plant at sync.
+      if (!found.length && offersPendingCode({
+        plantWide, onlineOnly, serverReachable: reached, term: payload, hits: found
+      })) {
+        keepForServer(payload, 'SCAN')
+        return
+      }
       setInput(payload)
       setOptions(found)
       setProblem(found.length
         ? 'چند تجهیز با این شناسه پیدا شد؛ یکی را انتخاب کنید.'
-        : 'تجهیزی با این شناسه در محدودهٔ این فیلد پیدا نشد.')
+        : plantWide
+          ? 'تجهیز فعالی با این شناسه در کارخانه پیدا نشد.'
+          : 'تجهیزی با این شناسه در محدودهٔ این فیلد پیدا نشد.')
       return
     }
     setProblem(null)
@@ -166,20 +251,31 @@ export function AssetFieldInput({
     setInput(assetDisplay(answer) ?? payload)
   }
 
+  const scopeHint = plantWide
+    ? (onlineOnly
+      ? 'جستجو و اسکن در همهٔ تجهیزات فعال کارخانه، از سرور سایت؛ دست‌کم دو نویسه.'
+      : serverReachable
+        ? 'با اتصال، جستجو در همهٔ تجهیزات فعال کارخانه است؛ بدون اتصال، در نسخهٔ ذخیره‌شدهٔ این فیلد.'
+        : 'بدون اتصال فقط نسخهٔ ذخیره‌شدهٔ این فیلد جستجو می‌شود. کد تجهیز دیگر را می‌توانید برای شناسایی هنگام همگام‌سازی ثبت کنید.')
+    : (onlineOnly ? 'جستجو و اسکن از سرور سایت انجام می‌شود.' : 'بدون اتصال، جستجو از نسخهٔ ذخیره‌شده روی دستگاه است.')
   const helper = error
     ?? (missingDirectory && !onlineOnly ? 'فهرست آفلاین این تجهیز هنوز روی دستگاه کامل نشده است. به سرور سایت متصل شوید.' : null)
     ?? problem
-    ?? (onlineOnly ? 'جستجو و اسکن از سرور سایت انجام می‌شود.' : 'بدون اتصال، جستجو از نسخهٔ ذخیره‌شده روی دستگاه است.')
+    ?? scopeHint
 
-  const choices = selected && !options.some(hit => String(hit.assetId) === String(selected.assetId))
-    ? [selected, ...options]
-    : options
+  const pendingOffer = selectedLabel === '' && offersPendingCode({
+    plantWide, onlineOnly, serverReachable, term: input, hits: options
+  })
+  const found = pendingOffer ? [...options, pendingChoice(input)] : options
+  const choices = selected && !found.some(hit => String(hit.assetId) === String(selected.assetId))
+    ? [selected, ...found]
+    : found
   return (
     <Autocomplete
       options={choices}
       filterOptions={rows => rows}
       isOptionEqualToValue={(hit, chosen) => String(hit.assetId) === String(chosen.assetId)}
-      getOptionLabel={hit => assetDisplay(asAnswer(hit, 'SEARCH')) ?? hit.code}
+      getOptionLabel={hit => isPendingChoice(hit) ? hit.label : (assetDisplay(asAnswer(hit, 'SEARCH')) ?? hit.code)}
       inputValue={input}
       onInputChange={(_, next, reason) => {
         // `reset` fires when the result list arrives and the value is not in it. Following it
@@ -193,8 +289,18 @@ export function AssetFieldInput({
       }}
       value={selected}
       disabled={disabled || !formId}
-      noOptionsText={input.trim() ? 'تجهیزی در محدودهٔ این فیلد پیدا نشد.' : 'نام، کد یا شناسه را بنویسید'}
+      noOptionsText={!input.trim()
+        ? 'نام، کد یا شناسه را بنویسید'
+        : shortForPlant
+          ? 'برای جستجو در کل کارخانه دست‌کم دو نویسه بنویسید.'
+          : plantWide && serverReachable
+            ? 'تجهیز فعالی با این عبارت در کارخانه پیدا نشد.'
+            : 'تجهیزی در محدودهٔ این فیلد پیدا نشد.'}
       onChange={(_, hit) => {
+        if (isPendingChoice(hit)) {
+          keepForServer(input, 'MANUAL')
+          return
+        }
         setProblem(null)
         onChange(hit ? asAnswer(hit, 'SEARCH') : null)
         setInput(hit ? assetDisplay(asAnswer(hit, 'SEARCH')) ?? '' : '')

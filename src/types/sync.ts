@@ -89,6 +89,8 @@ export interface LineColumn {
     lookupList?: string
     capture?: 'ONLINE' | 'OFFLINE'
     assetCoverage?: 'HIERARCHY' | 'TEMPLATES' | 'BOTH'
+    /** As on a field: search every active asset in the plant while connected (backend V56). */
+    onlineAssetSearchScope?: 'ALL_ACTIVE'
     options?: Array<string | { value: string; label: string }>
   }
 }
@@ -263,8 +265,16 @@ export interface FieldValidation {
    * today's lease. An asset field downloads a directory only when this is OFFLINE.
    */
   capture?: 'ONLINE' | 'OFFLINE'
-  /** Equipment an asset field may name. Online search and the offline copy use the same value. */
+  /**
+   * Equipment an asset field may name. The offline copy always uses this value; online search
+   * uses it too unless onlineAssetSearchScope widens it.
+   */
   assetCoverage?: 'HIERARCHY' | 'TEMPLATES' | 'BOTH'
+  /**
+   * ALL_ACTIVE: while the site server answers, search and scan cover every active asset in the
+   * plant (backend V56, roadmap §58 A). The offline copy keeps assetCoverage. Absent keeps it too.
+   */
+  onlineAssetSearchScope?: 'ALL_ACTIVE'
   /** With an offline asset field, also keep class parameters and bands on the tablet. */
   assetIncludeDefinitions?: boolean
   /** Repeating group. FREE rows, or ASSET_PARAMETERS bound to a header asset field. */

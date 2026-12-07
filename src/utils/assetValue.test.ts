@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { assetDisplay, assetHitForAnswer, isAssetBlank, matchScannedAsset } from '@/utils/assetValue'
+import {
+  PLANT_WIDE_MIN_LENGTH,
+  assetDisplay,
+  assetHitForAnswer,
+  isAssetBlank,
+  isPendingAsset,
+  matchScannedAsset,
+  offersPendingCode,
+  pendingAssetAnswer,
+  searchesWholePlant,
+  termLength
+} from '@/utils/assetValue'
 import { isFieldValueBlank } from '@/utils/formDataValidation'
 
 describe('asset answers', () => {
@@ -37,5 +48,53 @@ describe('asset answers', () => {
       code: 'P-1',
       resolution: 'AWAITING_IDENTIFICATION'
     })).toContain('در انتظار شناسایی')
+  })
+})
+
+describe('plant-wide asset fields (backend V56)', () => {
+  const hits = [{ assetId: 4, code: 'P-104', label: 'pump', tag: 'NFC-104' }]
+
+  it('reads the tick only from its one value', () => {
+    expect(searchesWholePlant({ onlineAssetSearchScope: 'ALL_ACTIVE' })).toBe(true)
+    expect(searchesWholePlant({})).toBe(false)
+    expect(searchesWholePlant(undefined)).toBe(false)
+    expect(searchesWholePlant({ onlineAssetSearchScope: 'PLANT' as 'ALL_ACTIVE' })).toBe(false)
+  })
+
+  it('counts a Persian letter as one character', () => {
+    expect(termLength(' پ ')).toBe(1)
+    expect(termLength('پم')).toBe(2)
+    expect(PLANT_WIDE_MIN_LENGTH).toBe(2)
+  })
+
+  it('offers to keep a code only on a plant-wide offline field the server could not answer', () => {
+    const base = { plantWide: true, onlineOnly: false, serverReachable: false, term: 'K-900', hits }
+    expect(offersPendingCode(base)).toBe(true)
+    expect(offersPendingCode({ ...base, plantWide: false })).toBe(false)
+    expect(offersPendingCode({ ...base, onlineOnly: true })).toBe(false)
+    expect(offersPendingCode({ ...base, serverReachable: true })).toBe(false)
+    expect(offersPendingCode({ ...base, term: 'K' })).toBe(false)
+  })
+
+  it('does not offer a code the tablet already holds as a row', () => {
+    const base = { plantWide: true, onlineOnly: false, serverReachable: false, hits }
+    expect(offersPendingCode({ ...base, term: 'p-104' })).toBe(false)
+    expect(offersPendingCode({ ...base, term: 'NFC 104' })).toBe(false)
+    expect(offersPendingCode({ ...base, term: 'P-10' })).toBe(true)
+  })
+
+  it('keeps a typed value as a code and a scanned one as a tag, both waiting for the server', () => {
+    expect(pendingAssetAnswer(' K-900 ', 'MANUAL')).toEqual({
+      type: 'asset', rawCode: 'K-900', resolution: 'AWAITING_IDENTIFICATION', captureMethod: 'MANUAL'
+    })
+    expect(pendingAssetAnswer('NFC-77', 'SCAN')).toEqual({
+      type: 'asset', rawTag: 'NFC-77', resolution: 'AWAITING_IDENTIFICATION', captureMethod: 'SCAN'
+    })
+    const kept = pendingAssetAnswer('K-900', 'MANUAL')
+    expect(isPendingAsset(kept)).toBe(true)
+    expect(isAssetBlank(kept)).toBe(false)
+    expect(assetDisplay(kept)).toBe('K-900 · در انتظار شناسایی')
+    expect(isPendingAsset({ type: 'asset', assetId: 4, code: 'P-104' })).toBe(false)
+    expect(isPendingAsset(null)).toBe(false)
   })
 })

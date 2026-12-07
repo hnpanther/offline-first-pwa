@@ -497,6 +497,17 @@ successful read. QR and barcode write the field directly. An asset scan stores t
 exact match. Several matches are not guessed. It does not check a chip serial and it does
 not use the round's asset matcher.
 
+**Plant-wide search (backend V56).** A field (or line column) whose `validation.onlineAssetSearchScope`
+is `ALL_ACTIVE` (`searchesWholePlant` in `utils/assetValue.ts`) searches every active asset in the
+plant **while the site server answers**, from two characters (`PLANT_WIDE_MIN_LENGTH`); one character
+keeps the field's own coverage. Its offline directory is **not** wider: `pullAssetDirectories` still
+downloads only the field's coverage, so the plant is never stored on the tablet. Offline, an
+`OFFLINE`-capture field searches that directory and the hint says so; a code of an asset outside it
+can still be recorded and is identified across the plant when it syncs. An online-only field says the
+site server is needed. A miss reads «تجهیز فعالی با این شناسه در کارخانه پیدا نشد» ("no active asset
+with this code in the plant") rather than the field-coverage message. The server decides acceptance on
+every write; nothing here widens what it accepts.
+
 **Line groups:** a form field of type `lines` is a list of rows. A lookup or asset column
 uses the same `capture` flag as a header field. An offline asset column is another
 directory, keyed `formId:groupKey:columnKey`, from the same assets URL with `column`.
@@ -911,6 +922,22 @@ the ceiling, if less — `OfflineSessionNotice` says when it will happen. Walked
 the backend stopped: 62 h without contact showed the warning, 73 h locked with the unsent round kept,
 and a clock 2 h behind the last contact locked with the clock message.
 
+### The second rule: the sign-in token's expiry (backend V55, issue R-13)
+
+The ceiling counts from the last answer, so a tablet that synced an hour ago never locks — even when
+the operator who signed in has gone home and the next shift records readings under their name. Backend
+V55 adds two fields to the same `offlineSession` block: `endAtTokenExpiry` (off by default) and
+`tokenGraceMinutes` (default 60, clamped to 0–720; `TOKEN_GRACE_MINUTES_BOUNDS`). Switched on, the
+session also locks `tokenGraceMinutes` after the token's `expiresAt` (server time), **online or not**.
+Online an expired token already ends the session; offline this is what ends it.
+
+`evaluateOfflineSession` takes both rules and the **earlier lock wins**; either may be on alone. The
+clock guard, the held-back lock over an open asset form and the sign-out that deletes nothing are the
+same. The warning appears 30 minutes before (`TOKEN_WARNING_WINDOW_MS`), «نشست شما ساعت … به پایان
+می‌رسد» ("your session ends at …"), and the login page says «زمان نشست شما به پایان رسید»
+("your session has ended") with the reason `offlineLockedToken`. A device that never received the
+fields never applies the rule.
+
 ## What an inbox pull does to offline work
 
 `mergeInboxIntoLocalSheets` is where every server-side lifecycle decision lands on the device.
@@ -1185,8 +1212,9 @@ it on «نشست‌های اپ موبایل» ("mobile app sessions").
 
 ### `pullBootstrap`
 
-Master data plus server-owned settings (the attachment ceilings, the scanning policies and, since
-backend V24, `deviceRetention` — see «How long a round stays on this device» above). All three
+Master data plus server-owned settings (the attachment ceilings, the scanning policies, since
+backend V24 `deviceRetention` — see «How long a round stays on this device» above — and since V28
+`offlineSession`, which gained `endAtTokenExpiry` and `tokenGraceMinutes` in V55). All three
 blocks land in one settings write. Staleness-gated:
 
 ```ts
@@ -1469,6 +1497,30 @@ single condition rather than a disjunction.
 from the server, so a marker still standing describes an opinion that no longer exists. Markers
 are also cleared outright when the server accepts the work. Both, not one — the reopen-and-continue
 path turns a delivered row back into a draft, which re-arms the gate for anything left behind.
+
+#### The asset card is the server's, whoever wins the answers (backend V57–V58)
+
+Each bundle entry carries an `assetCard`: criticality, operational status, live alarms, live
+maintenance needs, the condition and the last accepted rounds, with `asOf` — the server time it was
+read (backend `docs/log-sheets.md` §3, *The asset card beside each asset*). The merge copies it from
+the server's entry **even when the local answers win**, because it describes the asset, not this
+device's work; and drops it when the server sends none (an older server, or an asset deleted since).
+It is never sent back: `assetCard` is not in the sync payload (`logSheetSync.test.ts`). Offline the
+card is exactly as old as `asOf` says, and the card shows it as «به‌روز تا …» ("up to date as of …").
+
+On the fill page `AssetCardPanel` sits above the asset form, and `AssetAlarmChip` beside the asset in
+the list. `alarmedFields` marks each parameter with a live alarm — a restricted one from another unit
+included — with a warning icon beside the field. The condition is shown only when it is not `NORMAL`
+(`shownCondition`).
+
+**More history is online only.** «سوابق بیشتر» calls `GET /api/log-sheets/{id}/assets/{assetId}/history`
+with a keyset cursor and appends each page in memory; nothing of it is stored. `historyAvailability`
+answers `ready`, `offline` (the site server is unreachable — the panel says so) or `unsynced` (a
+round the server has not given an id yet, so there is no URL to ask). It is not offered when the card's
+`recentRounds` is an empty list — the server found nothing older — and still offered when the list is
+absent, because then the administrator set the count to 0 and the history is still there. A 403 (the
+round no longer names the asset, or is no longer the caller's) is shown as a refusal, not as an empty
+history.
 
 #### Decided inside the write
 

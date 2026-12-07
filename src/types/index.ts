@@ -184,6 +184,13 @@ export interface OfflineSessionPolicy {
   enabled: boolean
   /** Hours since the server last answered this session. 8–720. */
   hours: number
+  /**
+   * Backend V55 (issue R-13): also lock once the sign-in token has expired, online or not.
+   * Absent on a policy stored before V55, which reads as off.
+   */
+  endAtTokenExpiry?: boolean
+  /** Minutes past the token's `expiresAt` before that lock lands. 0–720. */
+  tokenGraceMinutes?: number
 }
 
 /** The three server settings the local purge reads. Hours, as the panel shows them. */
@@ -393,6 +400,81 @@ export interface LogSheetEntryData {
    * not in this map: these lines stay beside the parameter they describe.
    */
   previousReadings?: Record<string, string>
+  /**
+   * What the operator should know about this asset before writing its next reading (backend
+   * V57): criticality, the status it was last set to, live alarms and its last accepted rounds.
+   * Server-authoritative display, refreshed with the bundle and never sent back. Absent from a
+   * bundle sent by a server older than V57.
+   */
+  assetCard?: AssetCard
+}
+
+/** Worst live alarm on an asset; `NORMAL` when none is open. */
+export type AssetAlarmLevel = 'NORMAL' | 'WARNING' | 'DANGER'
+
+/**
+ * One live alarm on the asset card. `restricted` is an alarm raised in a unit this user may not
+ * see: the server sends the parameter and the severity only, so the operator reads with care
+ * without learning another unit's values or actions.
+ */
+export interface AssetCardAlarm {
+  fieldKey: string
+  fieldLabel?: string
+  severity?: 'WARNING' | 'DANGER'
+  restricted: boolean
+  alarmId?: number
+  state?: 'OPEN' | 'ACKNOWLEDGED'
+  /** Server time (epoch millis) the condition was first met. */
+  since?: number
+  lastValue?: string
+  expectedAction?: string
+}
+
+/** One accepted round of an asset, newest first; values already formatted by the server. */
+export interface AssetCardRound {
+  logSheetId: number
+  /** Server time (epoch millis) the round was accepted. */
+  acceptedAt: number
+  maxSeverity?: 'OK' | 'WARNING' | 'DANGER'
+  breachedFields?: string[]
+  values?: Record<string, string>
+}
+
+/** Effective asset condition (backend V58): suggested by the server or set by an engineer. */
+export type AssetConditionState = 'NORMAL' | 'MONITORING' | 'WARNING' | 'DANGER' | 'CRITICAL' | 'UNKNOWN'
+
+/**
+ * One live maintenance need (backend V58). `restricted` is a need raised in a unit this user may
+ * not see: type and priority only, so the operator knows the work is already reported.
+ */
+export interface AssetCardNeed {
+  typeLabel: string
+  priority?: 'LOW' | 'MEDIUM' | 'HIGH'
+  restricted: boolean
+  needId?: number
+  state?: 'OPEN' | 'IN_PROGRESS'
+  raisedAt?: number
+  description?: string
+}
+
+export interface AssetCard {
+  criticality?: 'CRITICAL' | 'IMPORTANT' | 'NORMAL'
+  operationalStatus?: string
+  alarmLevel: AssetAlarmLevel
+  alarms?: AssetCardAlarm[]
+  /** Absent when the administrator set the count to zero. */
+  recentRounds?: AssetCardRound[]
+  /** Absent from a server before V58. */
+  condition?: AssetConditionState
+  /** True when an engineer set the condition rather than the server suggesting it. */
+  conditionReviewed?: boolean
+  /** Live maintenance needs, most urgent first; absent when none. */
+  needs?: AssetCardNeed[]
+  /**
+   * Server time (epoch millis) the card was read. Offline, this is how old the picture is: an
+   * alarm may have opened or closed since. Absent from a server before the field was added.
+   */
+  asOf?: number
 }
 
 /** What an image/audio field stores in formData — ids only, never bytes. */

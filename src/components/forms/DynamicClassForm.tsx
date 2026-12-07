@@ -21,6 +21,7 @@ import { lookupParentCodes } from '@/utils/lookupParent'
 
 import { Box, IconButton, Popover, Typography, Alert } from '@mui/material'
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
+import WarningAmberIcon from '@mui/icons-material/WarningAmber'
 import { useMemo, useState } from 'react'
 import { Controller, useWatch } from 'react-hook-form'
 import type { Control, FieldErrors, RegisterOptions } from 'react-hook-form'
@@ -40,7 +41,7 @@ import { AssetFieldInput } from './AssetFieldInput'
 import { LineGroupInput } from './LineGroupInput'
 import { isLookupDataType, isLookupMulti, lookupChoices, lookupDisplayValue } from '@/utils/lookupValue'
 import { previousReadingText, showsPreviousReading } from '@/utils/previousReading'
-import { assetDisplay, isAssetBlank, isAssetDataType } from '@/utils/assetValue'
+import { assetDisplay, isAssetBlank, isAssetDataType, searchesWholePlant } from '@/utils/assetValue'
 import { isFieldValueBlank } from '@/utils/formDataValidation'
 import { identityScanConfig, scanFieldConfig } from '@/services/scan/scanFieldFill'
 import { formatCoordinate, parseCoordinate } from '@/services/device/geolocation'
@@ -331,6 +332,11 @@ interface DynamicClassFormProps {
    * not here.
    */
   previousReadings?: Record<string, string> | null
+  /**
+   * Parameters with a live alarm on this asset and its worst severity (backend V57 asset card).
+   * A mark beside the field, so the operator reads that value with care before typing it.
+   */
+  alarmedFields?: Record<string, 'WARNING' | 'DANGER'>
 }
 
 export interface SignatureContext {
@@ -413,7 +419,9 @@ function SignatureFieldWithVerdict({
 }
 
 /**
- * One small mark under a parameter. Today it holds the previous accepted reading.
+ * One small mark under a parameter: the previous accepted reading, the frozen band, and whether a
+ * live alarm is open on this parameter of this asset — the one fact that colours the mark itself,
+ * because it should be seen without opening anything.
  * Further facts about this parameter belong in the same popover, not as more text
  * in the field itself. An equipment catalogue belongs in the asset header.
  */
@@ -421,27 +429,34 @@ function ParameterInfo({
   readings,
   fieldKey,
   dataType,
-  band
+  band,
+  alarm
 }: {
   readings?: Record<string, string> | null
   fieldKey?: string
   dataType?: string
   /** Frozen warning and danger text. Only the read-only view passes it; while filling, the hint under the field already says it. */
   band?: string | null
+  alarm?: 'WARNING' | 'DANGER'
 }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
   const previous = showsPreviousReading(dataType) ? previousReadingText(readings, fieldKey) : undefined
   const bandText = band?.trim() ? band.trim() : undefined
-  if (!previous && !bandText) return null
+  if (!previous && !bandText && !alarm) return null
   return (
     <Box sx={{ display: 'flex', justifyContent: 'flex-start' }}>
       <IconButton
         size="small"
-        aria-label="اطلاعات این پارامتر"
+        aria-label={alarm ? 'آلارم باز و اطلاعات این پارامتر' : 'اطلاعات این پارامتر'}
+        data-parameter-alarm={alarm}
         onClick={event => setAnchor(event.currentTarget)}
-        sx={{ width: 36, height: 36, color: 'text.secondary' }}
+        sx={{
+          width: 36,
+          height: 36,
+          color: alarm === 'DANGER' ? 'error.main' : alarm === 'WARNING' ? 'warning.main' : 'text.secondary'
+        }}
       >
-        <InfoOutlinedIcon sx={{ fontSize: 18 }} />
+        {alarm ? <WarningAmberIcon sx={{ fontSize: 18 }} /> : <InfoOutlinedIcon sx={{ fontSize: 18 }} />}
       </IconButton>
       <Popover
         open={Boolean(anchor)}
@@ -451,6 +466,16 @@ function ParameterInfo({
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
       >
         <Box sx={{ px: 1.5, py: 1.25, maxWidth: 280 }}>
+          {alarm && (
+            <Typography
+              variant="body2"
+              fontWeight={600}
+              color={alarm === 'DANGER' ? 'error.main' : 'warning.main'}
+              sx={{ mb: bandText || previous ? 1 : 0 }}
+            >
+              {alarm === 'DANGER' ? 'آلارم خطر باز روی این پارامتر' : 'آلارم هشدار باز روی این پارامتر'}
+            </Typography>
+          )}
           {bandText && (
             <Box sx={{ mb: previous ? 1 : 0 }}>
               <Typography variant="caption" color="text.secondary" display="block">
@@ -493,7 +518,8 @@ export function DynamicClassForm({
   attachmentContext,
   signatureContext,
   formDefinitionId,
-  previousReadings
+  previousReadings,
+  alarmedFields
 }: DynamicClassFormProps) {
   // Memoised, and that is load-bearing rather than tidy: `DynamicFormField` watches an ARRAY of
   // names built from the gate plan, and react-hook-form keys its subscription effect on that
@@ -687,6 +713,7 @@ export function DynamicClassForm({
                 fieldKey={def.key}
                 dataType={def.dataType}
                 band={readOnlyBandText(def.dataType, def.validation)}
+                alarm={alarmedFields?.[def.key]}
               />
             </Box>
           )
@@ -771,6 +798,7 @@ export function DynamicClassForm({
                   formId={formDefinitionId}
                   fieldKey={def.key}
                   onlineOnly={def.validation?.capture !== 'OFFLINE'}
+                  plantWide={searchesWholePlant(def.validation)}
                   scan={readOnly ? undefined : identityScanConfig(def)}
                   value={f.value}
                   onChange={f.onChange}
@@ -918,7 +946,12 @@ export function DynamicClassForm({
             // twice and left it with no label at all.
             scan={readOnly ? undefined : (scanFieldConfig(def) ?? undefined)}
           />
-          <ParameterInfo readings={previousReadings} fieldKey={def.key} dataType={def.dataType} />
+          <ParameterInfo
+            readings={previousReadings}
+            fieldKey={def.key}
+            dataType={def.dataType}
+            alarm={alarmedFields?.[def.key]}
+          />
           </Box>
         )
       })}

@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
   CLOCK_SKEW_MS,
   DEFAULT_OFFLINE_SESSION_HOURS,
+  DEFAULT_TOKEN_GRACE_MINUTES,
+  TOKEN_WARNING_WINDOW_MS,
   clearSessionContact,
   currentOfflineSessionVerdict,
   evaluateOfflineSession,
@@ -11,7 +13,8 @@ import {
   markSessionStarted,
   normalizeOfflineSessionLimit,
   noteAuthenticatedContact,
-  resetOfflineSessionForTests
+  resetOfflineSessionForTests,
+  signOutNoticeForLock
 } from './offlineSession'
 import { recordServerTimeSample, resetServerClockForTests } from '@/services/clock/serverClock'
 import { isFillRoute, mayInterrupt } from '@/hooks/useOfflineSessionGuard'
@@ -48,10 +51,19 @@ describe('normalizeOfflineSessionLimit', () => {
   })
 
   it('reads the bootstrap block, and the switch only when exactly true', () => {
-    expect(normalizeOfflineSessionLimit({ limitEnabled: true, limitHours: 24 })).toEqual({ enabled: true, hours: 24 })
+    expect(normalizeOfflineSessionLimit({ limitEnabled: true, limitHours: 24 })).toEqual({
+      enabled: true,
+      hours: 24,
+      endAtTokenExpiry: false,
+      tokenGraceMinutes: DEFAULT_TOKEN_GRACE_MINUTES
+    })
     expect(normalizeOfflineSessionLimit({ limitEnabled: 'true', limitHours: 24 })?.enabled).toBe(false)
     expect(normalizeOfflineSessionLimit({ limitEnabled: 1, limitHours: 24 })?.enabled).toBe(false)
-    expect(normalizeOfflineSessionLimit('garbage')).toEqual({ enabled: false, hours: DEFAULT_OFFLINE_SESSION_HOURS })
+    expect(normalizeOfflineSessionLimit('garbage')).toMatchObject({
+      enabled: false,
+      hours: DEFAULT_OFFLINE_SESSION_HOURS,
+      endAtTokenExpiry: false
+    })
   })
 
   it('clamps the hours to a shift at least and a month at most; nonsense is the default, never zero', () => {
@@ -63,7 +75,22 @@ describe('normalizeOfflineSessionLimit', () => {
   })
 
   it('reads its own stored shape back the same', () => {
-    expect(normalizeOfflineSessionLimit({ enabled: true, hours: 48 })).toEqual({ enabled: true, hours: 48 })
+    const stored = { enabled: true, hours: 48, endAtTokenExpiry: true, tokenGraceMinutes: 0 }
+    expect(normalizeOfflineSessionLimit(stored)).toEqual(stored)
+  })
+
+  it('reads the V55 token rule only when exactly true, keeps a zero grace and clamps the rest', () => {
+    expect(normalizeOfflineSessionLimit({ endAtTokenExpiry: true, tokenGraceMinutes: 15 })).toMatchObject({
+      endAtTokenExpiry: true,
+      tokenGraceMinutes: 15
+    })
+    expect(normalizeOfflineSessionLimit({ endAtTokenExpiry: 'true' })?.endAtTokenExpiry).toBe(false)
+    expect(normalizeOfflineSessionLimit({ endAtTokenExpiry: 1 })?.endAtTokenExpiry).toBe(false)
+    expect(normalizeOfflineSessionLimit({ endAtTokenExpiry: true, tokenGraceMinutes: 0 })?.tokenGraceMinutes).toBe(0)
+    expect(normalizeOfflineSessionLimit({ endAtTokenExpiry: true, tokenGraceMinutes: -1 })?.tokenGraceMinutes).toBe(60)
+    expect(normalizeOfflineSessionLimit({ endAtTokenExpiry: true, tokenGraceMinutes: 99_999 })?.tokenGraceMinutes).toBe(720)
+    // A policy stored by a build before V55 has neither field: the rule is off.
+    expect(normalizeOfflineSessionLimit({ enabled: true, hours: 48 })?.endAtTokenExpiry).toBe(false)
   })
 })
 
@@ -95,11 +122,100 @@ describe('evaluateOfflineSession', () => {
     expect(evaluateOfflineSession(ON, T0, T0 + 72 * HOUR)).toMatchObject({ locked: true, reason: 'limit', remainingMs: 0 })
   })
 
+  it('says which rule a coming lock belongs to', () => {
+    expect(evaluateOfflineSession(ON, T0, T0 + 61 * HOUR)).toMatchObject({ locked: false, warn: true, reason: 'limit' })
+  })
+
   it('locks a clock set back before the last answer, beyond drift', () => {
     expect(evaluateOfflineSession(ON, T0, T0 - CLOCK_SKEW_MS).locked).toBe(false)
     expect(evaluateOfflineSession(ON, T0, T0 - CLOCK_SKEW_MS - 1)).toMatchObject({ locked: true, reason: 'clock' })
     // A flat battery that reset the clock to the epoch is the same case.
     expect(evaluateOfflineSession(ON, T0, 0)).toMatchObject({ locked: true, reason: 'clock' })
+  })
+})
+
+/**
+ * Backend V55, issue R-13: the session also ends when the sign-in token expires, offline too.
+ *
+ * The case it exists for: an operator signs in at 07:00 with an eight-hour token, the tablet syncs
+ * at 14:50, and at 15:30 the next shift picks it up in a dead zone. The ceiling counts from 14:50
+ * and stays open; this rule closes the session at 15:00 plus the grace.
+ */
+describe('the notice a lock leaves for the login page', () => {
+  it('names each reason, so the login page can say why', () => {
+    expect(signOutNoticeForLock('limit')).toBe('offlineLockedLimit')
+    expect(signOutNoticeForLock('clock')).toBe('offlineLockedClock')
+    expect(signOutNoticeForLock('token')).toBe('offlineLockedToken')
+  })
+})
+
+describe('the token-expiry lock', () => {
+  const TOKEN_ON = { enabled: false, hours: 72, endAtTokenExpiry: true, tokenGraceMinutes: 30 }
+  const SIGNED_IN = T0
+  const EXPIRES = T0 + 8 * HOUR
+  const MINUTE = 60_000
+
+  it('is off unless switched on, and needs the expiry of the token', () => {
+    expect(evaluateOfflineSession({ ...TOKEN_ON, endAtTokenExpiry: false }, SIGNED_IN, EXPIRES + 10 * HOUR, EXPIRES).locked).toBe(false)
+    expect(evaluateOfflineSession(TOKEN_ON, SIGNED_IN, EXPIRES + 10 * HOUR, null).locked).toBe(false)
+    expect(evaluateOfflineSession(TOKEN_ON, SIGNED_IN, EXPIRES + 10 * HOUR, Number.NaN).locked).toBe(false)
+  })
+
+  it('works without the ceiling and without a recorded contact', () => {
+    expect(evaluateOfflineSession(TOKEN_ON, null, EXPIRES + 30 * MINUTE, EXPIRES)).toMatchObject({ locked: true, reason: 'token' })
+  })
+
+  it('locks exactly at the expiry plus the grace, not before', () => {
+    expect(evaluateOfflineSession(TOKEN_ON, SIGNED_IN, EXPIRES + 30 * MINUTE - 1, EXPIRES).locked).toBe(false)
+    expect(evaluateOfflineSession(TOKEN_ON, SIGNED_IN, EXPIRES + 30 * MINUTE, EXPIRES)).toMatchObject({
+      locked: true,
+      reason: 'token',
+      lockAt: EXPIRES + 30 * MINUTE,
+      remainingMs: 0
+    })
+  })
+
+  it('a zero grace locks at the expiry itself', () => {
+    const noGrace = { ...TOKEN_ON, tokenGraceMinutes: 0 }
+    expect(evaluateOfflineSession(noGrace, SIGNED_IN, EXPIRES - 1, EXPIRES).locked).toBe(false)
+    expect(evaluateOfflineSession(noGrace, SIGNED_IN, EXPIRES, EXPIRES)).toMatchObject({ locked: true, reason: 'token' })
+  })
+
+  it('warns in the last half hour before its lock, not earlier', () => {
+    const lockAt = EXPIRES + 30 * MINUTE
+    expect(evaluateOfflineSession(TOKEN_ON, SIGNED_IN, lockAt - TOKEN_WARNING_WINDOW_MS - 1, EXPIRES).warn).toBe(false)
+    expect(evaluateOfflineSession(TOKEN_ON, SIGNED_IN, lockAt - TOKEN_WARNING_WINDOW_MS, EXPIRES)).toMatchObject({
+      locked: false,
+      warn: true,
+      reason: 'token'
+    })
+  })
+
+  it('a recent sync does not keep an expired token alive — the case the rule exists for', () => {
+    const both = { ...TOKEN_ON, enabled: true, hours: 72 }
+    const syncedAt = EXPIRES - 10 * MINUTE
+    expect(evaluateOfflineSession(both, syncedAt, EXPIRES + 30 * MINUTE, EXPIRES)).toMatchObject({ locked: true, reason: 'token' })
+  })
+
+  it('the earlier of the two rules wins', () => {
+    const both = { ...TOKEN_ON, enabled: true, hours: 8 }
+    // Contact two hours before the token was issued: the ceiling (T0 - 2h + 8h) lands first.
+    const contact = SIGNED_IN - 2 * HOUR
+    expect(evaluateOfflineSession(both, contact, SIGNED_IN + 6 * HOUR, EXPIRES)).toMatchObject({ locked: true, reason: 'limit' })
+  })
+
+  it('a clock set back locks under the token rule too, since it would stretch it', () => {
+    expect(evaluateOfflineSession(TOKEN_ON, SIGNED_IN, SIGNED_IN - CLOCK_SKEW_MS - 1, EXPIRES)).toMatchObject({
+      locked: true,
+      reason: 'clock'
+    })
+  })
+
+  it('the current verdict reads the token expiry it is given', async () => {
+    // The device clock is right (no offset measured): server time is device time.
+    await markSessionStarted(EXPIRES - MINUTE)
+    const verdict = await currentOfflineSessionVerdict(TOKEN_ON, EXPIRES + 31 * MINUTE, EXPIRES)
+    expect(verdict).toMatchObject({ locked: true, reason: 'token' })
   })
 })
 
