@@ -24,7 +24,7 @@ import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined'
 import { useMemo, useState } from 'react'
 import { Controller, useWatch } from 'react-hook-form'
 import type { Control, FieldErrors, RegisterOptions } from 'react-hook-form'
-import { DynamicFormField } from './DynamicFormField'
+import { DynamicFormField, FieldHelp } from './DynamicFormField'
 import { AttachmentFieldInput } from './AttachmentFieldInput'
 import { SignatureFieldInput } from './SignatureFieldInput'
 import {
@@ -98,6 +98,7 @@ function toFormField(def: FieldDefinition, nameOverride?: string): FormField {
     unit: def.unit,
     options: normalizeFieldOptions(def.validation?.options),
     helperText: helperParts.length > 0 ? helperParts.join(' · ') : undefined,
+    helpText: def.helpText,
     allowCustom: def.validation?.allowCustom === true
   }
 }
@@ -526,7 +527,8 @@ export function DynamicClassForm({
 
           if (isSignatureDataType(def.dataType) && attachmentContext) {
             return (
-              <Box key={def.key} sx={{ py: 1.25, px: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}>
+              <FieldHelp key={def.key} id={def.key} helpText={def.helpText}>
+              <Box sx={{ py: 1.25, px: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}>
                 <SignatureFieldWithVerdict
                   def={def}
                   fields={sorted}
@@ -540,13 +542,15 @@ export function DynamicClassForm({
                   onChange={() => {}}
                 />
               </Box>
+              </FieldHelp>
             )
           }
 
           const readOnlyKind = attachmentKindForDataType(def.dataType)
           if (readOnlyKind && hasAttachmentOwner(attachmentContext)) {
             return (
-              <Box key={def.key} sx={{ py: 1.25, px: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}>
+              <FieldHelp key={def.key} id={def.key} helpText={def.helpText}>
+              <Box sx={{ py: 1.25, px: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}>
                 <AttachmentFieldInput
                   kind={readOnlyKind}
                   label={def.label}
@@ -561,12 +565,14 @@ export function DynamicClassForm({
                   onChange={() => {}}
                 />
               </Box>
+              </FieldHelp>
             )
           }
 
           if (isLocationDataType(def.dataType)) {
             return (
-              <Box key={def.key} sx={{ py: 1.25, px: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}>
+              <FieldHelp key={def.key} id={def.key} helpText={def.helpText}>
+              <Box sx={{ py: 1.25, px: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}>
                 <LocationFieldInput
                   label={def.label}
                   value={rawValue}
@@ -574,6 +580,7 @@ export function DynamicClassForm({
                   readOnly
                 />
               </Box>
+              </FieldHelp>
             )
           }
 
@@ -581,7 +588,8 @@ export function DynamicClassForm({
           // as `[object Object]`. The same table used while filling shows each parameter.
           if (def.dataType === 'lines') {
             return (
-              <Box key={def.key} sx={{ py: 1.25, px: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}>
+              <FieldHelp key={def.key} id={def.key} helpText={def.helpText}>
+              <Box sx={{ py: 1.25, px: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}>
                 <LineGroupInput
                   label={def.label}
                   formId={formDefinitionId}
@@ -594,6 +602,7 @@ export function DynamicClassForm({
                   onChange={() => {}}
                 />
               </Box>
+              </FieldHelp>
             )
           }
 
@@ -635,6 +644,16 @@ export function DynamicClassForm({
                 {def.label}
                 {def.required ? ' *' : ''}
               </Typography>
+              {def.helpText ? (
+                <Typography
+                  component="p"
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{ whiteSpace: 'pre-line', mb: 0.75 }}
+                >
+                  {def.helpText}
+                </Typography>
+              ) : null}
               <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 2, flexWrap: 'wrap' }}>
                 <Typography
                   variant="body1"
@@ -689,8 +708,8 @@ export function DynamicClassForm({
         // device's own copy of its list, or takes a code when the list is not here.
         if (isLookupDataType(def.dataType)) {
           return (
+            <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
             <Controller
-              key={fieldName}
               name={fieldName}
               control={control}
               rules={rules}
@@ -709,13 +728,14 @@ export function DynamicClassForm({
                 />
               )}
             />
+            </FieldHelp>
           )
         }
 
         if (def.dataType === 'lines') {
           return (
+            <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
             <Controller
-              key={fieldName}
               name={fieldName}
               control={control}
               rules={rules}
@@ -734,13 +754,14 @@ export function DynamicClassForm({
                 />
               )}
             />
+            </FieldHelp>
           )
         }
 
         if (isAssetDataType(def.dataType)) {
           return (
+            <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
             <Controller
-              key={fieldName}
               name={fieldName}
               control={control}
               rules={rules}
@@ -757,6 +778,7 @@ export function DynamicClassForm({
                 />
               )}
             />
+            </FieldHelp>
           )
         }
 
@@ -764,8 +786,8 @@ export function DynamicClassForm({
         // rather than a scalar, and both are captured from the device rather than typed.
         if (isLocationDataType(def.dataType)) {
           return (
+            <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
             <Controller
-              key={fieldName}
               name={fieldName}
               control={control}
               rules={rules}
@@ -779,13 +801,14 @@ export function DynamicClassForm({
                 />
               )}
             />
+            </FieldHelp>
           )
         }
 
         if (isDateTimeDataType(def.dataType)) {
           return (
+            <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
             <Controller
-              key={fieldName}
               name={fieldName}
               control={control}
               rules={rules}
@@ -800,6 +823,7 @@ export function DynamicClassForm({
                 />
               )}
             />
+            </FieldHelp>
           )
         }
 
@@ -807,8 +831,8 @@ export function DynamicClassForm({
         // would hand the operator a camera for a field that wants a pen.
         if (isSignatureDataType(def.dataType) && attachmentContext) {
           return (
+            <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
             <Controller
-              key={fieldName}
               name={fieldName}
               control={control}
               rules={rules}
@@ -829,21 +853,24 @@ export function DynamicClassForm({
                 </Box>
               )}
             />
+            </FieldHelp>
           )
         }
 
         const attachmentKind = attachmentKindForDataType(def.dataType)
         if ((isSignatureDataType(def.dataType) || attachmentKind) && !hasAttachmentOwner(attachmentContext)) {
           return (
-            <Alert key={fieldName} severity="info">
+            <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
+            <Alert severity="info">
               برای ثبت «{def.label}» ابتدا پیش‌نویس را ذخیره کنید.
             </Alert>
+            </FieldHelp>
           )
         }
         if (attachmentKind && hasAttachmentOwner(attachmentContext)) {
           return (
+            <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
             <Controller
-              key={fieldName}
               name={fieldName}
               control={control}
               rules={rules}
@@ -865,6 +892,7 @@ export function DynamicClassForm({
                 </Box>
               )}
             />
+            </FieldHelp>
           )
         }
 

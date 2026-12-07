@@ -82,6 +82,8 @@ export interface LineColumn {
   dataType: string
   required?: boolean
   followsParameter?: boolean
+  /** Operator hint for this column. Plain text; omitted when the column has none. */
+  helpText?: string
   /** Column rules. Not a full field validation: a column cannot contain another group. */
   validation?: {
     lookupList?: string
@@ -309,6 +311,8 @@ export interface FieldDefinition extends SyncableRecord {
   label: string         // display label — e.g. "دمای خروجی"
   dataType: FieldDataType
   unit?: string
+  /** Operator hint frozen with the definition. Omitted when the field has none. */
+  helpText?: string
   required: boolean
   validation?: FieldValidation
   order: number         // display order within the class (0-based)

@@ -12,9 +12,10 @@ import {
   FormLabel,
   Box,
   InputAdornment,
-  IconButton
+  IconButton,
+  Typography
 } from '@mui/material'
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Controller, useWatch, type Control, type RegisterOptions, type ControllerRenderProps } from 'react-hook-form'
 import type { FormField } from '@/types'
 import { normalizeFieldOptions } from '@/utils/fieldOptions'
@@ -236,7 +237,7 @@ function NumericFieldInput({
   )
 }
 
-export function DynamicFormField({
+function DynamicFormFieldBody({
   field,
   control,
   error,
@@ -597,4 +598,48 @@ export function DynamicFormField({
         </Box>
       )
   }
+}
+
+/**
+ * Plain-text hint beside a control. The validation message stays a separate element:
+ * the hint is not a FormHelperText. Absent text renders the control alone.
+ */
+export function FieldHelp({
+  id,
+  helpText,
+  children
+}: {
+  id: string
+  helpText?: string | null
+  children: ReactNode
+}) {
+  if (!helpText) {
+    return <>{children}</>
+  }
+  const hintId = `${id.replace(/[^A-Za-z0-9_-]/g, '_')}-hint`
+  return (
+    <Box>
+      <Typography
+        id={hintId}
+        component="p"
+        variant="caption"
+        color="text.secondary"
+        sx={{ whiteSpace: 'pre-line', mb: 0.5 }}
+      >
+        {helpText}
+      </Typography>
+      <Box role="group" aria-describedby={hintId}>
+        {children}
+      </Box>
+    </Box>
+  )
+}
+
+/** The hint sits outside the control so a validation error stays its own element. */
+export function DynamicFormField(props: Parameters<typeof DynamicFormFieldBody>[0]) {
+  return (
+    <FieldHelp id={props.field.name} helpText={props.field.helpText}>
+      <DynamicFormFieldBody {...props} />
+    </FieldHelp>
+  )
 }

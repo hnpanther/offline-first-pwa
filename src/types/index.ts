@@ -96,6 +96,8 @@ export interface FormField {
   unit?: string
   defaultValue?: unknown
   helperText?: string
+  /** Operator hint. Not the unit line (`helperText`) and not a validation error. */
+  helpText?: string
   /** A choice field that accepts a typed answer outside `options` — `validation.allowCustom`. */
   allowCustom?: boolean
 }

@@ -193,11 +193,33 @@ export function LineGroupInput({
                       : columns.map(column => (
                         <Box component="td" key={column.key}>
                           {parameterReadingText(column.dataType, row[column.key])}
+                          {column.helpText ? (
+                            <Typography
+                              id={`line-help-${row.rowId}-${column.key}`}
+                              component="p"
+                              variant="caption"
+                              color="text.secondary"
+                              sx={{ whiteSpace: 'pre-line', display: 'block' }}
+                            >
+                              {column.helpText}
+                            </Typography>
+                          ) : null}
                         </Box>
                       ))}
                     {assetParameters && extraColumns.map(column => (
                       <Box component="td" key={column.key}>
                         {parameterReadingText(column.dataType, row[column.key])}
+                        {column.helpText ? (
+                          <Typography
+                            id={`line-help-${row.rowId}-${column.key}`}
+                            component="p"
+                            variant="caption"
+                            color="text.secondary"
+                            sx={{ whiteSpace: 'pre-line', display: 'block' }}
+                          >
+                            {column.helpText}
+                          </Typography>
+                        ) : null}
                       </Box>
                     ))}
                     {assetParameters && (
@@ -488,7 +510,28 @@ function ParameterReading({
   )
 }
 
-function ColumnCell({
+function ColumnCell(props: Parameters<typeof ColumnCellBody>[0]) {
+  if (!props.column.helpText) {
+    return <ColumnCellBody {...props} />
+  }
+  const hintId = `line-help-${props.row.rowId}-${props.column.key}`
+  return (
+    <Box role="group" aria-describedby={hintId}>
+      <ColumnCellBody {...props} />
+      <Typography
+        id={hintId}
+        component="p"
+        variant="caption"
+        color="text.secondary"
+        sx={{ whiteSpace: 'pre-line' }}
+      >
+        {props.column.helpText}
+      </Typography>
+    </Box>
+  )
+}
+
+function ColumnCellBody({
   column, row, formId, fieldKey, attachmentContext, readOnly, onCell
 }: {
   column: LineColumn

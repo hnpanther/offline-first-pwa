@@ -1967,6 +1967,10 @@ The legacy history route still serves its newest-first array to older tablets. T
 reads and writes it in batches of 50. New PWA installations require the updated backend.
 The catalog loads linked units, active fields, latest schema versions and referenced lookup
 lists in batches. Only new or changed field definitions need a new schema version.
+An optional `helpText` on a field or a line column rides in that snapshot. It is plain text
+shown beside the control. A draft keeps the hint it opened with; changing the hint later
+publishes a new version and does not rewrite the open draft. Absent means the property is
+omitted, so an older snapshot still matches.
 
 ## Filtered rounds
 

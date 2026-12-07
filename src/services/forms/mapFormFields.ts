@@ -11,6 +11,7 @@ export interface FormFieldSnapshotDto {
   label: string
   dataType: string
   unit?: string | null
+  helpText?: string | null
   required?: boolean
   validation?: FieldDefinition['validation']
   order?: number | null
@@ -32,6 +33,7 @@ export function mapFormFieldSnapshot(dto: FormFieldSnapshotDto, index = 0): Fiel
     label: dto.label,
     dataType: (dto.dataType ?? 'text') as FieldDataType,
     unit: dto.unit ?? undefined,
+    helpText: dto.helpText ?? undefined,
     required: dto.required === true,
     validation: dto.validation,
     order: typeof dto.order === 'number' ? dto.order : index,
@@ -66,7 +68,8 @@ export function formSchemaEvidence(row: Pick<LocalFormSubmission,
   return { legacyFields: row.fieldDefinitionsSnapshot?.map(field => ({
     id: /^\d+$/.test(field.id) ? field.id : undefined,
     key: field.key, label: field.label, dataType: field.dataType,
-    unit: field.unit, required: field.required, validation: field.validation,
+    unit: field.unit, ...(field.helpText ? { helpText: field.helpText } : {}),
+    required: field.required, validation: field.validation,
     order: field.order, version: field.version
   })) }
 }
