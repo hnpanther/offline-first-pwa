@@ -36,14 +36,14 @@ marked `Fixed` with the commit, not deleted.
 | [D-01](#d-01--nothing-limits-the-rate-of-login-attempts-medium) | Medium | Deployment | Nothing limits the rate of sign-in attempts | **Fixed in 1.0.2** |
 | [D-02](#d-02--no-hsts-lowmedium) | Low–Medium | Deployment | No HSTS | **Fixed in 1.0.2** |
 | [D-03](#d-03--the-cipher-list-is-nginxs-default-low) | Low | Deployment | Default cipher list (CBC on TLS 1.2) | **Fixed in 1.0.2** |
-| [D-04](#d-04--the-upstream-is-clear-text-when-the-hosts-differ-medium-conditional) | Medium (conditional) | Deployment | nginx → backend is clear text across hosts | Open — a firewall rule on the backend host |
+| [D-04](#d-04--the-upstream-is-clear-text-when-the-hosts-differ-medium-conditional) | Medium (conditional) | Deployment | nginx → backend is clear text across hosts | **Administrator check** ([administrator checklist](deployment.md#administrator-checklist)) — a firewall rule on the backend host |
 | [D-05](#d-05--body-size-disagrees-with-the-backend-low) | Low | Deployment | Body size disagrees with the backend | **Fixed (2026-11-22)** — both 64 MB, documented as a pair |
 | [D-06](#d-06--pinned-by-tag-default-tag-latest-low) | Low | Deployment | Base pinned by tag; compose defaults to `latest` | **Fixed in 1.0.2** |
-| [D-07](#d-07--the-cas-private-key-is-the-root-of-trust-for-every-tablet-info) | Info → **High on the server** | Deployment | The CA's private key | **Open — found on the PWA server** by the security unit (report 6-4) |
+| [D-07](#d-07--the-cas-private-key-is-the-root-of-trust-for-every-tablet-info) | Info → **High on the server** | Deployment | The CA's private key | **Administrator check** ([administrator checklist](deployment.md#administrator-checklist)) — found on the PWA server by the security unit (report 6-4); remove it there |
 | [D-08](#d-08--modules-and-packages-the-site-never-uses-low) | Low | Deployment | nginx modules and packages the site never uses | **Fixed in 1.0.2** |
 | [D-09](#d-09--nginx-logs-are-lost-whenever-the-container-is-re-created-medium) | Medium | Deployment | nginx logs are lost whenever the container is re-created | **Fixed in 1.0.3** |
-| [D-10](#d-10--the-csp-may-block-the-qr-and-barcode-decoder-in-the-browser-high-unverified) | **High** | Deployment / Bug | The CSP had no `'wasm-unsafe-eval'`: QR and barcode scanning failed in the browser delivery | **Confirmed 2026-11-19; fixed in the next image (1.0.4) — retest pending** |
-| [D-11](#d-11--systemd-and-winsw-nginx-send-no-security-headers-medium) | Medium | Deployment | systemd / WinSW nginx configs send no security headers (no CSP) | Open |
+| [D-10](#d-10--the-csp-may-block-the-qr-and-barcode-decoder-in-the-browser-high-unverified) | **High** | Deployment / Bug | The CSP had no `'wasm-unsafe-eval'`: QR and barcode scanning failed in the browser delivery | **Confirmed 2026-11-19; fixed in the next image (1.0.4)** — the retest is an **administrator check** ([administrator checklist](deployment.md#administrator-checklist)) |
+| [D-11](#d-11--systemd-and-winsw-nginx-send-no-security-headers-medium) | Medium | Deployment | systemd / WinSW nginx configs send no security headers (no CSP) | **Administrator check** ([administrator checklist](deployment.md#administrator-checklist)) — include `security-headers.conf` |
 
 **Status on 2026-11-17.** `mfdcs-pwa:1.0.2` is built and verified (`docker/DEPLOY.md` § "Verified
 on 2026-11-17"). It closes D-01, D-02, D-03, D-06 and D-08. **No application code changed** — the
@@ -969,3 +969,37 @@ submit of this form is in progress…"). Test: `services/sync/formDraftDiscard.t
 warnings in `FormFillPage`. Both are intended: the user dependency reloads the page for a different
 session, and the generation counter is what invalidates an in-flight load. They are now marked as
 such, and lint passes.
+
+### Verification on 2026-12-06 (December 6 review)
+
+`tsc --noEmit`, `npm run lint` and all 1,705 Vitest cases (14 skipped fixture cases) passed. The
+production build passed, and the generated `sw.js` answers `SKIP_WAITING`. The paired backend suite
+passed all 3,125 tests, V49 included. Not run: a physical Android tablet, the update notice on a
+live nginx deployment, and an offline round trip with the site server disconnected. Run them
+before release.
+
+## December 7 implementation
+
+The tablet half of priorities 1 to 9 from the December 6 review. The backend half and the overall
+table are in the [paired register](../../backend-offline-first/docs/issue.md#december-7-implementation).
+Nothing was committed.
+
+- **R-25, a re-minted attachment id.** `utils/attachmentReference.ts` replaces one id and keeps
+  the answer's shape: the captured row and column of a repeating group, a signature's signer and
+  hashes, and legacy lists and scalars. `remintTakenAttachment` uses it for rounds and filings
+  alike, and parks the file with its bytes when no answer names it
+  (`ATTACHMENT_REFERENCE_NOT_FOUND_MESSAGE`). Tests: `attachmentReference.test.ts`,
+  `attachmentIdTaken.test.ts`.
+- **R-21, the idle tick.** `localWorkVersion` counts writes to the work stores, and the backlog
+  report skips a tick that wrote nothing until the session changes, a local deadline passes or the
+  hourly resend is due. NFC enrichment reads a round's assets by key. Tests:
+  `localWorkVersion.test.ts`, `undelivered.test.ts`.
+- **The app build (backend V52).** `__APP_VERSION__` is set by `vite.config.ts` and sent with the
+  backlog report; a new build reports once. The panel shows it beside the session. Test:
+  `undelivered.test.ts`.
+- **A forced password change (backend R-12).** The tablet needs no change: the login refusal (403,
+  `PASSWORD_CHANGE_REQUIRED`) carries its Persian message, and the sign-in page shows it.
+
+### Verification on 2026-12-07
+
+`npx vitest run`: 1,720 passed, 14 skipped, none failed. `npx tsc -b` and `npm run lint` are clean. `npm run build` succeeds and stamps the build `1.0.0+20261207.0406`, the value the backlog report now sends as `appVersion`. Not run live against a tablet; the PIN idle lock (R-13), clearing a round by hand (roadmap §42) and excusing a missed round (roadmap §47) wait for a product decision.

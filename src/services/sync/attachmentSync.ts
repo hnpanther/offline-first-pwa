@@ -16,7 +16,6 @@ import { getSessionUserId } from '@/services/auth/sessionContext'
 import { isAttachmentUploadableByUser, isVoidedSubmission } from '@/utils/attachmentOwnership'
 import { isFormSubmissionOutboundOwnedByUser } from '@/services/storage/formSubmissions'
 import {
-  ATTACHMENT_ID_TAKEN_MESSAGE,
   isAttachmentIdTaken,
   remintTakenAttachment
 } from '@/services/sync/attachmentIdTaken'
@@ -345,17 +344,17 @@ async function isRefusedVoidEvidence(attachment: LocalAttachment, err: unknown):
 
 /**
  * The server holds this id for somebody else's file (issue P-06): re-mint it and upload again at
- * once — the one retry. When the rule is not to re-mint (done once already, or the round can no
- * longer carry a new reference), the row is parked with its reason: retrying the same id can
- * only meet the same answer.
+ * once — the one retry. When the rule is not to re-mint (done once already, the owner can no
+ * longer carry a new reference, or no answer names the file), the row is parked with its reason:
+ * retrying the same id can only meet the same answer.
  */
 async function answerTakenId(
   attachment: LocalAttachment,
   signal?: AbortSignal
 ): Promise<UploadOutcome> {
-  const reminted = await remintTakenAttachment(attachment)
-  if (reminted) return uploadOne(reminted, signal)
-  await markAttachmentFailed(attachment.id, ATTACHMENT_ID_TAKEN_MESSAGE, true, 409)
+  const outcome = await remintTakenAttachment(attachment)
+  if (outcome.kind === 'reminted') return uploadOne(outcome.attachment, signal)
+  await markAttachmentFailed(attachment.id, outcome.reason, true, 409)
   return 'failed'
 }
 

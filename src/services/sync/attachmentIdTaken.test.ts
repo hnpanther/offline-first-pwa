@@ -5,9 +5,14 @@ import { db } from '@/services/storage/db'
 import { getLogSheet, saveLogSheet } from '@/services/storage'
 import { saveAttachment } from '@/services/storage/attachments'
 import { syncPendingAttachments } from '@/services/sync/attachmentSync'
-import { ATTACHMENT_ID_TAKEN, ATTACHMENT_ID_TAKEN_MESSAGE } from '@/services/sync/attachmentIdTaken'
+import {
+  ATTACHMENT_ID_TAKEN,
+  ATTACHMENT_ID_TAKEN_MESSAGE,
+  ATTACHMENT_REFERENCE_NOT_FOUND_MESSAGE,
+  remintTakenAttachment
+} from '@/services/sync/attachmentIdTaken'
 import { toBatchPayload } from '@/services/sync/logSheetSync'
-import type { LocalAttachment, LogSheet } from '@/types'
+import type { LocalAttachment, LocalFormSubmission, LogSheet } from '@/types'
 
 const uploadAttachment = vi.fn()
 vi.mock('@/services/api', () => ({
@@ -215,5 +220,80 @@ describe('an id somebody else already used (P-06)', () => {
     expect(row).toMatchObject({ id: OLD_ID, syncStatus: 'failed', failedStatus: 409 })
     expect(row.permanentFailure).toBeUndefined()
     expect(row.idRemintedFrom).toBeUndefined()
+  })
+})
+
+describe('the answer keeps its shape when a taken id is re-minted (R-25)', () => {
+  it('keeps the signer, time and hashes of a round-level signature', async () => {
+    const signature = {
+      type: 'signature', ids: [OLD_ID], signedByUserId: 7, signedAt: NOW - 5_000,
+      answersHash: 'abc', hashAlgo: 'SHA-256'
+    }
+    await saveLogSheet(round({ sheetFormData: { approval: signature } }))
+    await saveAttachment(photo({ assetId: undefined, fieldKey: 'approval' }))
+    uploadAttachment.mockRejectedValueOnce(taken()).mockResolvedValueOnce({})
+
+    await syncPendingAttachments()
+
+    const newId = (await only()).id
+    expect((await getLogSheet(LOCAL_ID))!.sheetFormData).toEqual({ approval: { ...signature, ids: [newId] } })
+  })
+
+  it('parks the file, bytes kept, when no answer names it any more', async () => {
+    const sheet = round()
+    sheet.entries[0].formData = { temp: 41 }
+    await saveLogSheet(sheet)
+    await saveAttachment(photo())
+    uploadAttachment.mockRejectedValue(taken())
+
+    await syncPendingAttachments()
+
+    expect(uploadAttachment).toHaveBeenCalledTimes(1)
+    const parked = await only()
+    expect(parked).toMatchObject({
+      id: OLD_ID,
+      syncStatus: 'failed',
+      permanentFailure: true,
+      failedStatus: 409,
+      syncError: ATTACHMENT_REFERENCE_NOT_FOUND_MESSAGE
+    })
+    expect(parked.blob).toBeDefined()
+    expect((await getLogSheet(LOCAL_ID))!.entries[0].formData).toEqual({ temp: 41 })
+  })
+
+  it('re-mints a photo in one cell of a repeating form row and leaves every other row and cell alone', async () => {
+    const FORM_LOCAL = 'form-local-1'
+    const SIBLING = '33333333-3333-4333-8333-333333333333'
+    const rows = [
+      { rowId: 'r1', photo: { type: 'attachment', ids: [SIBLING, OLD_ID] }, note: 'نشتی' },
+      { rowId: 'r2', photo: { type: 'attachment', ids: [SIBLING] }, note: 'سالم' }
+    ]
+    await db.formSubmissions.put({
+      id: FORM_LOCAL, localId: FORM_LOCAL, formDefinitionId: '10', status: 'draft', syncStatus: 'pending',
+      serverStatus: 'DRAFT', serverId: '90', createdByUserId: USER,
+      formData: { lines: rows, summary: 'متن' }, createdAt: NOW - 600_000, updatedAt: NOW - 600_000
+    } as unknown as LocalFormSubmission)
+    const file = photo({
+      logSheetLocalId: undefined, logSheetServerId: undefined, assetId: undefined,
+      formSubmissionLocalId: FORM_LOCAL, formSubmissionId: '90', fieldKey: 'lines',
+      lineRowId: 'r1', lineColumnKey: 'photo'
+    })
+    await saveAttachment(file)
+
+    const outcome = await remintTakenAttachment(file, NOW)
+
+    expect(outcome.kind).toBe('reminted')
+    const newId = outcome.kind === 'reminted' ? outcome.attachment.id : ''
+    // As a restart would find it: the new row is queued with the same bytes, the old one is gone.
+    expect(await db.attachments.get(OLD_ID)).toBeUndefined()
+    expect(await db.attachments.get(newId)).toMatchObject({
+      idRemintedFrom: OLD_ID, syncStatus: 'pending', lineRowId: 'r1', lineColumnKey: 'photo'
+    })
+    const form = await db.formSubmissions.get(FORM_LOCAL)
+    expect(form?.formData).toEqual({
+      lines: [{ ...rows[0], photo: { type: 'attachment', ids: [SIBLING, newId] } }, rows[1]],
+      summary: 'متن'
+    })
+    expect(form?.locallyEditedAt).toBe(NOW)
   })
 })

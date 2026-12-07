@@ -6,6 +6,7 @@ import { resolveLocalWorkOwner } from '@/utils/logSheetLocalData'
 import type { LogSheetEntryData } from '@/types'
 import { hasEntryFormData } from '@/utils/entryTimestamps'
 import { deviceServerUrl } from '@/services/settings/deliveryServerUrl'
+import { localWorkVersionMiddleware } from './localWorkVersion'
 
 const DB_NAME = 'offline-pwa-db'
 
@@ -329,6 +330,10 @@ class AppDatabase extends Dexie {
       formSubmissions: 'id, localId, serverId, formDefinitionId, status, syncStatus, createdByUserId, createdAt',
       formAssetDirectory: 'id, formId'
     })
+
+    // Counts writes to the operator's work so the backlog report can skip a tick that changed
+    // nothing (issue R-21). Observes only; every write goes through unchanged.
+    this.use(localWorkVersionMiddleware)
   }
 }
 

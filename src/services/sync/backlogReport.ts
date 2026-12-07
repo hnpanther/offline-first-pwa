@@ -17,6 +17,8 @@ import { reportSyncBacklog } from '@/services/api'
 import { computeUndeliveredBacklog, latestEditMarker, isRefusalHeldByServer, type UndeliveredBacklog } from '@/services/sync/undelivered'
 import type { LogSheet } from '@/types'
 import { serverNow } from '@/services/clock/serverClock'
+import { localWorkVersion } from '@/services/storage/localWorkVersion'
+import { APP_VERSION } from '@/services/pwa/appVersion'
 
 const META_KEY = 'lastBacklogReport'
 const RESEND_AFTER_MS = 60 * 60 * 1000
@@ -33,12 +35,57 @@ interface StoredReport {
    * from operator 1, nothing was sent, and the panel showed «گزارش نشده» for their session.
    */
   session?: string
+  /** The build that sent it: a new build reports once, so the panel sees the update. */
+  appVersion?: string
 }
 
 /** Identifies the signed-in session without storing any part of its token. */
 async function currentSessionKey(): Promise<string | null> {
   const session = await getAuthSession()
   return session ? `${session.username}:${session.expiresAt}` : null
+}
+
+/**
+ * What the last rebuild saw (issue R-21). Until local work is written again, the session changes,
+ * or `recheckAt` is reached, a rebuild would read every round and six stores to arrive at the same
+ * answer. That happened on every 30 s tick. Kept in memory only, so a restart rebuilds once.
+ */
+interface ComputedState {
+  session: string
+  version: number
+  /** Device time of the next deadline that can change the count, or the hourly resend. */
+  recheckAt: number
+}
+
+let lastComputed: ComputedState | null = null
+
+function nothingCouldHaveChanged(session: string, version: number, now: number): boolean {
+  return lastComputed != null &&
+    lastComputed.session === session &&
+    lastComputed.version === version &&
+    now < lastComputed.recheckAt
+}
+
+/**
+ * The undelivered count also moves with time alone: a draft with edits becomes undelivered when its
+ * deadline passes. So the next rebuild is due at the earliest deadline still ahead, converted from
+ * server time to this device's clock, or at the hourly resend after the last report.
+ */
+function rememberComputed(session: string, version: number, now: number, rounds: LogSheet[],
+  reportedAt: number): void {
+  const serverTime = serverNow(now)
+  let recheckAt = reportedAt + RESEND_AFTER_MS
+  for (const round of rounds) {
+    if (round.dueAt != null && round.dueAt > serverTime) {
+      recheckAt = Math.min(recheckAt, now + (round.dueAt - serverTime))
+    }
+  }
+  lastComputed = { session, version, recheckAt }
+}
+
+/** Test seam: forget what the last rebuild saw. */
+export function resetBacklogReportMemo(): void {
+  lastComputed = null
 }
 
 async function lastReport(): Promise<StoredReport | null> {
@@ -91,25 +138,33 @@ export async function reportUndeliveredBacklogIfChanged(
 ): Promise<boolean> {
   const sessionKey = await currentSessionKey()
   if (!sessionKey) return false
-  const backlog = sheets
-    ? computeUndeliveredBacklog(sheets, serverNow(now))
-    : await currentUndeliveredBacklog(now)
+  // Read before anything else: a write during this pass moves it, so the next tick looks again.
+  const version = localWorkVersion()
+  if (nothingCouldHaveChanged(sessionKey, version, now)) return false
+
+  const rounds = sheets ?? await getAllLogSheets()
+  const backlog = computeUndeliveredBacklog(rounds, serverNow(now))
   const inventory = await wipeInventory()
   const digest = JSON.stringify(inventory)
   const previous = await lastReport()
   const unchanged =
     previous != null &&
     previous.session === sessionKey &&
+    previous.appVersion === APP_VERSION &&
     previous.inventory === digest &&
     previous.count === backlog.count &&
     previous.oldestAt === backlog.oldestAt &&
     now - previous.at < RESEND_AFTER_MS
-  if (unchanged) return false
+  if (unchanged) {
+    rememberComputed(sessionKey, version, now, rounds, previous.at)
+    return false
+  }
 
   await reportSyncBacklog(
-    { undeliveredCount: backlog.count, oldestUndeliveredAt: backlog.oldestAt, inventory },
+    { undeliveredCount: backlog.count, oldestUndeliveredAt: backlog.oldestAt, inventory, appVersion: APP_VERSION },
     signal
   )
+  rememberComputed(sessionKey, version, now, rounds, now)
   await db.syncMeta.put({
     key: META_KEY,
     value: {
@@ -117,7 +172,8 @@ export async function reportUndeliveredBacklogIfChanged(
       count: backlog.count,
       oldestAt: backlog.oldestAt,
       at: now,
-      session: sessionKey
+      session: sessionKey,
+      appVersion: APP_VERSION
     } satisfies StoredReport
   })
   return true

@@ -75,6 +75,18 @@ function assertMobileServerUrl(serverUrl: string | undefined): void {
   }
 }
 
+/**
+ * The name of this build: `VITE_APP_VERSION` when the release sets it (for example the image tag),
+ * otherwise the package version and the UTC build minute, `1.0.0+20261207.0412`. Only the characters
+ * the server stores are kept (`[A-Za-z0-9._+:-]`, at most 64).
+ */
+function buildVersion(explicit: string | undefined): string {
+  const pkg = JSON.parse(fs.readFileSync(path.resolve(__dirname, 'package.json'), 'utf8')) as { version: string }
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').slice(0, 13).replace('T', '.')
+  const raw = explicit?.trim() || `${pkg.version}+${stamp}`
+  return raw.replace(/[^A-Za-z0-9._+:-]/g, '-').slice(0, 64)
+}
+
 export default defineConfig(({ mode, command }) => {
   const mobileDev = mode === 'mobile'
   const certDir = path.resolve(__dirname, 'certs')
@@ -104,6 +116,8 @@ export default defineConfig(({ mode, command }) => {
   }
 
   return {
+    // The build this tablet runs, reported to the panel with the backlog (PWA issue P-14).
+    define: { __APP_VERSION__: JSON.stringify(buildVersion(loadEnv(mode, __dirname, 'VITE_').VITE_APP_VERSION)) },
     plugins: [
       ...(mobileDev && !useTrustedCert ? [basicSsl()] : []),
       react(),

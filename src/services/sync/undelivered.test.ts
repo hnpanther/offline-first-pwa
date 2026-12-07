@@ -8,7 +8,8 @@ import {
   isUndeliveredRound,
   latestEditMarker
 } from '@/services/sync/undelivered'
-import { reportUndeliveredBacklogIfChanged } from '@/services/sync/backlogReport'
+import { reportUndeliveredBacklogIfChanged, resetBacklogReportMemo } from '@/services/sync/backlogReport'
+import { APP_VERSION } from '@/services/pwa/appVersion'
 import type { LogSheet } from '@/types'
 
 const reportSyncBacklog = vi.fn()
@@ -146,6 +147,7 @@ describe('reportUndeliveredBacklogIfChanged', () => {
     await db.syncMeta.clear()
     reportSyncBacklog.mockReset()
     reportSyncBacklog.mockResolvedValue(undefined)
+    resetBacklogReportMemo()
     await signIn('op1')
   })
 
@@ -182,16 +184,50 @@ describe('reportUndeliveredBacklogIfChanged', () => {
 
   it('sends the first time, not again while unchanged, again on a change, and again after an hour', async () => {
     expect(await reportUndeliveredBacklogIfChanged(undefined, NOW)).toBe(true)
-    expect(reportSyncBacklog).toHaveBeenLastCalledWith({ undeliveredCount: 0, oldestUndeliveredAt: null, inventory: expect.objectContaining({ rounds: 0 }) }, undefined)
+    expect(reportSyncBacklog).toHaveBeenLastCalledWith({ undeliveredCount: 0, oldestUndeliveredAt: null, inventory: expect.objectContaining({ rounds: 0 }), appVersion: APP_VERSION }, undefined)
 
     expect(await reportUndeliveredBacklogIfChanged(undefined, NOW + 1_000)).toBe(false)
 
     await saveLogSheet(row({ localId: 'late', lastSubmitOutcome: 'EXPIRED', completedAt: NOW - HOUR }))
     expect(await reportUndeliveredBacklogIfChanged(undefined, NOW + 2_000)).toBe(true)
-    expect(reportSyncBacklog).toHaveBeenLastCalledWith({ undeliveredCount: 1, oldestUndeliveredAt: NOW - HOUR, inventory: expect.objectContaining({ rounds: 1 }) }, undefined)
+    expect(reportSyncBacklog).toHaveBeenLastCalledWith({ undeliveredCount: 1, oldestUndeliveredAt: NOW - HOUR, inventory: expect.objectContaining({ rounds: 1 }), appVersion: APP_VERSION }, undefined)
 
     expect(await reportUndeliveredBacklogIfChanged(undefined, NOW + 3_000)).toBe(false)
     expect(await reportUndeliveredBacklogIfChanged(undefined, NOW + 2_000 + HOUR)).toBe(true)
+  })
+
+  it('skips the rebuild on a tick that wrote nothing, and looks again after a write (issue R-21)', async () => {
+    const reads = vi.spyOn(db.logSheets, 'toArray')
+    expect(await reportUndeliveredBacklogIfChanged(undefined, NOW)).toBe(true)
+    reads.mockClear()
+
+    expect(await reportUndeliveredBacklogIfChanged(undefined, NOW + 30_000)).toBe(false)
+    expect(reads).not.toHaveBeenCalled()
+
+    await saveLogSheet(row({ localId: 'late', lastSubmitOutcome: 'EXPIRED', completedAt: NOW - HOUR }))
+    expect(await reportUndeliveredBacklogIfChanged(undefined, NOW + 60_000)).toBe(true)
+    reads.mockRestore()
+  })
+
+  it('looks again when a deadline passes, though nothing was written (issue R-21)', async () => {
+    // A draft with edits becomes undelivered when its deadline passes: time alone moves the count.
+    await saveLogSheet(row({ localId: 'open', status: 'draft', syncStatus: 'pending', dueAt: NOW + 60_000, entries: edited(NOW - HOUR) }))
+    expect(await reportUndeliveredBacklogIfChanged(undefined, NOW)).toBe(true)
+    expect(await reportUndeliveredBacklogIfChanged(undefined, NOW + 30_000)).toBe(false)
+    expect(await reportUndeliveredBacklogIfChanged(undefined, NOW + 61_000)).toBe(true)
+    expect(reportSyncBacklog).toHaveBeenLastCalledWith(expect.objectContaining({ undeliveredCount: 1 }), undefined)
+  })
+
+  it('reports once from a new build even when nothing else changed', async () => {
+    expect(await reportUndeliveredBacklogIfChanged(undefined, NOW)).toBe(true)
+    const stored = await db.syncMeta.get('lastBacklogReport')
+    // As if the last report had come from the build before this one.
+    await db.syncMeta.put({ key: 'lastBacklogReport', value: { ...(stored!.value as object), appVersion: 'older-build' } })
+    resetBacklogReportMemo()
+
+    expect(await reportUndeliveredBacklogIfChanged(undefined, NOW + 1_000)).toBe(true)
+    expect(reportSyncBacklog).toHaveBeenLastCalledWith(expect.objectContaining({ appVersion: APP_VERSION }), undefined)
+    expect(await reportUndeliveredBacklogIfChanged(undefined, NOW + 2_000)).toBe(false)
   })
 
   it('a failed send is not recorded, so the next pass tries again', async () => {

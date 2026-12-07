@@ -1165,6 +1165,20 @@ is `syncMeta.lastBacklogReport`. Best-effort: its own try/catch, and a 403/404 f
 is swallowed. It is what lets a supervisor see a tablet holding work nobody has seen — and,
 since issue P-05, exactly the rounds the local purge will never touch, whatever the switch says.
 
+**It is not rebuilt on a tick that changed nothing (issue R-21).** Building it reads every round
+and counts six stores for the pre-wipe inventory, and the sync tick runs every 30 s. A Dexie
+middleware (`services/storage/localWorkVersion.ts`) counts this tab's writes to rounds, archives,
+filings, files, NFC reports and unsaved editor input; bookkeeping in `syncMeta` does not count.
+The report is rebuilt only when that count moved, the session changed, or `recheckAt` passed.
+`recheckAt` is the earliest local deadline still ahead or the hourly resend, whichever comes
+first, because a draft with edits becomes undelivered when its deadline passes without any write.
+The memo is in memory only, so a restart rebuilds once.
+
+**It names the build (backend V52).** The body carries `appVersion`, the build this tablet runs
+(`services/pwa/appVersion.ts`, set at build time from `VITE_APP_VERSION` or the package version
+and the build minute). A new build reports once even with nothing else changed. The panel shows
+it on «نشست‌های اپ موبایل» ("mobile app sessions").
+
 ---
 
 ## Pull
@@ -1586,14 +1600,21 @@ first. The server now answers that `409` with `code: ATTACHMENT_ID_TAKEN` (`ApiE
    `ATTACHMENT_ID_TAKEN_MESSAGE` and status 409 (never revived by sign-in).
 2. **In one Dexie transaction**: the attachment row moves to a fresh UUID (`idRemintedFrom` = the
    old id), and the reference in the entry's `formData` — or the round's own `sheetFormData` for
-   media with no asset — is rewritten in place, order kept, and marked edited (`locallyEditedAt` /
-   `sheetFormLocallyEditedAt`) so the next push carries it and later merges keep it. A crash can
-   never leave an answer naming an id no row holds.
+   media with no asset, or a filing's `formData` — is rewritten in place and marked edited
+   (`locallyEditedAt` / `sheetFormLocallyEditedAt`) so the next push carries it and later merges
+   keep it. A crash can never leave an answer naming an id no row holds. The rewrite keeps the
+   answer's shape (`utils/attachmentReference.ts`, issue R-25). A signature keeps its signer, time
+   and hashes; an earlier rewrite rebuilt it as a plain attachment. In a repeating group
+   (`lines`) only the row and column the file was captured in (`lineRowId`, `lineColumnKey`)
+   change; an earlier rewrite handled only a top-level reference and left the row naming the old
+   id. Legacy lists and scalars are kept as they are. **When no answer names the file any more**,
+   it is parked with `ATTACHMENT_REFERENCE_NOT_FOUND_MESSAGE`, bytes kept, instead of uploading
+   a file nothing names.
 3. **Uploaded again at once** — the one retry. `idRemintedFrom` is also the rule: a second
    collision parks the row.
 
 A plain `409` (the field is full) is unchanged: retried, never re-minted. Tests:
-`attachmentIdTaken.test.ts`.
+`attachmentIdTaken.test.ts`, `utils/attachmentReference.test.ts`.
 
 ### Deleting is sync work too
 

@@ -16,7 +16,7 @@
 import { v4 as uuidv4 } from 'uuid'
 import { ApiError } from '@/services/api/client'
 import { db } from '@/services/storage/db'
-import { attachmentIdsOf, buildAttachmentRef } from '@/services/storage/attachments'
+import { replaceAttachmentReference, type AttachmentCellLocator } from '@/utils/attachmentReference'
 import { isArchivedSessionSnapshot } from '@/utils/logSheetStatus'
 import { toIdString } from '@/utils/ids'
 import type { LocalAttachment, LocalFormSubmission, LogSheet, LogSheetEntryData } from '@/types'
@@ -27,6 +27,18 @@ export const ATTACHMENT_ID_TAKEN = 'ATTACHMENT_ID_TAKEN'
 /** Shown on a parked row — the bytes stay on this device, with the manual retry. */
 export const ATTACHMENT_ID_TAKEN_MESSAGE =
   'شناسه‌ی این فایل روی سرور پیش‌تر برای فایل دیگری ثبت شده است و این راند دیگر نمی‌تواند شناسه‌ی تازه را به سرور برساند. فایل روی همین دستگاه نگه داشته شده است.'
+
+/**
+ * Shown on a parked row whose answer no longer names the file: the operator removed or replaced
+ * it, or the answer changed shape. Re-minting would upload a file nothing names (issue R-25).
+ */
+export const ATTACHMENT_REFERENCE_NOT_FOUND_MESSAGE =
+  'شناسه‌ی این فایل روی سرور پیش‌تر برای فایل دیگری ثبت شده است و پاسخی که این فایل به آن تعلق دارد دیگر آن را نام نمی‌برد. فایل روی همین دستگاه نگه داشته شده است.'
+
+/** What answering a taken id did: a fresh row to upload, or the reason the file is parked. */
+export type RemintOutcome =
+  | { kind: 'reminted'; attachment: LocalAttachment }
+  | { kind: 'parked'; reason: string }
 
 export function isAttachmentIdTaken(err: unknown): boolean {
   return err instanceof ApiError && err.status === 409 && err.code === ATTACHMENT_ID_TAKEN
@@ -62,132 +74,118 @@ export function formCanStillCarryAttachmentReference(
   return true
 }
 
-/** The form value with one attachment id replaced, or the value unchanged when it does not name it. */
-function withIdReplaced(value: unknown, oldId: string, newId: string): unknown {
-  const ids = attachmentIdsOf(value)
-  if (!ids.includes(oldId)) return value
-  return buildAttachmentRef(ids.map(id => (id === oldId ? newId : id)))
+
+function locatorOf(attachment: LocalAttachment): AttachmentCellLocator {
+  return { lineRowId: attachment.lineRowId, lineColumnKey: attachment.lineColumnKey }
 }
 
-function rewriteEntryReference(
-  entries: LogSheetEntryData[],
-  attachment: LocalAttachment,
-  newId: string,
-  now: number
-): LogSheetEntryData[] {
-  const assetId = toIdString(attachment.assetId)
-  return entries.map(entry => {
-    if (toIdString(entry.assetId) !== assetId) return entry
-    const current = entry.formData?.[attachment.fieldKey]
-    const next = withIdReplaced(current, attachment.id, newId)
-    if (next === current) return entry
-    // Marked edited, so the next progress push carries the new reference and later merges keep it.
-    return { ...entry, formData: { ...entry.formData, [attachment.fieldKey]: next }, locallyEditedAt: now }
-  })
-}
-
-/** The round's rows with this file's reference pointed at `newId`, marked as this device's edit. */
-function sheetWithReferenceRewritten(
-  sheet: LogSheet,
-  attachment: LocalAttachment,
-  newId: string,
-  now: number
-): Partial<LogSheet> {
-  if (attachment.assetId != null) {
-    return { entries: rewriteEntryReference(sheet.entries ?? [], attachment, newId, now) }
-  }
-  const current = sheet.sheetFormData?.[attachment.fieldKey]
-  const next = withIdReplaced(current, attachment.id, newId)
-  if (next === current) return {}
+/** The new row: the same bytes and owner under a fresh id, queued again. */
+function remintedCopy(attachment: LocalAttachment, newId: string): LocalAttachment {
   return {
-    sheetFormData: { ...sheet.sheetFormData, [attachment.fieldKey]: next },
-    sheetFormLocallyEditedAt: now
+    ...attachment,
+    id: newId,
+    idRemintedFrom: attachment.id,
+    syncStatus: 'pending',
+    syncError: undefined,
+    permanentFailure: undefined,
+    failedStatus: undefined
   }
 }
 
 /**
- * Gives a file whose id was taken a fresh one, and points its round's answer at it — in one
- * transaction, so a crash can never leave the answer naming an id no row holds.
+ * The round's rows with this file's reference pointed at `newId`, marked as this device's edit so
+ * the next progress push carries it and later merges keep it. `null` when no answer names the file.
+ */
+function roundWithReferenceRewritten(
+  sheet: LogSheet,
+  attachment: LocalAttachment,
+  newId: string,
+  now: number
+): Partial<LogSheet> | null {
+  if (attachment.assetId == null) {
+    const result = replaceAttachmentReference(
+      sheet.sheetFormData?.[attachment.fieldKey], attachment.id, newId, locatorOf(attachment))
+    if (!result.replaced) return null
+    return {
+      sheetFormData: { ...sheet.sheetFormData, [attachment.fieldKey]: result.value },
+      sheetFormLocallyEditedAt: now
+    }
+  }
+  const assetId = toIdString(attachment.assetId)
+  let replaced = false
+  const entries = (sheet.entries ?? []).map((entry: LogSheetEntryData) => {
+    if (toIdString(entry.assetId) !== assetId) return entry
+    const result = replaceAttachmentReference(
+      entry.formData?.[attachment.fieldKey], attachment.id, newId, locatorOf(attachment))
+    if (!result.replaced) return entry
+    replaced = true
+    return { ...entry, formData: { ...entry.formData, [attachment.fieldKey]: result.value }, locallyEditedAt: now }
+  })
+  return replaced ? { entries } : null
+}
+
+/** The filing's answers with this file's reference pointed at `newId`, or `null` when none names it. */
+function formWithReferenceRewritten(
+  form: LocalFormSubmission,
+  attachment: LocalAttachment,
+  newId: string,
+  now: number
+): Partial<LocalFormSubmission> | null {
+  const result = replaceAttachmentReference(
+    form.formData?.[attachment.fieldKey], attachment.id, newId, locatorOf(attachment))
+  if (!result.replaced) return null
+  return {
+    formData: { ...(form.formData ?? {}), [attachment.fieldKey]: result.value },
+    updatedAt: now,
+    locallyEditedAt: now
+  }
+}
+
+/**
+ * Gives a file whose id was taken a fresh one, and points its owner's answer at it — in one
+ * transaction that re-reads the owner, so a crash or a concurrent edit can never leave an answer
+ * naming an id no row holds, and the bytes are never dropped.
  *
- * @returns the re-minted row, ready to upload; or `null` when the rule is to park instead — the
- *          file was re-minted once already, or its round can no longer carry a new reference.
+ * Parked instead, with the reason, when the file was re-minted once already, when its round or
+ * filing can no longer carry a new reference to the server, or when no answer names the file any
+ * more. The shape of the answer is kept: a signature keeps its signer, a repeating group keeps its
+ * other rows and cells (issue R-25).
  */
 export async function remintTakenAttachment(
   attachment: LocalAttachment,
   now = Date.now()
-): Promise<LocalAttachment | null> {
-  if (attachment.idRemintedFrom != null) return null
+): Promise<RemintOutcome> {
+  const cannotCarry: RemintOutcome = { kind: 'parked', reason: ATTACHMENT_ID_TAKEN_MESSAGE }
+  const notNamed: RemintOutcome = { kind: 'parked', reason: ATTACHMENT_REFERENCE_NOT_FOUND_MESSAGE }
+  if (attachment.idRemintedFrom != null) return cannotCarry
 
-  // Form-owned media: rewrite the form submission's formData the same way a sheet's entry is.
   if (attachment.formSubmissionLocalId) {
-    return db.transaction('rw', db.attachments, db.formSubmissions, async () => {
-      const form = await db.formSubmissions
-        .where('localId')
-        .equals(attachment.formSubmissionLocalId!)
-        .first()
-      if (!form || !formCanStillCarryAttachmentReference(form)) return null
-
+    return db.transaction('rw', db.attachments, db.formSubmissions, async (): Promise<RemintOutcome> => {
+      const form = await db.formSubmissions.where('localId').equals(attachment.formSubmissionLocalId!).first()
+      if (!form || !formCanStillCarryAttachmentReference(form)) return cannotCarry
       const newId = uuidv4()
-      const reminted: LocalAttachment = {
-        ...attachment,
-        id: newId,
-        idRemintedFrom: attachment.id,
-        syncStatus: 'pending',
-        syncError: undefined,
-        permanentFailure: undefined,
-        failedStatus: undefined
-      }
-      const formData = rewriteFormAttachmentRef(form.formData, attachment.fieldKey, attachment.id, newId)
-      await db.formSubmissions.update(form.id, {
-        formData,
-        updatedAt: now,
-        locallyEditedAt: now
-      })
+      const patch = formWithReferenceRewritten(form, attachment, newId, now)
+      if (!patch) return notNamed
+      const reminted = remintedCopy(attachment, newId)
+      await db.formSubmissions.update(form.id, patch)
       await db.attachments.add(reminted)
       await db.attachments.delete(attachment.id)
-      return reminted
+      return { kind: 'reminted', attachment: reminted }
     })
   }
 
-  if (!attachment.logSheetLocalId) return null
+  if (!attachment.logSheetLocalId) return cannotCarry
 
-  return db.transaction('rw', db.attachments, db.logSheets, async () => {
+  return db.transaction('rw', db.attachments, db.logSheets, async (): Promise<RemintOutcome> => {
     const sheet = await db.logSheets.where('localId').equals(attachment.logSheetLocalId!).first()
-    if (!sheet || !canStillCarryNewReference(sheet)) return null
-
+    if (!sheet || !canStillCarryNewReference(sheet)) return cannotCarry
     const newId = uuidv4()
-    const reminted: LocalAttachment = {
-      ...attachment,
-      id: newId,
-      idRemintedFrom: attachment.id,
-      syncStatus: 'pending',
-      syncError: undefined,
-      permanentFailure: undefined,
-      failedStatus: undefined
-    }
-    await db.logSheets.update(sheet.id, sheetWithReferenceRewritten(sheet, attachment, newId, now))
+    const patch = roundWithReferenceRewritten(sheet, attachment, newId, now)
+    if (!patch) return notNamed
+    const reminted = remintedCopy(attachment, newId)
+    await db.logSheets.update(sheet.id, patch)
     await db.attachments.add(reminted)
     await db.attachments.delete(attachment.id)
-    return reminted
+    return { kind: 'reminted', attachment: reminted }
   })
-}
-
-function rewriteFormAttachmentRef(
-  formData: Record<string, unknown> | undefined,
-  fieldKey: string,
-  oldId: string,
-  newId: string
-): Record<string, unknown> {
-  const next = { ...(formData ?? {}) }
-  const value = next[fieldKey]
-  if (value && typeof value === 'object' && !Array.isArray(value)) {
-    const ids = Array.isArray((value as { ids?: unknown }).ids)
-      ? ([...(value as { ids: unknown[] }).ids] as unknown[])
-      : []
-    next[fieldKey] = {
-      ...(value as object),
-      ids: ids.map(id => (String(id) === oldId ? newId : id))
-    }
-  }
-  return next
 }

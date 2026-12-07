@@ -42,7 +42,7 @@ import {
   revertLogSheetToDraft,
   resetLogSheetToOpenDraft,
   getAssetClass,
-  getAllAssetEntries
+  getAssetEntriesByIds
 } from '@/services/storage'
 import {
   getArchivedLogSheetByViewId,
@@ -134,7 +134,8 @@ async function persistNfcMetadata(localId: string, enriched: LogSheetEntryData[]
 async function enrichEntriesWithNfc(
   entries: LogSheetEntryData[]
 ): Promise<{ entries: LogSheetEntryData[]; nfcBackfilled: boolean }> {
-  const assets = await getAllAssetEntries()
+  // Only this round's assets, by key (issue R-21): the store holds every asset ever delivered.
+  const assets = await getAssetEntriesByIds(entries.map(e => toIdString(e.assetId)))
   const byId = new Map(assets.map(a => [a.id, a]))
   let nfcBackfilled = false
 

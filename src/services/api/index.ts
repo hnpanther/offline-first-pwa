@@ -826,6 +826,8 @@ export interface SyncBacklogReport {
   inventory?: { rounds: number; archives: number; forms: number; nfc: number; files: number; editors: number }
   undeliveredCount: number
   oldestUndeliveredAt: number | null
+  /** This build (backend V52). An older server ignores it. */
+  appVersion?: string
 }
 
 export async function reportSyncBacklog(

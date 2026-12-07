@@ -962,6 +962,30 @@ The other three outcomes stay supervisor territory, and `SUPERSEDED` / `EXPIRED`
 
 ## Recently hardened (do not undo)
 
+### A re-minted attachment id keeps the answer's shape (issue R-25)
+`remintTakenAttachment` rewrites the answer through `replaceAttachmentReference`
+(`utils/attachmentReference.ts`), never `buildAttachmentRef(ids)`. Rebuilding the value turned a
+signature into a plain attachment and lost its signer and hashes. Reading only a top-level `{ids}`
+missed a photo inside a `lines` row, which kept naming the old id. In a repeating group only the
+captured `lineRowId` / `lineColumnKey` cell changes. If no answer names the file, the outcome is
+`{ kind: 'parked' }` with `ATTACHMENT_REFERENCE_NOT_FOUND_MESSAGE`: re-minting would upload a file
+nothing names. A new answer shape that can hold a file id must be added to
+`replaceAttachmentReference` and to `attachmentIdsOf` together.
+
+### The backlog report skips a tick that wrote nothing (issue R-21)
+`localWorkVersionMiddleware` is installed with `db.use` in `db.ts` and counts writes to the work
+stores. `reportUndeliveredBacklogIfChanged` rebuilds only when that count moved, the session
+changed, or `recheckAt` (the next local deadline or the hourly resend) passed. A new `syncMeta`
+key that holds operator work must be added to `touchesEditorRecovery`, or the report will not see
+it change. Never count bookkeeping keys such as `lastBacklogReport`: the report writes that key
+itself and would then rebuild on every tick.
+
+### The build name comes from `vite.config.ts` (backend V52)
+`__APP_VERSION__` is defined at build time (`buildVersion`): `VITE_APP_VERSION`, or the package
+version and the UTC build minute. Only `[A-Za-z0-9._+:-]`, at most 64, which the server refuses
+otherwise. `services/pwa/appVersion.ts` is the only reader. The backlog report stores the version
+it sent, so a new build reports once.
+
 ### Restored form input is compared by content, never by `serverUpdatedAt` (issue P-10)
 `FormFillPage` used to mark a conflict when the recovery record's `base` differed from the row's
 `serverUpdatedAt`. This device's own draft upload moves that stamp without changing an answer.

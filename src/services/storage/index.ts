@@ -29,6 +29,18 @@ export async function getAllAssetEntries(): Promise<AssetEntry[]> {
   return entries.sort((a, b) => a.createdAt - b.createdAt)
 }
 
+/**
+ * The assets named, read by key (issue R-21). A round names a few dozen assets; the store holds
+ * every asset any bundle ever brought, so reading it whole to look up a round's was the cost.
+ * Ids with no stored asset are simply absent from the result.
+ */
+export async function getAssetEntriesByIds(ids: Iterable<string>): Promise<AssetEntry[]> {
+  const unique = [...new Set([...ids].filter(id => id != null && id !== ''))]
+  if (unique.length === 0) return []
+  const found = await db.assetEntries.bulkGet(unique)
+  return found.filter((asset): asset is AssetEntry => asset != null)
+}
+
 // ---------------------------------------------------------------------------
 // Settings
 // ---------------------------------------------------------------------------

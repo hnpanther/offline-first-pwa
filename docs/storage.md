@@ -48,7 +48,15 @@ Refetched by `pullBootstrap` (and form catalog pull); safe to lose because the n
 | `formDefinitions` | `id, code` | Fillable ad-hoc form catalog (carrier 3) — live fields for a *new* draft. **`title` is not indexed** — `getAllFormDefinitions` sorts in memory; `orderBy('title')` throws and empties `/forms` while `get(id)` deep-links still work |
 
 **`assetEntries` indexes both `nfcTagId` and `nfcSerial`** because a scan resolves on either
-one, and it has to resolve instantly while the operator holds a phone against a pipe.
+one, and it has to resolve instantly while the operator holds a phone against a pipe. The fill
+page reads a round's assets by key (`getAssetEntriesByIds`, `bulkGet`), never the whole store,
+which holds every asset any bundle ever brought (issue R-21).
+
+**Writes to the work stores are counted.** `localWorkVersionMiddleware` (`services/storage/localWorkVersion.ts`),
+installed with `db.use`, moves a counter on every write to `logSheets`, `logSheetUserArchives`,
+`formSubmissions`, `attachments`, `nfcFaultReports`, and on `syncMeta` writes to `form-editor:*`
+keys only. It observes and changes nothing. The backlog report uses it to skip a sync tick that
+wrote nothing (issue R-21). Another tab's writes are not counted; that tab reports them itself.
 
 **`subFunctions.tag` is indexed** for the same reason — the tag is what the chip actually
 contains.

@@ -20,6 +20,25 @@ which means the tablets work until they do not.
 
 ---
 
+## Administrator checklist
+
+Some findings in [issue.md](issue.md) are settled on the server or the network, not in code. The
+whole list is kept in one place, the
+[administrator checklist](../../backend-offline-first/docs/deployment.md#administrator-checklist--reminders-not-code-work)
+in the backend's deployment guide, as a reminder for whoever runs the installation. These are the
+ones that concern this repository's half:
+
+- **D-07.** No CA private key on the PWA host. Only nginx's own `key.pem` remains, owned by uid
+  101 with mode `0400`. See [Certificates](#certificates).
+- **D-11.** The systemd and WinSW configs below include `security-headers.conf` in every
+  `location` that sets its own `add_header`.
+- **D-10.** QR and barcode scanning is retested through nginx, in a fresh browser profile.
+- **D-04.** nginx and the backend share a host, or 8081 admits only the nginx host.
+- **Each release.** The update notice appears through the live nginx, and one round goes offline
+  and back on a physical Android tablet.
+
+---
+
 ## Why TLS is not optional here
 
 Not a policy preference — three features stop existing without it:
@@ -793,6 +812,12 @@ robocopy .\dist "D:\MyApp\nginx\html\offline-first-pwa\dist" /MIR
 ```
 
 No nginx reload is needed — these are static files.
+
+**Name the build.** Set `VITE_APP_VERSION` when building a release, for example to the image tag:
+put `VITE_APP_VERSION=1.0.5` in `.env.mobile`, or set it in the environment of the build command. Without it the build is named from `package.json` and
+the UTC build minute, for example `1.0.0+20261207.0412`. The tablet reports it with its backlog,
+and «نشست‌های اپ موبایل» ("mobile app sessions") in the panel shows which tablets still run an
+older build (backend V52).
 
 The new web worker downloads while operators use the current build. It activates once all app windows for that installation close. It also activates when an operator taps «به‌روزرسانی» ("update") on the notice «نسخهٔ جدید برنامه آماده است» ("a new version of the app is ready"). That notice appears on every page except an open round or form, so tell operators to accept it from a list page. To check a tablet yourself, save and close every tab, reopen the app, and verify the expected version. A tablet still running an older immediate-activation build should finish and save its current work before the first rollout.
 
