@@ -49,7 +49,12 @@ const CHIP_SX = { fontSize: '0.65rem', height: 18 } as const
 
 const SEVERITY_DOT: Record<string, string> = { DANGER: 'error.main', WARNING: 'warning.main' }
 
-/** The parameter column stays in view while older rounds scroll past it. */
+/**
+ * The parameter column stays in view while older rounds scroll past it. Its width is capped and
+ * a long name wraps: a sticky column as wide as the box (a nowrap «DE- Mechanical
+ * Seal-TEMPERETURE» on a phone) covers every value that scrolls under it, so the history looked
+ * like a list of names that would not scroll.
+ */
 const STICKY_CELL_SX = {
   position: 'sticky',
   insetInlineStart: 0,
@@ -57,8 +62,23 @@ const STICKY_CELL_SX = {
   bgcolor: 'background.paper',
   borderInlineEnd: 1,
   borderInlineEndColor: 'divider',
-  whiteSpace: 'nowrap',
+  minWidth: 88,
+  maxWidth: 136,
+  whiteSpace: 'normal',
+  overflowWrap: 'anywhere',
+  fontSize: '0.75rem',
+  lineHeight: 1.35,
   fontWeight: 600
+} as const
+
+/** Sideways scroll inside a dialog on a touch screen: bounded, and the gesture stays here. */
+const HISTORY_SCROLL_SX = {
+  overflowX: 'auto',
+  maxWidth: '100%',
+  minWidth: 0,
+  touchAction: 'pan-x pan-y',
+  overscrollBehaviorX: 'contain',
+  WebkitOverflowScrolling: 'touch'
 } as const
 
 /**
@@ -177,7 +197,7 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
     <Box
       component="section"
       aria-label="کارت تجهیز"
-      sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 1.25, mb: 2 }}
+      sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 1.25, mb: 2, minWidth: 0, maxWidth: '100%' }}
     >
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, mb: 1 }}>
         <Chip
@@ -297,7 +317,7 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
       {!collapsed && rounds.length > 0 && (
         // One row per parameter, one column per round (newest first): every parameter is on
         // screen, and older rounds scroll sideways past the sticky parameter name.
-        <Box sx={{ overflowX: 'auto' }}>
+        <Box sx={HISTORY_SCROLL_SX} data-history-scroll>
           <Table size="small" aria-label="آخرین دورهای پذیرفته‌شده" sx={{ '& td, & th': { px: 1 } }}>
             <TableHead>
               <TableRow>
@@ -349,8 +369,8 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
                       align="center"
                       data-breached={cell.breached || undefined}
                       sx={cell.breached
-                        ? { fontWeight: 700, color: 'error.dark', bgcolor: 'rgba(211, 47, 47, 0.08)' }
-                        : undefined}
+                        ? { whiteSpace: 'nowrap', fontWeight: 700, color: 'error.dark', bgcolor: 'rgba(211, 47, 47, 0.08)' }
+                        : { whiteSpace: 'nowrap' }}
                     >
                       <bdi dir="ltr">{cell.value || '—'}</bdi>
                     </TableCell>

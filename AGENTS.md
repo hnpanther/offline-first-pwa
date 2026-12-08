@@ -1701,3 +1701,13 @@ server on an idle tablet, so the flag stays false until some request succeeds. R
 first disabled their buttons on it, and in a live test they stayed disabled with the site server
 back up. They now disable only on `isOnline === false` (or a round with no server id). On a merely
 unreachable server they show the note, still try, and let a success restore the flag.
+
+### A sticky column must not be as wide as its scroll box (asset card history, 2026-12-08)
+
+The asset card's history (`AssetCardPanel`) is one row per parameter with the name in a sticky
+first column. That column used to be `nowrap`. On a phone a name such as «DE- Mechanical
+Seal-TEMPERETURE» made it as wide as the whole box, and a sticky cell that wide covers every value
+that scrolls under it. In the APK the history then looked like a list of names that would not
+scroll sideways. The column is now capped (`maxWidth` 136 px), wraps long names
+(`overflowWrap: anywhere`), and the values themselves stay `nowrap`. Keep that cap on any sticky
+column you add.
