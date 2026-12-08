@@ -58,6 +58,13 @@ installed with `db.use`, moves a counter on every write to `logSheets`, `logShee
 keys only. It observes and changes nothing. The backlog report uses it to skip a sync tick that
 wrote nothing (issue R-21). Another tab's writes are not counted; that tab reports them itself.
 
+**Reference documents need no version bump (backend V60).** A round's listing is the plain
+property `referenceDocuments` on its `logSheets` row and a form's on its `formDefinitions` row —
+neither is indexed, and a row from before has none, which reads as «no documents». The PDF itself
+is never stored: not in IndexedDB, not in the Cache Storage (the service worker precaches the
+viewer's script and worker but not `vendor/pdfjs/**`, and registers no runtime cache), so a document on a lost tablet is not
+readable from it.
+
 **`subFunctions.tag` is indexed** for the same reason — the tag is what the chip actually
 contains.
 

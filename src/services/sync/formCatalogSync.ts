@@ -3,6 +3,7 @@ import { fetchFillableForms } from '@/services/api'
 import { replaceFormDefinitions } from '@/services/storage/formDefinitions'
 import { mapFormFieldSnapshots, mapRequiredLookups } from '@/services/forms/mapFormFields'
 import { toIdString } from '@/utils/ids'
+import { mapReferenceDocuments } from '@/utils/referenceDocuments'
 import type { CachedFormDefinition } from '@/types'
 
 /**
@@ -23,6 +24,7 @@ export async function pullFillableForms(signal?: AbortSignal, expected?: PullSco
       subjectUnitIds: (dto.subjectUnitIds ?? []).map(toIdString),
       fields: mapFormFieldSnapshots(dto.fields),
       requiredLookups: mapRequiredLookups(dto.requiredLookups),
+      referenceDocuments: mapReferenceDocuments(dto.referenceDocuments),
       fetchedAt: Date.now()
     }))
     await commitPull(scope, () => replaceFormDefinitions(forms))

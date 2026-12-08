@@ -1,4 +1,5 @@
 import { db } from '@/services/storage/db'
+import { mapReferenceDocuments } from '@/utils/referenceDocuments'
 import { v4 as uuidv4 } from 'uuid'
 import { signatureBaselines } from '@/utils/signatureVerdict'
 import {
@@ -145,6 +146,12 @@ export async function applyLogSheetBundle(bundle: LogSheetBundleDto): Promise<Lo
   const requiredLookupsPatch = Array.isArray(bundle.context?.requiredLookups)
     ? { requiredLookups: bundle.context!.requiredLookups!.map(l => ({ code: l.code, name: l.name, revision: l.revision })) }
     : {}
+  // The round's reference documents (backend V60): the listing only, server-authoritative and
+  // replaced whole. Absent (an older server, a metadata-only refresh) says nothing and keeps what
+  // the device holds; present and empty means every document was withdrawn, and is written.
+  const referenceDocumentsPatch = Array.isArray(bundle.referenceDocuments)
+    ? { referenceDocuments: mapReferenceDocuments(bundle.referenceDocuments) }
+    : {}
 
   // What this merge does to the values the operator may be editing — entries, round answers,
   // signature baselines — decided from a stored row. The branches that hand the sheet to the
@@ -168,6 +175,7 @@ export async function applyLogSheetBundle(bundle: LogSheetBundleDto): Promise<Lo
           ...issuedPatch,
           ...sheetFieldsPatch,
           ...requiredLookupsPatch,
+          ...referenceDocumentsPatch,
           ...sheetFormPatch,
           ...signaturePatch,
           // Somebody else's round now; what this device once delivered says nothing about it.
@@ -212,6 +220,7 @@ export async function applyLogSheetBundle(bundle: LogSheetBundleDto): Promise<Lo
           ...issuedPatch,
           ...sheetFieldsPatch,
           ...requiredLookupsPatch,
+          ...referenceDocumentsPatch,
           ...sheetFormPatch,
           ...signaturePatch,
           status: 'submitted',
@@ -254,6 +263,7 @@ export async function applyLogSheetBundle(bundle: LogSheetBundleDto): Promise<Lo
         ...issuedPatch,
         ...sheetFieldsPatch,
         ...requiredLookupsPatch,
+        ...referenceDocumentsPatch,
         ...values.sheetFormPatch,
         ...values.signaturePatch,
         ...(scopeDisplayLabel ? { scopeDisplayLabel } : {})
@@ -292,6 +302,7 @@ export async function applyLogSheetBundle(bundle: LogSheetBundleDto): Promise<Lo
     ...issuedPatch,
     ...sheetFieldsPatch,
     ...requiredLookupsPatch,
+    ...referenceDocumentsPatch,
     ...sheetFormPatch,
     ...signaturePatch,
     createdAt: serverSheet.createdAt ?? now,

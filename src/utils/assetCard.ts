@@ -101,24 +101,44 @@ export interface CardColumn {
 }
 
 /**
- * The parameters any shown round answered, in the order of the form being filled and with its
- * labels. A key the form no longer names is still shown, under its own key, after the named
- * ones: a reading does not vanish from history because its field was renamed or retired.
+ * Field types whose answer is not a value to glance at in a history table. The server never sends
+ * them in a round's `values` (`ParameterSampleHistory.displayValues`), so a row for one would be
+ * dashes forever.
+ */
+const NOT_A_READING = new Set(['image', 'audio', 'video', 'signature', 'location', 'lines'])
+
+export interface CardField {
+  key: string
+  label?: string
+  dataType?: string
+}
+
+/**
+ * Every reading parameter of the form being filled, in its order and with its labels — answered
+ * or not, so an unanswered parameter shows as a dash in each round instead of vanishing from the
+ * table. Then any key a shown round answered that the form no longer names, under its own key:
+ * a reading does not vanish from history because its field was renamed or retired.
+ *
+ * No round on the card means no table at all, so this is empty then.
  *
  * The order never comes from `values`: the server reads it from jsonb, which stores keys in its
  * own order, not the operator's.
  */
 export function cardColumns(
   rounds: readonly AssetCardRound[] | undefined,
-  fields: readonly { key: string; label?: string }[]
+  fields: readonly CardField[]
 ): CardColumn[] {
+  if (!rounds || rounds.length === 0) return []
   const answered = new Set<string>()
-  for (const round of rounds ?? []) {
+  for (const round of rounds) {
     for (const key of Object.keys(round.values ?? {})) answered.add(key)
   }
   const columns: CardColumn[] = []
   for (const field of fields) {
-    if (answered.delete(field.key)) columns.push({ key: field.key, label: field.label || field.key })
+    const wasAnswered = answered.delete(field.key)
+    if (wasAnswered || !NOT_A_READING.has(field.dataType ?? '')) {
+      columns.push({ key: field.key, label: field.label || field.key })
+    }
   }
   for (const key of answered) columns.push({ key, label: key })
   return columns
@@ -198,6 +218,33 @@ export function alarmedFields(card: AssetCard | undefined | null): Record<string
   return marks
 }
 
+const HISTORY_COLLAPSED_KEY = 'assetCard.historyCollapsed'
+
+/**
+ * Whether the operator folded the history table away. One choice for every asset on this device:
+ * someone who finds the table crowded on one pump finds it crowded on the next. Unreadable storage
+ * (private mode, a quota error) means open, the default.
+ */
+export function readHistoryCollapsed(storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage): boolean {
+  try {
+    return storage?.getItem(HISTORY_COLLAPSED_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+export function writeHistoryCollapsed(
+  collapsed: boolean,
+  storage: Pick<Storage, 'setItem' | 'removeItem'> | undefined = globalThis.localStorage
+): void {
+  try {
+    if (collapsed) storage?.setItem(HISTORY_COLLAPSED_KEY, '1')
+    else storage?.removeItem(HISTORY_COLLAPSED_KEY)
+  } catch {
+    // A preference that cannot be stored lasts until the card is closed; nothing else depends on it.
+  }
+}
+
 /** Whether a reading of this round breached its band, for the table's emphasis. */
 export function breached(round: AssetCardRound, key: string): boolean {
   return round.breachedFields?.includes(key) ?? false
@@ -221,12 +268,12 @@ export interface HistoryGridRow extends CardColumn {
  * screen, and a red row looked empty because its breached reading was one of them. A form has
  * more parameters than a card has rounds, so parameters go down the page and rounds across it.
  *
- * Rows follow {@link cardColumns}; a parameter no shown round answered has no row, even with a
- * live alarm, because the alarm list above already names it.
+ * Rows follow {@link cardColumns}: every reading parameter of the form, each round's blank shown
+ * as a dash by the table.
  */
 export function historyGrid(
   rounds: readonly AssetCardRound[],
-  fields: readonly { key: string; label?: string }[],
+  fields: readonly CardField[],
   card: AssetCard | undefined | null
 ): HistoryGridRow[] {
   const marks = alarmedFields(card)

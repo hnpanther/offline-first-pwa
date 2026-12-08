@@ -28,6 +28,8 @@ export default [
       'dist/**',
       'dev-dist/**',
       'coverage/**',
+      // pdf.js data files copied from node_modules (scripts/copy-pdfjs-assets.mjs) — not ours.
+      'public/vendor/**',
       'node_modules/**',
       'android/**',
       '*.config.js',

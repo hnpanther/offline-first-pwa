@@ -1674,3 +1674,30 @@ backfill finishes. Otherwise the unchanged list revision and renewed lease suppr
 fetch and leave some children permanently without parentCode. Regression: lookups.test.ts.
 Form date validation and persistence must receive one recordedAt; never recalculate it while
 syncing. Even a millisecond difference can reject an inclusive boundary. Regression: formSync.test.ts.
+
+### The bundled PDF viewer (backend V60, 2026-12-08)
+
+`pdfjs-dist` is pinned (6.5.438) and its data files are **copied, not imported**:
+`scripts/copy-pdfjs-assets.mjs` runs before every `dev` and `build` script (`predev`, `prebuild`,
+`prebuild:mobile`; `build:apk` goes through `build:mobile`) and writes cmaps, standard fonts, ICC
+profiles, the decoders' wasm and the licence into `public/vendor/pdfjs/` with a `VERSION.txt`
+stamp. The folder is git-ignored, ESLint-ignored (`public/vendor/**`) and left out of the precache
+(`globIgnores`): it is only needed while the document itself is being read from the server. A
+build that skipped the copy still opens most PDFs and fails on CJK text or a JPEG 2000 scan, so
+do not call `vite build` directly.
+
+The worker is emitted as **`.js`, not `.mjs`** (`build.rollupOptions.output.assetFileNames`).
+nginx 1.30's `mime.types` has no `mjs` entry, answers `application/octet-stream`, and a browser
+refuses that for a module worker — the viewer then reports a load failure with nothing in the
+server's error log. `loadPdfJs` is lazy and retryable: a failed first import is not cached, so
+reconnecting and pressing the button again works without a reload.
+
+Do not reintroduce `isEvalSupported`; 6.x removed it, and `tsc` rejects it. An HTTP error from
+pdf.js is a `ResponseException` with `.status` (`pdfErrorStatus`), and it goes through
+`apiClient.reportStatus` so a 401 in the viewer ends the session like any other call.
+
+**Do not disable a server-only button on `serverReachable === false` alone.** Nothing probes the
+server on an idle tablet, so the flag stays false until some request succeeds. Reference documents
+first disabled their buttons on it, and in a live test they stayed disabled with the site server
+back up. They now disable only on `isOnline === false` (or a round with no server id). On a merely
+unreachable server they show the note, still try, and let a success restore the flag.

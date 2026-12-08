@@ -170,7 +170,15 @@ export default defineConfig(({ mode, command }) => {
           // QR and barcode reading cannot run without is skipped — so scanning works at the desk
           // and dies the moment the tablet leaves Wi-Fi, which is where it spends its life. That
           // is the exact bug the bundled decoder replaced, reintroduced one glob at a time.
+          //
+          // The reference-document viewer's pdf.js module and worker (backend V60) are `js` too
+          // (the worker is renamed from `.mjs` below), precached so the two always come from the
+          // same build. The data files pdf.js fetches only for some PDFs — character maps,
+          // standard fonts, its image decoders and colour profiles, 3 MB under vendor/pdfjs/ —
+          // are left out: the viewer only works online, and they are fetched from the app's own
+          // origin when a document needs them.
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,webmanifest,wasm}'],
+          globIgnores: ['vendor/pdfjs/**'],
           // Workbox's default ceiling is 2 MiB, and a file over it is dropped from the precache
           // **silently**. `zxing_reader.wasm` is 925 KB today — comfortable, but it is by far the
           // largest asset here, and a future ZXing release could cross that line with no warning
@@ -191,6 +199,15 @@ export default defineConfig(({ mode, command }) => {
     build: {
       rollupOptions: {
         output: {
+          // The pdf.js worker ships as `.mjs`, and nothing that serves this build maps that
+          // extension: nginx's mime.types sends it as application/octet-stream, which a module
+          // worker refuses outright, so the reference-document viewer would fail on every
+          // installation while working under `vite dev`. Emitted as `.js` instead, the one
+          // extension every server — nginx, the APK's asset loader, Tomcat — already gets right.
+          assetFileNames: asset =>
+            asset.names?.some(name => name.endsWith('.mjs'))
+              ? 'assets/[name]-[hash].js'
+              : 'assets/[name]-[hash][extname]',
           manualChunks: {
             'vendor-react': ['react', 'react-dom', 'react-router-dom'],
             'vendor-mui': [

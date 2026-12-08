@@ -1535,6 +1535,46 @@ negative number is not reordered by the RTL paragraph. Pages from «سوابق �
 The panel’s card (backend `fragments/asset-card.html`) has the same shape; `assetCard.test.ts`
 covers the grid.
 
+**Every reading parameter has a row, and the history folds (2026-12-08).** The server leaves blank and
+media answers out of a round’s `values`, and `cardColumns` used to list only the keys answered in the
+rounds shown — so when the last three rounds had answered only «وضعیت», the card showed one row and
+the rest of the form looked history-less (reported with a screenshot of P-0101A). `cardColumns(rounds,
+fields)` now takes `CardField`s (`key`, `label`, `dataType`) and lists every field whose type is a
+reading — `image`, `audio`, `video`, `signature`, `location` and `lines` are left out unless an older
+answer under that key is present — then any answered key the form no longer names; a blank is «—».
+No rounds means no grid. Above the table «بستن سوابق» / «نمایش سوابق» (`aria-expanded`) hides the
+table, «سوابق بیشتر» and its notes together; the choice is one per device
+(`readHistoryCollapsed` / `writeHistoryCollapsed`, `localStorage` key `assetCard.historyCollapsed`,
+open when the store is missing or throws), so an operator who finds it crowded closes it once.
+
+#### Reference documents are the server's list, replaced whole (backend V60)
+
+A bundle carries `referenceDocuments`: the published PDFs of the round's template, of each of its
+assets and of each asset's frozen class — id, title, file name, size, revision, owner type and id,
+never the bytes. `applyLogSheetBundle` writes it as a sheet-level property in all four write paths
+(handed to someone else, delivered, ordinary refresh, new round), **outside** the per-entry decision:
+it describes what the server publishes, not this device's work, so it is taken from the server even
+when the local answers win, and it can never move a reading, a marker or `syncStatus`
+(`referenceDocumentsMerge.test.ts`, «a refreshed list never takes an unsynced reading with it").
+An absent or `null` list (an older server) keeps what the device holds; an empty list means every
+document was withdrawn and is written. It is not in `toBatchPayload`. A form's list comes the same
+way with the catalogue (`formCatalogSync.ts`) into `formDefinitions`.
+
+Opening a document is **online only** and stores nothing: `PdfViewerDialog` asks pdf.js to read
+`/api/log-sheets/{id}/documents/{docId}` (or `/api/forms/{id}/documents/{docId}`) with the session's
+bearer header through `apiClient.authorizedSource`, in 256 KB ranges, and `reportStatus` gives the
+answer the same meaning as every other call — a 401 ends the session, any answer marks the server
+reachable, and no answer at all (`isPdfNetworkFailure`: pdf.js 6 wraps a refused fetch as
+`UnknownErrorException` «Failed to fetch» with no status) marks it unreachable.
+
+`ReferenceDocumentList` separates two «cannot»s. No network (`isOnline` false), or a round the
+server has not given an id yet, leaves nothing to try: the buttons are disabled. A server only
+*believed* unreachable (`serverReachable` false) keeps them enabled beside
+«این سند فقط با اتصال به سرور باز می‌شود». Nothing probes the server on an idle tablet, so that flag
+stays false until some request succeeds; tested live on 2026-12-08, buttons disabled on it stayed
+disabled after the site server was back. Enabled, a tap tries, and a success flips the flag for the
+whole app.
+
 #### Decided inside the write
 
 The ordinary refresh of a round being walked reads the stored row, then awaits — the context

@@ -265,6 +265,19 @@ export interface LookupDevicePage {
   nextAfterId: number
 }
 
+/** One reference document as the server lists it (backend V60) — ids are numbers on the wire. */
+export interface ReferenceDocumentDto {
+  id: number | string
+  title: string
+  description?: string | null
+  fileName: string
+  sizeBytes: number
+  revision: number
+  ownerType: string
+  ownerId: number | string
+  uploadedAt?: number | null
+}
+
 /** Self-contained server payload for one log sheet (metadata + entries + scoped context). */
 export interface LogSheetBundleDto {
   evidenceOnlySupported?: boolean
@@ -276,6 +289,12 @@ export interface LogSheetBundleDto {
    * `LogSheet.signatureStates`. Absent from an older server.
    */
   signatureStates?: Record<string, string>
+  /**
+   * The round's reference documents (backend V60): the template's, each asset's, each asset's
+   * class's. The listing only — the bytes are `GET /api/log-sheets/{id}/documents/{documentId}`.
+   * Absent from an older server and from a metadata-only bundle.
+   */
+  referenceDocuments?: ReferenceDocumentDto[] | null
 }
 
 export interface LogSheetInboxResponse {
@@ -948,6 +967,8 @@ export interface FormDefinitionDto {
     version?: number | null
   }>
   requiredLookups?: RequiredLookup[]
+  /** The form's reference documents (backend V60); bytes at `GET /api/forms/{id}/documents/{documentId}`. */
+  referenceDocuments?: ReferenceDocumentDto[] | null
 }
 
 export interface FormSubmissionDto {

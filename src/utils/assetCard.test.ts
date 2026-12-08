@@ -14,7 +14,9 @@ import {
   historyGrid,
   historyStart,
   needsAttention,
-  offersMoreHistory
+  offersMoreHistory,
+  readHistoryCollapsed,
+  writeHistoryCollapsed
 } from '@/utils/assetCard'
 import type { AssetCard, AssetCardRound } from '@/types'
 
@@ -60,13 +62,28 @@ describe('condition and needs', () => {
 })
 
 describe('cardColumns', () => {
-  it('follows the form, not the order the server read the answers in', () => {
+  it('lists every reading parameter of the form in its order, answered or not', () => {
     const rounds = [round(2, 20, { mode: 'AUTO', temp: '40' }), round(1, 10, { temp: '30' })]
     const fields = [{ key: 'temp', label: 'دما' }, { key: 'mode', label: 'حالت' }, { key: 'unused', label: 'x' }]
     expect(cardColumns(rounds, fields)).toEqual([
       { key: 'temp', label: 'دما' },
-      { key: 'mode', label: 'حالت' }
+      { key: 'mode', label: 'حالت' },
+      { key: 'unused', label: 'x' }
     ])
+  })
+
+  it('leaves out media, location, signature and line fields, which have no value to show', () => {
+    const fields = [
+      { key: 'temp', label: 'دما', dataType: 'number' },
+      { key: 'photo', label: 'عکس', dataType: 'image' },
+      { key: 'voice', label: 'صدا', dataType: 'audio' },
+      { key: 'where', label: 'محل', dataType: 'location' },
+      { key: 'sign', label: 'امضا', dataType: 'signature' },
+      { key: 'parts', label: 'قطعات', dataType: 'lines' },
+      { key: 'state', label: 'وضعیت', dataType: 'select' }
+    ]
+    expect(cardColumns([round(1, 10, { state: 'Hot Standby' })], fields).map(column => column.key))
+      .toEqual(['temp', 'state'])
   })
 
   it('keeps a reading whose field the form no longer names, under its own key', () => {
@@ -74,9 +91,10 @@ describe('cardColumns', () => {
       .toEqual([{ key: 'temp', label: 'دما' }, { key: 'old_key', label: 'old_key' }])
   })
 
-  it('is empty when nothing was answered', () => {
+  it('is empty only when there is no round to show', () => {
     expect(cardColumns(undefined, [{ key: 'temp' }])).toEqual([])
-    expect(cardColumns([round(1, 10)], [{ key: 'temp' }])).toEqual([])
+    expect(cardColumns([], [{ key: 'temp' }])).toEqual([])
+    expect(cardColumns([round(1, 10)], [{ key: 'temp' }])).toEqual([{ key: 'temp', label: 'temp' }])
   })
 })
 
@@ -104,12 +122,19 @@ describe('historyGrid', () => {
       ]
     } as AssetCard
     const rows = historyGrid([round(1, 10, { pressure: '4', amp: '30' })], fields, card)
-    expect(rows.map(row => [row.key, row.alarm])).toEqual([['pressure', undefined], ['amp', 'DANGER']])
+    expect(rows.map(row => [row.key, row.alarm])).toEqual([['pressure', undefined], ['amp', 'DANGER'], ['temp', undefined]])
   })
 
-  it('gives no row to an alarmed parameter that no shown round answered', () => {
+  it('gives an unanswered parameter a row of blanks, its alarm mark included', () => {
+    // The case of the field report: three rounds answered only the status, and the table showed
+    // that one row; every other parameter of the pump was missing from the card.
     const card = { alarmLevel: 'WARNING', alarms: [{ fieldKey: 'temp', severity: 'WARNING' }] } as AssetCard
-    expect(historyGrid([round(1, 10, { pressure: '4' })], fields, card).map(row => row.key)).toEqual(['pressure'])
+    const rounds = [round(3, 30, { pressure: '4' }), round(2, 20), round(1, 10)]
+    const temp = historyGrid(rounds, fields, card).find(row => row.key === 'temp')
+    expect(temp).toEqual({
+      key: 'temp', label: 'دما', alarm: 'WARNING',
+      cells: [{ value: '', breached: false }, { value: '', breached: false }, { value: '', breached: false }]
+    })
     expect(historyGrid([], fields, card)).toEqual([])
   })
 })
@@ -163,5 +188,36 @@ describe('more history', () => {
     expect(breached(r, 'temp')).toBe(true)
     expect(breached(r, 'mode')).toBe(false)
     expect(breached(round(1, 1), 'temp')).toBe(false)
+  })
+})
+
+describe('folding the history away', () => {
+  const memory = () => {
+    const values = new Map<string, string>()
+    return {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => void values.set(key, value),
+      removeItem: (key: string) => void values.delete(key)
+    }
+  }
+
+  it('remembers the choice on this device and starts open', () => {
+    const storage = memory()
+    expect(readHistoryCollapsed(storage)).toBe(false)
+    writeHistoryCollapsed(true, storage)
+    expect(readHistoryCollapsed(storage)).toBe(true)
+    writeHistoryCollapsed(false, storage)
+    expect(readHistoryCollapsed(storage)).toBe(false)
+  })
+
+  it('reads unreadable storage as open and never throws on a write', () => {
+    const broken = {
+      getItem: () => { throw new Error('denied') },
+      setItem: () => { throw new Error('quota') },
+      removeItem: () => { throw new Error('denied') }
+    }
+    expect(readHistoryCollapsed(broken)).toBe(false)
+    expect(() => writeHistoryCollapsed(true, broken)).not.toThrow()
+    expect(readHistoryCollapsed(undefined)).toBe(false)
   })
 })

@@ -55,6 +55,8 @@ import {
 import { DynamicClassForm } from '@/components/forms/DynamicClassForm'
 import { SheetQuestionsCard } from '@/components/logsheet/SheetQuestionsCard'
 import { AssetAlarmChip, AssetCardPanel } from '@/components/logsheet/AssetCardPanel'
+import { ReferenceDocumentList } from '@/components/common/ReferenceDocumentList'
+import { assetDocuments, templateDocuments } from '@/utils/referenceDocuments'
 import { alarmedFields } from '@/utils/assetCard'
 import { sheetFormDelivery } from '@/utils/sheetFormDelivery'
 import { QrScanDialog } from '@/components/logsheet/QrScanDialog'
@@ -354,6 +356,13 @@ function AssetFillDialog({
               fields={fields}
               logSheetServerId={logSheet?.serverId}
               assetId={toIdString(entry.assetId)}
+            />
+            {/* The asset's own manuals and its class's (backend V60). Opening one is a dialog
+                over this one: the answers being typed stay exactly as they are. */}
+            <ReferenceDocumentList
+              documents={assetDocuments(logSheet?.referenceDocuments, entry.assetId, entry.classId)}
+              source={logSheet?.serverId ? { kind: 'round', serverId: logSheet.serverId } : null}
+              heading="مستندات تجهیز"
             />
             {unissued.length > 0 && !readOnly && (
               <Alert severity="warning">با ذخیرهٔ فرم، پاسخ‌های خارج از تعریف صادرشده حذف می‌شوند: {unissued.join('، ')}</Alert>
@@ -1369,6 +1378,13 @@ export function LogSheetFillPage() {
           size="small"
         />
       </Box>
+
+      {/* The template's procedures (backend V60): how to walk this round. */}
+      <ReferenceDocumentList
+        documents={templateDocuments(logSheet.referenceDocuments)}
+        source={logSheet.serverId ? { kind: 'round', serverId: logSheet.serverId } : null}
+        heading="مستندات قالب"
+      />
 
       {/* Meta + progress */}
       <Card variant="outlined" sx={{ mb: 2 }}>

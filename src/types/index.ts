@@ -409,6 +409,28 @@ export interface LogSheetEntryData {
   assetCard?: AssetCard
 }
 
+/** What a reference document explains (backend V60). */
+export type ReferenceDocumentOwnerType = 'TEMPLATE' | 'FORM' | 'ASSET' | 'ASSET_CLASS'
+
+/**
+ * A published PDF the server lists for a round or a form (backend V60, roadmap §61 A): the
+ * template's procedure, an asset's or its class's manual, a form's guide. Only the listing travels
+ * in the bundle — a few hundred bytes — so the device can say what exists while offline; the bytes
+ * are opened online only, through the round or form that listed them (`utils/referenceDocuments.ts`,
+ * `services/pdf/pdfjs.ts`).
+ * Server-authoritative, replaced whole on every merge, never sent back.
+ */
+export interface ReferenceDocument {
+  id: string
+  title: string
+  description?: string
+  fileName: string
+  sizeBytes: number
+  revision: number
+  ownerType: ReferenceDocumentOwnerType
+  ownerId: string
+}
+
 /** Worst live alarm on an asset; `NORMAL` when none is open. */
 export type AssetAlarmLevel = 'NORMAL' | 'WARNING' | 'DANGER'
 
@@ -732,6 +754,14 @@ export interface LogSheet {
   signatureStates?: Record<string, string>
 
   /**
+   * The reference documents this round lists (backend V60): its template's, then each asset's
+   * own, then each asset's class's. Replaced whole by every full bundle; a payload that does not
+   * carry the list (an older server, a metadata-only refresh) leaves it as it was.
+   * Plain, non-indexed property — no Dexie version bump.
+   */
+  referenceDocuments?: ReferenceDocument[]
+
+  /**
    * Device-only fingerprints of what each VALID signature covered when it arrived, so an answer
    * changed on this tablet afterwards shows the signature as out of date before the next sync.
    * Never sent anywhere. Plain, non-indexed property — no Dexie version bump.
@@ -913,6 +943,8 @@ export interface CachedFormDefinition {
   subjectUnitIds: string[]
   fields: FieldDefinition[]
   requiredLookups: Array<{ code: string; name: string; revision: number }>
+  /** The form's reference documents (backend V60), listed live with each catalogue pull. */
+  referenceDocuments?: ReferenceDocument[]
   fetchedAt: number
 }
 

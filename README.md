@@ -110,7 +110,19 @@ The backend has the same arrangement — see its `README.md`, `AGENTS.md` and `d
   is. A parameter with a live alarm is marked beside its field. Another unit's alarm or need shows only
   the parameter or type and how serious it is. Online, «سوابق بیشتر» ("more history") pages further back
   through the asset's history; offline it says the history needs the site server. The history reads
-  one row per parameter and one column per round, so every parameter fits a phone screen. See
+  one row per parameter and one column per round, so every parameter fits a phone screen; every
+  reading parameter of the form has a row even when the last rounds left it blank («—»), and
+  «بستن سوابق» ("hide the history") folds it away, remembered on the device. See
+  [docs/sync.md](docs/sync.md), *Bundle merge*
+- **Reference documents** (backend V60) — the PDF procedures and manuals an administrator publishes
+  on a template, an asset, its class or a form: «مستندات قالب» at the top of a round, «مستندات تجهیز»
+  in each asset's form (its own, then its class's), «مستندات فرم» on a form. The list travels in the
+  round's bundle and the form catalogue, so it is there offline; the file is opened online only. With
+  no network the button is disabled; when the site server is believed unreachable the list says
+  «این سند فقط با اتصال به سرور باز می‌شود» and a tap still tries, so it works again the moment the
+  server is back. It opens in a pdf.js
+  viewer bundled with the app — Chrome on Android cannot show a PDF inside a page — reading large
+  files in ranges; nothing is fetched from the internet and nothing is stored on the device. See
   [docs/sync.md](docs/sync.md), *Bundle merge*
 - **A session that ends with the shift** (backend V55, issue R-13) — when the server switches it on, a
   signed-in tablet also locks a set time after its sign-in token expires, offline too, so the next

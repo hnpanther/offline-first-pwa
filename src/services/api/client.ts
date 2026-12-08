@@ -347,9 +347,52 @@ async function fetchBlob(path: string, signal?: AbortSignal): Promise<Blob> {
   return response.blob()
 }
 
+/**
+ * The address and headers for a request another library makes itself — the PDF viewer, which
+ * fetches a reference document in byte ranges (backend V60) and so cannot go through
+ * {@link request}. Same base URL and bearer token as every other call; refuses up front, as
+ * {@link request} does, when the session has already lapsed underneath the UI.
+ */
+async function authorizedSource(path: string): Promise<{ url: string; headers: Record<string, string> }> {
+  if (await sessionSilentlyExpired()) {
+    onUnauthorized?.()
+    throw new ApiError(401, 'نشست شما به پایان رسیده است. دوباره وارد شوید.')
+  }
+  const token = await getAccessToken()
+  return {
+    url: `${await getBaseUrl()}${path}`,
+    headers: token ? { Authorization: `Bearer ${token}` } : {}
+  }
+}
+
+/**
+ * What a library-made request answered, reported back: a 401 ends the session exactly as ours
+ * do, and any answer at all proves the server reachable. `0` is no answer at all and marks it
+ * unreachable — the same as a failed `fetch` in `request()`. Without it the reference-document
+ * buttons stayed enabled on an idle tablet whose site server had gone, because nothing else had
+ * contacted the server since (found live on 2026-12-08).
+ */
+async function reportStatus(status: number): Promise<void> {
+  if (status === 0) {
+    useAppStore.getState().setServerReachable(false)
+    return
+  }
+  if (status === 401) {
+    await clearAuthSession()
+    onUnauthorized?.()
+    return
+  }
+  if (status > 0) {
+    useAppStore.getState().setServerReachable(true)
+    if (await getAccessToken()) noteAuthenticatedContact()
+  }
+}
+
 export const apiClient = {
   multipart,
   fetchBlob,
+  authorizedSource,
+  reportStatus,
   get: <T>(path: string, signal?: AbortSignal, authRequired = true) =>
     request<T>('GET', path, undefined, signal, authRequired),
   post: <T>(path: string, body: unknown, signal?: AbortSignal, authRequired = true) =>

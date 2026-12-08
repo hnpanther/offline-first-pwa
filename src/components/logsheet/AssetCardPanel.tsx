@@ -18,6 +18,8 @@ import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined'
 import HistoryIcon from '@mui/icons-material/History'
 import MonitorHeartOutlinedIcon from '@mui/icons-material/MonitorHeartOutlined'
 import BuildOutlinedIcon from '@mui/icons-material/BuildOutlined'
+import ExpandLessIcon from '@mui/icons-material/ExpandLess'
+import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import { useAppStore } from '@/store'
 import { fetchAssetHistory } from '@/services/api'
 import { ApiError } from '@/services/api/client'
@@ -35,7 +37,10 @@ import {
   historyStart,
   needSummary,
   offersMoreHistory,
+  readHistoryCollapsed,
   shownCondition,
+  writeHistoryCollapsed,
+  type CardField,
   type HistoryCursor
 } from '@/utils/assetCard'
 import type { AssetCard, AssetCardRound } from '@/types'
@@ -93,8 +98,8 @@ export function AssetAlarmChip({ card }: { card?: AssetCard }) {
 
 interface AssetCardPanelProps {
   card?: AssetCard
-  /** The round's fields, to order and label the history columns as the form does. */
-  fields: readonly { key: string; label?: string }[]
+  /** The round's fields, to order and label the history rows as the form does. */
+  fields: readonly CardField[]
   /** Absent for a round raised on this device and not yet synced. */
   logSheetServerId?: number | string
   assetId: string
@@ -119,6 +124,7 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
   const [exhausted, setExhausted] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [collapsed, setCollapsed] = useState(readHistoryCollapsed)
   const request = useRef<AbortController | null>(null)
 
   useEffect(() => () => request.current?.abort(), [])
@@ -135,6 +141,14 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
   const condition = shownCondition(card)
   const criticality = criticalityLabel(card.criticality)
   const availability = historyAvailability(logSheetServerId, canReachServer(isOnline, serverReachable))
+
+  const toggleHistory = () => {
+    setCollapsed(previous => {
+      writeHistoryCollapsed(!previous)
+      return !previous
+    })
+  }
+  const showsHistory = rounds.length > 0 || (offersMoreHistory(card) && !exhausted)
 
   const loadMore = async () => {
     if (availability !== 'ready' || logSheetServerId == null) return
@@ -264,7 +278,23 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
           دور پذیرفته‌شده‌ای از این تجهیز پیش از این لاگ‌شیت ثبت نشده است.
         </Typography>
       )}
-      {rounds.length > 0 && (
+      {showsHistory && (
+        <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 0.5 }}>
+          <Typography variant="caption" color="text.secondary">
+            {rounds.length > 0 ? `سوابق ${rounds.length} دور اخیر` : 'سوابق دورهای قبلی'}
+          </Typography>
+          <Button
+            size="small"
+            onClick={toggleHistory}
+            aria-expanded={!collapsed}
+            endIcon={collapsed ? <ExpandMoreIcon /> : <ExpandLessIcon />}
+            sx={{ minWidth: 0 }}
+          >
+            {collapsed ? 'نمایش سوابق' : 'بستن سوابق'}
+          </Button>
+        </Box>
+      )}
+      {!collapsed && rounds.length > 0 && (
         // One row per parameter, one column per round (newest first): every parameter is on
         // screen, and older rounds scroll sideways past the sticky parameter name.
         <Box sx={{ overflowX: 'auto' }}>
@@ -332,7 +362,7 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
         </Box>
       )}
 
-      {offersMoreHistory(card) && !exhausted && (
+      {!collapsed && offersMoreHistory(card) && !exhausted && (
         <Box sx={{ mt: 1 }}>
           {availability === 'ready' ? (
             <Button
@@ -352,12 +382,12 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
           )}
         </Box>
       )}
-      {exhausted && older.length === 0 && (
+      {!collapsed && exhausted && older.length === 0 && (
         <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 1 }}>
           دور قدیمی‌تری ثبت نشده است.
         </Typography>
       )}
-      {error && <Alert severity="warning" sx={{ mt: 1 }}>{error}</Alert>}
+      {!collapsed && error && <Alert severity="warning" sx={{ mt: 1 }}>{error}</Alert>}
     </Box>
   )
 }

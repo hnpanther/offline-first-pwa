@@ -3,6 +3,8 @@ node_modules/
 
 # Build & PWA dev service worker cache
 dist/
+# pdf.js data files, copied from node_modules by scripts/copy-pdfjs-assets.mjs
+public/vendor/pdfjs/
 dev-dist/
 
 # Local TLS (mkcert) — never commit; created by npm run setup:mkcert

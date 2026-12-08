@@ -56,6 +56,7 @@ import { offerTagToField, releaseFieldTagClaim } from '@/services/scan/nfcFieldC
 import { useAppStore } from '@/store'
 import { hasPlantWideScope } from '@/types/auth'
 import type { CachedFormDefinition, LocalFormSubmission, OperationalUnit } from '@/types'
+import { ReferenceDocumentList } from '@/components/common/ReferenceDocumentList'
 
 type Mode = 'new' | 'edit'
 
@@ -432,6 +433,12 @@ export function FormFillPage() {
       {submission?.lastSavedByName && (
         <Typography variant="body2" sx={{ mb: 2 }}>آخرین ذخیره‌کنندهٔ پاسخ‌ها: {submission.lastSavedByName}</Typography>
       )}
+      {/* The form's guides (backend V60), listed with the catalogue; opened online only. */}
+      <ReferenceDocumentList
+        documents={definition?.referenceDocuments ?? []}
+        source={definition ? { kind: 'form', formId: definition.id } : null}
+        heading="مستندات فرم"
+      />
       {!lookupsReady && (
         <Alert severity="warning" sx={{ mb: 2 }}>
           {t.forms.offlineNotReady}
