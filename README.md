@@ -109,7 +109,8 @@ The backend has the same arrangement — see its `README.md`, `AGENTS.md` and `d
   the round's bundle so it works offline, with «به‌روز تا …» ("up to date as of …") saying how old it
   is. A parameter with a live alarm is marked beside its field. Another unit's alarm or need shows only
   the parameter or type and how serious it is. Online, «سوابق بیشتر» ("more history") pages further back
-  through the asset's history; offline it says the history needs the site server. See
+  through the asset's history; offline it says the history needs the site server. The history reads
+  one row per parameter and one column per round, so every parameter fits a phone screen. See
   [docs/sync.md](docs/sync.md), *Bundle merge*
 - **A session that ends with the shift** (backend V55, issue R-13) — when the server switches it on, a
   signed-in tablet also locks a set time after its sign-in token expires, offline too, so the next

@@ -1522,6 +1522,19 @@ absent, because then the administrator set the count to 0 and the history is sti
 round no longer names the asset, or is no longer the caller's) is shown as a refusal, not as an empty
 history.
 
+**The history is drawn one row per parameter (2026-12-08).** The first version drew one row per round
+and one column per parameter, so on a phone-width card only the first parameter fitted and the others
+were off-screen with no visible scroll (reported with a screenshot where only `Discharge-Pressure` showed).
+`historyGrid(rounds, fields, card)` in `utils/assetCard.ts` now transposes it: one row per
+`cardColumns` entry — the parameter label, with a warning icon when `alarmedFields` names it — and one
+column per round, headed by its Jalali date, a dot for the round’s worst severity and its time of day
+(`formatJalaliDate` / `formatTimeOfDay`). The parameter column is sticky on the inline start
+(`insetInlineStart`, so it stays on the right in RTL); a breached reading is bold red on a light
+background (`data-breached`), an empty one is «—», and each value sits in `<bdi dir="ltr">` so a
+negative number is not reordered by the RTL paragraph. Pages from «سوابق بیشتر» add columns, not rows.
+The panel’s card (backend `fragments/asset-card.html`) has the same shape; `assetCard.test.ts`
+covers the grid.
+
 #### Decided inside the write
 
 The ordinary refresh of a round being walked reads the stored row, then awaits — the context

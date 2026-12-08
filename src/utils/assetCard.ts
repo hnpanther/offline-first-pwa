@@ -202,3 +202,40 @@ export function alarmedFields(card: AssetCard | undefined | null): Record<string
 export function breached(round: AssetCardRound, key: string): boolean {
   return round.breachedFields?.includes(key) ?? false
 }
+
+export interface HistoryGridCell {
+  value: string
+  breached: boolean
+}
+
+export interface HistoryGridRow extends CardColumn {
+  /** The worst live alarm on this parameter, if any, so the row carries the mark. */
+  alarm?: 'WARNING' | 'DANGER'
+  /** One cell per round, in the order of the rounds given (newest first). */
+  cells: HistoryGridCell[]
+}
+
+/**
+ * The history as one row per parameter and one column per round. The other way round — a row per
+ * round, a column per parameter — showed only the first parameter on a handheld: the rest sat off
+ * screen, and a red row looked empty because its breached reading was one of them. A form has
+ * more parameters than a card has rounds, so parameters go down the page and rounds across it.
+ *
+ * Rows follow {@link cardColumns}; a parameter no shown round answered has no row, even with a
+ * live alarm, because the alarm list above already names it.
+ */
+export function historyGrid(
+  rounds: readonly AssetCardRound[],
+  fields: readonly { key: string; label?: string }[],
+  card: AssetCard | undefined | null
+): HistoryGridRow[] {
+  const marks = alarmedFields(card)
+  return cardColumns(rounds, fields).map(column => ({
+    ...column,
+    alarm: marks[column.key],
+    cells: rounds.map(round => ({
+      value: round.values?.[column.key] ?? '',
+      breached: breached(round, column.key)
+    }))
+  }))
+}

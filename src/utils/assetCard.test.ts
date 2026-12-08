@@ -11,6 +11,7 @@ import {
   cardColumns,
   criticalityLabel,
   historyAvailability,
+  historyGrid,
   historyStart,
   needsAttention,
   offersMoreHistory
@@ -76,6 +77,40 @@ describe('cardColumns', () => {
   it('is empty when nothing was answered', () => {
     expect(cardColumns(undefined, [{ key: 'temp' }])).toEqual([])
     expect(cardColumns([round(1, 10)], [{ key: 'temp' }])).toEqual([])
+  })
+})
+
+describe('historyGrid', () => {
+  const fields = [{ key: 'pressure', label: 'فشار' }, { key: 'amp', label: 'جریان' }, { key: 'temp', label: 'دما' }]
+
+  it('puts every answered parameter on its own row, with one cell per round newest first', () => {
+    const rounds = [
+      { ...round(2, 20, { pressure: '5', amp: '42' }), maxSeverity: 'DANGER' as const, breachedFields: ['amp'] },
+      round(1, 10, { pressure: '4', amp: '30', temp: '60' })
+    ]
+    expect(historyGrid(rounds, fields, undefined)).toEqual([
+      { key: 'pressure', label: 'فشار', alarm: undefined, cells: [{ value: '5', breached: false }, { value: '4', breached: false }] },
+      { key: 'amp', label: 'جریان', alarm: undefined, cells: [{ value: '42', breached: true }, { value: '30', breached: false }] },
+      { key: 'temp', label: 'دما', alarm: undefined, cells: [{ value: '', breached: false }, { value: '60', breached: false }] }
+    ])
+  })
+
+  it('marks a row with the worst live alarm on its parameter', () => {
+    const card: AssetCard = {
+      alarmLevel: 'DANGER',
+      alarms: [
+        { fieldKey: 'amp', severity: 'WARNING', restricted: false },
+        { fieldKey: 'amp', severity: 'DANGER', restricted: true }
+      ]
+    } as AssetCard
+    const rows = historyGrid([round(1, 10, { pressure: '4', amp: '30' })], fields, card)
+    expect(rows.map(row => [row.key, row.alarm])).toEqual([['pressure', undefined], ['amp', 'DANGER']])
+  })
+
+  it('gives no row to an alarmed parameter that no shown round answered', () => {
+    const card = { alarmLevel: 'WARNING', alarms: [{ fieldKey: 'temp', severity: 'WARNING' }] } as AssetCard
+    expect(historyGrid([round(1, 10, { pressure: '4' })], fields, card).map(row => row.key)).toEqual(['pressure'])
+    expect(historyGrid([], fields, card)).toEqual([])
   })
 })
 

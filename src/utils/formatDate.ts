@@ -7,3 +7,15 @@ export function formatJalaliDateTime(ts?: number | null): string {
     timeZone: 'Asia/Tehran'
   })
 }
+
+/** Jalali date alone, for a compact column header. */
+export function formatJalaliDate(ts?: number | null): string {
+  if (ts == null) return '—'
+  return new Date(ts).toLocaleDateString('fa-IR', { dateStyle: 'short', timeZone: 'Asia/Tehran' })
+}
+
+/** Time of day alone (Asia/Tehran), the second line of a compact column header. */
+export function formatTimeOfDay(ts?: number | null): string {
+  if (ts == null) return '—'
+  return new Date(ts).toLocaleTimeString('fa-IR', { timeStyle: 'short', timeZone: 'Asia/Tehran' })
+}

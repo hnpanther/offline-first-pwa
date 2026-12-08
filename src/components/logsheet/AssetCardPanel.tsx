@@ -22,17 +22,16 @@ import { useAppStore } from '@/store'
 import { fetchAssetHistory } from '@/services/api'
 import { ApiError } from '@/services/api/client'
 import { canReachServer } from '@/utils/connectivity'
-import { formatJalaliDateTime } from '@/utils/formatDate'
+import { formatJalaliDate, formatJalaliDateTime, formatTimeOfDay } from '@/utils/formatDate'
 import {
   ALARM_LEVEL_LABELS,
   alarmLevelOf,
   alarmStateLabel,
   appendHistory,
-  breached,
-  cardColumns,
   conditionLabel,
   criticalityLabel,
   historyAvailability,
+  historyGrid,
   historyStart,
   needSummary,
   offersMoreHistory,
@@ -42,6 +41,20 @@ import {
 import type { AssetCard, AssetCardRound } from '@/types'
 
 const CHIP_SX = { fontSize: '0.65rem', height: 18 } as const
+
+const SEVERITY_DOT: Record<string, string> = { DANGER: 'error.main', WARNING: 'warning.main' }
+
+/** The parameter column stays in view while older rounds scroll past it. */
+const STICKY_CELL_SX = {
+  position: 'sticky',
+  insetInlineStart: 0,
+  zIndex: 1,
+  bgcolor: 'background.paper',
+  borderInlineEnd: 1,
+  borderInlineEndColor: 'divider',
+  whiteSpace: 'nowrap',
+  fontWeight: 600
+} as const
 
 /**
  * The worst live alarm on an asset, as a small chip for the round's asset list. Nothing for an
@@ -114,7 +127,7 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
     () => appendHistory(card?.recentRounds ?? [], older),
     [card?.recentRounds, older]
   )
-  const columns = useMemo(() => cardColumns(rounds, fields), [rounds, fields])
+  const grid = useMemo(() => historyGrid(rounds, fields, card), [rounds, fields, card])
 
   if (!card) return null
 
@@ -252,31 +265,64 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
         </Typography>
       )}
       {rounds.length > 0 && (
+        // One row per parameter, one column per round (newest first): every parameter is on
+        // screen, and older rounds scroll sideways past the sticky parameter name.
         <Box sx={{ overflowX: 'auto' }}>
-          <Table size="small" aria-label="آخرین دورهای پذیرفته‌شده">
+          <Table size="small" aria-label="آخرین دورهای پذیرفته‌شده" sx={{ '& td, & th': { px: 1 } }}>
             <TableHead>
               <TableRow>
-                <TableCell sx={{ whiteSpace: 'nowrap' }}>زمان</TableCell>
-                {columns.map(column => (
-                  <TableCell key={column.key}>{column.label}</TableCell>
+                <TableCell component="th" scope="col" sx={STICKY_CELL_SX}>پارامتر</TableCell>
+                {rounds.map(round => (
+                  <TableCell
+                    key={round.logSheetId}
+                    component="th"
+                    scope="col"
+                    align="center"
+                    title={formatJalaliDateTime(round.acceptedAt)}
+                    data-round-severity={round.maxSeverity ?? 'OK'}
+                    sx={{ whiteSpace: 'nowrap', lineHeight: 1.3, fontSize: '0.7rem' }}
+                  >
+                    <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+                      {SEVERITY_DOT[round.maxSeverity ?? ''] && (
+                        <Box
+                          component="span"
+                          aria-label={round.maxSeverity === 'DANGER' ? 'خطر' : 'هشدار'}
+                          sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: SEVERITY_DOT[round.maxSeverity ?? ''] }}
+                        />
+                      )}
+                      {formatJalaliDate(round.acceptedAt)}
+                    </Box>
+                    <Box component="span" sx={{ display: 'block', color: 'text.secondary' }}>
+                      {formatTimeOfDay(round.acceptedAt)}
+                    </Box>
+                  </TableCell>
                 ))}
               </TableRow>
             </TableHead>
             <TableBody>
-              {rounds.map(round => (
-                <TableRow
-                  key={round.logSheetId}
-                  sx={round.maxSeverity === 'DANGER'
-                    ? { bgcolor: 'error.light' }
-                    : round.maxSeverity === 'WARNING' ? { bgcolor: 'warning.light' } : undefined}
-                >
-                  <TableCell sx={{ whiteSpace: 'nowrap' }}>{formatJalaliDateTime(round.acceptedAt)}</TableCell>
-                  {columns.map(column => (
+              {grid.map(row => (
+                <TableRow key={row.key} data-history-field={row.key}>
+                  <TableCell component="th" scope="row" sx={STICKY_CELL_SX}>
+                    <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+                      {row.alarm && (
+                        <WarningAmberIcon
+                          aria-label="هشدار باز روی این پارامتر"
+                          sx={{ fontSize: 14, color: row.alarm === 'DANGER' ? 'error.main' : 'warning.main' }}
+                        />
+                      )}
+                      {row.label}
+                    </Box>
+                  </TableCell>
+                  {row.cells.map((cell, index) => (
                     <TableCell
-                      key={column.key}
-                      sx={breached(round, column.key) ? { fontWeight: 700, color: 'error.dark' } : undefined}
+                      key={rounds[index].logSheetId}
+                      align="center"
+                      data-breached={cell.breached || undefined}
+                      sx={cell.breached
+                        ? { fontWeight: 700, color: 'error.dark', bgcolor: 'rgba(211, 47, 47, 0.08)' }
+                        : undefined}
                     >
-                      {round.values?.[column.key] ?? ''}
+                      <bdi dir="ltr">{cell.value || '—'}</bdi>
                     </TableCell>
                   ))}
                 </TableRow>
