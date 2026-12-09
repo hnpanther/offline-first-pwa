@@ -796,6 +796,7 @@ export function DynamicClassForm({
                 <AssetFieldInput
                   label={def.label + (def.required ? ' *' : '')}
                   formId={formDefinitionId}
+                  logSheetId={attachmentContext?.logSheetServerId}
                   fieldKey={def.key}
                   onlineOnly={def.validation?.capture !== 'OFFLINE'}
                   plantWide={searchesWholePlant(def.validation)}

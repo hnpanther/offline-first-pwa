@@ -44,6 +44,26 @@ describe('replacing one attachment id in an answer', () => {
     expect(result.value).toEqual([{ rowId: 'r1', audio: { ids: [NEW] }, parameterValue: OLD }])
   })
 
+  it('replaces an id stored on the parameter reading and leaves the row metadata', () => {
+    const rows = [{
+      rowId: 'r1',
+      parameterKey: 'photo',
+      parameterLabel: OLD,
+      parameterValue: { type: 'attachment', ids: [OLD] }
+    }]
+    const result = replaceAttachmentReference(rows, OLD, NEW, {
+      lineRowId: 'r1',
+      lineColumnKey: 'parameterValue'
+    })
+    expect(result.replaced).toBe(true)
+    expect(result.value).toEqual([{
+      rowId: 'r1',
+      parameterKey: 'photo',
+      parameterLabel: OLD,
+      parameterValue: { type: 'attachment', ids: [NEW] }
+    }])
+  })
+
   it('reports nothing replaced when the located row or column does not name the file', () => {
     const rows = [{ rowId: 'r1', photo: { ids: [OLD] } }]
     expect(replaceAttachmentReference(rows, OLD, NEW, { lineRowId: 'r9' })).toEqual({ value: rows, replaced: false })

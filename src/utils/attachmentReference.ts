@@ -42,9 +42,23 @@ export function isLineRows(value: unknown): value is Array<Record<string, unknow
   return Array.isArray(value) && value.some(item => isRecord(item) && 'rowId' in item)
 }
 
-/** Cells that can never hold a file: the row's identity and the asset-parameter columns. */
-function isReservedLineKey(key: string): boolean {
-  return key === 'rowId' || key.startsWith('parameter')
+/**
+ * Row bookkeeping. `parameterValue` is not in this set: it is the reading, and a photo, voice
+ * note or video parameter stores its attachment reference there.
+ */
+const LINE_METADATA_KEYS = new Set([
+  'rowId',
+  'parameterKey',
+  'parameterLabel',
+  'parameterUnit',
+  'parameterDataType',
+  'parameterSeverity',
+  'parameterBand',
+  'parameterBreachCause'
+])
+
+export function isLineMetadataKey(key: string): boolean {
+  return LINE_METADATA_KEYS.has(key)
 }
 
 function replaceInIdList(ids: unknown[], oldId: string, newId: string): unknown[] | null {
@@ -79,7 +93,7 @@ function replaceInLineRows(
     if (locator.lineRowId != null && row.rowId !== locator.lineRowId) return row
     let changedRow: Record<string, unknown> | null = null
     for (const [key, cell] of Object.entries(row)) {
-      if (isReservedLineKey(key)) continue
+      if (isLineMetadataKey(key)) continue
       if (locator.lineColumnKey != null && key !== locator.lineColumnKey) continue
       if (!isRecord(cell) || !('ids' in cell)) continue
       const result = replaceInReferenceObject(cell, oldId, newId)

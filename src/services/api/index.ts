@@ -393,6 +393,18 @@ export interface AssetDirectoryPage {
   hasMore: boolean
 }
 
+export async function searchLogSheetAssets(
+  logSheetId: string,
+  fieldKey: string,
+  q: string,
+  signal?: AbortSignal
+): Promise<AssetFieldHit[]> {
+  return apiClient.get(
+    `/api/log-sheets/${encodeURIComponent(logSheetId)}/fields/${encodeURIComponent(fieldKey)}/assets?q=${encodeURIComponent(q)}`,
+    signal
+  )
+}
+
 export async function searchFormAssets(
   formId: string,
   fieldKey: string,

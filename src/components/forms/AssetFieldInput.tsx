@@ -1,6 +1,6 @@
 import { Autocomplete, Box, TextField } from '@mui/material'
 import { useEffect, useState } from 'react'
-import { searchFormAssets, type AssetFieldHit } from '@/services/api'
+import { searchFormAssets, searchLogSheetAssets, type AssetFieldHit } from '@/services/api'
 import { hasAssetDirectory, searchAssetDirectory } from '@/services/forms/formAssetDirectory'
 import { ScanFieldAdornment } from './ScanFieldAdornment'
 import type { ScanFieldConfig } from '@/services/scan/scanFieldFill'
@@ -20,6 +20,8 @@ import {
 export interface AssetFieldInputProps {
   label: string
   formId?: string
+  /** Set for a log-sheet question. The form search is used when `formId` is set. */
+  logSheetId?: string
   fieldKey: string
   /** Set when this picker is one column of a repeating group. */
   column?: string
@@ -80,7 +82,7 @@ function asAnswer(hit: AssetFieldHit, method: string): AssetAnswer {
  * «waiting for identification», and the server identifies it across the plant at sync.
  */
 export function AssetFieldInput({
-  label, formId, fieldKey, column, onlineOnly, plantWide = false, value, onChange, error, disabled, scan
+  label, formId, logSheetId, fieldKey, column, onlineOnly, plantWide = false, value, onChange, error, disabled, scan
 }: AssetFieldInputProps) {
   const current = assetAnswer(value)
   const [input, setInput] = useState(() => assetDisplay(value) ?? '')
@@ -104,7 +106,7 @@ export function AssetFieldInput({
   useEffect(() => {
     // A settled choice is not a query. Searching it again replaces the list, the choice falls
     // out of that list, and the field looks empty — online and offline do this the same way.
-    if (!formId || !input.trim() || (selectedLabel !== '' && input === selectedLabel)) {
+    if ((!formId && !logSheetId) || !input.trim() || (selectedLabel !== '' && input === selectedLabel)) {
       setOptions([])
       return
     }
@@ -115,7 +117,7 @@ export function AssetFieldInput({
         // The directory is shown before any request. Another Wi-Fi still looks online, and
         // waiting for the site server — then cancelling that wait on the next keystroke —
         // hid every asset the tablet already held.
-        if (!onlineOnly) {
+        if (!onlineOnly && formId) {
           const local = await searchAssetDirectory(formId, fieldKey, input, column)
           if (cancelled) return
           setProblem(null)
@@ -140,7 +142,9 @@ export function AssetFieldInput({
           return
         }
         try {
-          const found = await searchFormAssets(formId, fieldKey, input, controller.signal, column)
+          const found = formId
+            ? await searchFormAssets(formId, fieldKey, input, controller.signal, column)
+            : await searchLogSheetAssets(logSheetId!, fieldKey, input, controller.signal)
           if (cancelled) return
           setServerReachable(true)
           setProblem(null)
@@ -163,12 +167,12 @@ export function AssetFieldInput({
       controller.abort()
       clearTimeout(timer)
     }
-  }, [formId, fieldKey, column, input, onlineOnly, selectedLabel, shortForPlant])
+  }, [formId, logSheetId, fieldKey, column, input, onlineOnly, selectedLabel, shortForPlant])
 
   /** Search for a scan. `reached` says whether the site server answered this time. */
   async function resolve(term: string): Promise<{ hits: AssetFieldHit[]; reached: boolean }> {
-    if (!formId) return { hits: [], reached: false }
-    if (!onlineOnly) {
+    if (!formId && !logSheetId) return { hits: [], reached: false }
+    if (!onlineOnly && formId) {
       const local = await searchAssetDirectory(formId, fieldKey, term, column)
       if (offline()) {
         setServerReachable(false)
@@ -192,7 +196,9 @@ export function AssetFieldInput({
       return { hits: [], reached: false }
     }
     try {
-      const found = await searchFormAssets(formId, fieldKey, term, undefined, column)
+      const found = formId
+        ? await searchFormAssets(formId, fieldKey, term, undefined, column)
+        : await searchLogSheetAssets(logSheetId!, fieldKey, term)
       setServerReachable(true)
       setProblem(null)
       return { hits: found ?? [], reached: true }

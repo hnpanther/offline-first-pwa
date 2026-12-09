@@ -66,6 +66,18 @@ describe('attachmentIdsOf', () => {
       { rowId: 'r2', note: 'dry' }
     ])).toEqual(['pic-1'])
   })
+
+  it('reads a photo stored as the parameter reading and ignores the row metadata', () => {
+    expect(attachmentIdsOf([
+      {
+        rowId: 'r1',
+        parameterKey: 'photo',
+        parameterLabel: 'عکس',
+        parameterDataType: 'image',
+        parameterValue: { type: 'attachment', ids: ['pic-1'] }
+      }
+    ])).toEqual(['pic-1'])
+  })
 })
 
 describe('attachmentKindForDataType', () => {

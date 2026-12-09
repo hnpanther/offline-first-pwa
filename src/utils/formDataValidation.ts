@@ -6,6 +6,7 @@ import { entryLimitError } from '@/utils/fieldValidation'
 import { isLookupDataType, lookupChoices } from '@/utils/lookupValue'
 import { isAssetBlank, isAssetDataType } from '@/utils/assetValue'
 import { isUsableDateTime } from '@/utils/dateTimeValue'
+import { isLineMetadataKey } from '@/utils/attachmentReference'
 
 /**
  * A client-side mirror of the server's submit validation.
@@ -73,7 +74,7 @@ function isLinesBlank(value: unknown): boolean {
     const record = row as Record<string, unknown>
     if (typeof record.parameterKey === 'string' && record.parameterKey.trim() !== '') return true
     return Object.entries(record).some(([key, cell]) => {
-      if (key === 'rowId' || key.startsWith('parameter')) return false
+      if (isLineMetadataKey(key)) return false
       return !isFieldValueBlank(cell, undefined)
     })
   })

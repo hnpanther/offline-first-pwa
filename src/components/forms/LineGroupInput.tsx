@@ -124,6 +124,40 @@ export function LineGroupInput({
   const write = (next: Row[]) => onChange(next)
   const assetReady = !assetParameters || assetId != null
 
+  const readOnlyValue = (
+    dataType: string | undefined,
+    raw: unknown,
+    columnKey: string,
+    rowId: string,
+    options?: unknown
+  ) => {
+    const kind = parameterMediaKind(dataType) ?? attachmentKindForDataType(dataType)
+    const owner = attachmentContext?.formSubmissionLocalId || attachmentContext?.logSheetLocalId
+    if (!kind || !owner) {
+      return parameterReadingText(
+        dataType,
+        raw,
+        options == null ? undefined : value => resolveOptionLabel(normalizeFieldOptions(options), value)
+      )
+    }
+    return (
+      <AttachmentFieldInput
+        kind={kind}
+        label=""
+        value={raw}
+        readOnly
+        logSheetLocalId={attachmentContext?.logSheetLocalId}
+        logSheetServerId={attachmentContext?.logSheetServerId}
+        formSubmissionLocalId={attachmentContext?.formSubmissionLocalId}
+        formSubmissionId={attachmentContext?.formSubmissionId}
+        fieldKey={fieldKey}
+        lineRowId={rowId}
+        lineColumnKey={columnKey}
+        onChange={() => undefined}
+      />
+    )
+  }
+
   if (readOnly) {
     return (
       <Box>
@@ -189,11 +223,11 @@ export function LineGroupInput({
                           fontWeight: tone ? 700 : 400,
                           borderRight: tone ? 3 : 0,
                           borderRightColor: severityColor(tone)
-                        }}>{readingText(parameter, raw)}</Box>
+                        }}>{readOnlyValue(parameter?.dataType, raw, readingKey, String(row.rowId), parameter?.validation?.options)}</Box>
                       )
                       : columns.map(column => (
                         <Box component="td" key={column.key}>
-                          {parameterReadingText(column.dataType, row[column.key])}
+                          {readOnlyValue(column.dataType, row[column.key], column.key, String(row.rowId))}
                           {column.helpText ? (
                             <Typography
                               id={`line-help-${row.rowId}-${column.key}`}
@@ -209,7 +243,7 @@ export function LineGroupInput({
                       ))}
                     {assetParameters && extraColumns.map(column => (
                       <Box component="td" key={column.key}>
-                        {parameterReadingText(column.dataType, row[column.key])}
+                        {readOnlyValue(column.dataType, row[column.key], column.key, String(row.rowId))}
                         {column.helpText ? (
                           <Typography
                             id={`line-help-${row.rowId}-${column.key}`}
@@ -352,11 +386,6 @@ function storedParameter(row: Row): ClassParameterHit | undefined {
     dataType,
     unit: typeof row.parameterUnit === 'string' ? row.parameterUnit : undefined
   }
-}
-
-function readingText(parameter: ClassParameterHit | undefined, raw: unknown): string {
-  return parameterReadingText(parameter?.dataType, raw, value =>
-    resolveOptionLabel(normalizeFieldOptions(parameter?.validation?.options), value))
 }
 
 function readingSiblings(rows: Row[], readingKey: string): Record<string, unknown> {

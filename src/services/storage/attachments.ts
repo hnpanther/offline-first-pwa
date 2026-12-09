@@ -1,6 +1,7 @@
 import { db } from '@/services/storage/db'
 import { parseArchivedLogSheetViewId } from '@/services/storage/logSheetArchive'
 import { toIdString } from '@/utils/ids'
+import { isLineMetadataKey } from '@/utils/attachmentReference'
 import type { AttachmentKind, AttachmentRef, LocalAttachment } from '@/types'
 
 /**
@@ -418,7 +419,7 @@ export function attachmentIdsOf(value: unknown): string[] {
       for (const row of value) {
         if (row == null || typeof row !== 'object') continue
         for (const [key, cell] of Object.entries(row as Record<string, unknown>)) {
-          if (key === 'rowId' || key.startsWith('parameter')) continue
+          if (isLineMetadataKey(key)) continue
           // A text or number cell is not an attachment. Only a reference object carries ids.
           if (cell == null || typeof cell !== 'object' || Array.isArray(cell) || !('ids' in cell)) continue
           for (const id of attachmentIdsOf(cell)) push(out, id)
