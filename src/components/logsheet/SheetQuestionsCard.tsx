@@ -26,6 +26,8 @@ interface SheetQuestionsCardProps {
   draftCache?: FormDraftCache
   /** The round's own questions, frozen onto the sheet when it was raised. */
   questions: FieldDefinition[]
+  /** Read-only texts among these questions. Not answers. */
+  layout?: import('@/utils/formLayout').FormLayoutItem[] | null
   /** The answers as they stand on the device. */
   values: Record<string, unknown>
   /** Read-only once the round can no longer be edited here. */
@@ -85,6 +87,7 @@ interface SheetQuestionsCardProps {
 export function SheetQuestionsCard({
   draftCache,
   questions,
+  layout,
   values,
   readOnly,
   savedAt,
@@ -119,7 +122,7 @@ export function SheetQuestionsCard({
     return () => subscription.unsubscribe()
   }, [draftCache, readOnly, watch])
 
-  if (questions.length === 0) return null
+  if (questions.length === 0 && !(layout ?? []).some(item => item?.type === 'instruction' && item.body?.trim())) return null
 
   // Only to word the hint. The refusal itself is react-hook-form's, from the rules
   // `DynamicClassForm` already builds out of `required` — not a second check that could disagree.
@@ -178,6 +181,7 @@ export function SheetQuestionsCard({
         >
           <DynamicClassForm
             fields={questions}
+            layout={layout}
             control={control}
             errors={errors}
             readOnly={readOnly}

@@ -64,6 +64,7 @@ import { qrScanSupport } from '@/services/scan/qrScanner'
 import { offerTagToField, releaseFieldTagClaim } from '@/services/scan/nfcFieldCapture'
 import { useFieldDefinitions } from '@/hooks/useFieldDefinitions'
 import { sheetFieldDefinitions } from '@/utils/sheetFieldDefinitions'
+import { layoutForAsset, layoutForQuestions } from '@/utils/formLayout'
 import {
   formInitialValues,
   needsFormInitialisation,
@@ -374,6 +375,7 @@ function AssetFillDialog({
             ) : (
               <DynamicClassForm
                 fields={fields}
+                layout={layoutForAsset(logSheet?.layout, entry.classId, entry.assetId)}
                 control={control}
                 errors={errors}
                 readOnly={readOnly}
@@ -1723,10 +1725,11 @@ export function LogSheetFillPage() {
 
       {/* The round's own questions, before the asset list: a question about the whole round
           is not a property of any row in it. */}
-      {sheetQuestions.length > 0 && (
+      {(sheetQuestions.length > 0 || layoutForQuestions(logSheet.layout)) && (
         <SheetQuestionsCard
           draftCache={draftCache}
           questions={sheetQuestions}
+          layout={layoutForQuestions(logSheet.layout)}
           values={sheetAnswers}
           readOnly={!canEdit}
           savedAt={logSheet.sheetFormLocallyEditedAt}

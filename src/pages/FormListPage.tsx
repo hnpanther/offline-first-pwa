@@ -30,6 +30,7 @@ import { canReachServer } from '@/utils/connectivity'
 import { syncManager } from '@/services/sync'
 import { hasPlantWideScope } from '@/types/auth'
 import type { CachedFormDefinition, LocalFormSubmission } from '@/types'
+import { DiscardDraftDialog } from '@/components/forms/DiscardDraftDialog'
 
 function statusChip(row: LocalFormSubmission): { label: string; color: 'default' | 'warning' | 'success' | 'error' | 'primary' } {
   if (row.serverStatus === 'APPROVED') return { label: t.forms.statusApproved, color: 'success' }
@@ -58,6 +59,8 @@ export function FormListPage({ mode = 'active' }: { mode?: 'active' | 'history' 
   const [forms, setForms] = useState<CachedFormDefinition[]>([])
   const [mine, setMine] = useState<LocalFormSubmission[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [discardId, setDiscardId] = useState<string | null>(null)
+  const [discardBusy, setDiscardBusy] = useState(false)
 
   const reload = useCallback(async () => {
     setLoading(true)
@@ -210,16 +213,8 @@ export function FormListPage({ mode = 'active' }: { mode?: 'active' | 'history' 
                             {row.status === 'draft' && (
                               <Button
                                 color="error"
-                                disabled={loading}
-                                onClick={() => {
-                                  if (!window.confirm('این پیش‌نویس لغو شود؟ اگر روی سرور باشد، آنجا هم حذف می‌شود.')) return
-                                  void queueFormDraftDiscard(row.localId).then(async outcome => {
-                                    if (outcome === 'queued') void syncManager.pushFormDraftsNow()
-                                    await reload()
-                                    // After the reload, which clears the banner.
-                                    if (outcome === 'busy') setError(t.forms.discardWhileSending)
-                                  })
-                                }}
+                                disabled={loading || discardBusy}
+                                onClick={() => setDiscardId(row.localId)}
                               >
                                 {t.forms.discardDraft}
                               </Button>
@@ -281,6 +276,24 @@ export function FormListPage({ mode = 'active' }: { mode?: 'active' | 'history' 
           )}
         </Stack>
       )}
+      <DiscardDraftDialog
+        open={discardId != null}
+        busy={discardBusy}
+        onCancel={() => setDiscardId(null)}
+        onConfirm={() => {
+          if (!discardId) return
+          const localId = discardId
+          setDiscardBusy(true)
+          void queueFormDraftDiscard(localId).then(async outcome => {
+            if (outcome === 'queued') void syncManager.pushFormDraftsNow()
+            await reload()
+            if (outcome === 'busy') setError(t.forms.discardWhileSending)
+          }).finally(() => {
+            setDiscardBusy(false)
+            setDiscardId(null)
+          })
+        }}
+      />
     </Box>
   )
 }

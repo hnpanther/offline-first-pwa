@@ -123,6 +123,7 @@ function mergeRow(
       formCode: named?.code ?? existing.formCode,
       formData: dto.formData ?? existing.formData,
       fieldDefinitionsSnapshot: fields.length > 0 ? fields : existing.fieldDefinitionsSnapshot,
+      layoutSnapshot: dto.layoutSnapshot ?? existing.layoutSnapshot,
       submittedAt: isDraft ? undefined : dto.submittedAt ?? existing.submittedAt,
       syncedAt: existing.syncedAt ?? dto.syncedAt ?? now,
       updatedAt: now
@@ -144,6 +145,7 @@ function mergeRow(
     serverStatus,
     formData: dto.formData ?? {},
     fieldDefinitionsSnapshot: fields,
+    layoutSnapshot: dto.layoutSnapshot ?? undefined,
     createdByUserId:
       dto.reportedByUserId != null ? toIdString(dto.reportedByUserId) : userId ?? undefined,
     syncStatus: 'synced',

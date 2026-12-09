@@ -152,6 +152,11 @@ export async function applyLogSheetBundle(bundle: LogSheetBundleDto): Promise<Lo
   const referenceDocumentsPatch = Array.isArray(bundle.referenceDocuments)
     ? { referenceDocuments: mapReferenceDocuments(bundle.referenceDocuments) }
     : {}
+  // A full bundle says what texts this round carries. Absent means an older server or a
+  // metadata-only refresh, and the copy already on the device stays.
+  const layoutPatch = bundle.context != null || bundle.layout != null
+    ? { layout: bundle.layout ?? undefined }
+    : {}
 
   // What this merge does to the values the operator may be editing — entries, round answers,
   // signature baselines — decided from a stored row. The branches that hand the sheet to the
@@ -176,6 +181,7 @@ export async function applyLogSheetBundle(bundle: LogSheetBundleDto): Promise<Lo
           ...sheetFieldsPatch,
           ...requiredLookupsPatch,
           ...referenceDocumentsPatch,
+          ...layoutPatch,
           ...sheetFormPatch,
           ...signaturePatch,
           // Somebody else's round now; what this device once delivered says nothing about it.
@@ -221,6 +227,7 @@ export async function applyLogSheetBundle(bundle: LogSheetBundleDto): Promise<Lo
           ...sheetFieldsPatch,
           ...requiredLookupsPatch,
           ...referenceDocumentsPatch,
+          ...layoutPatch,
           ...sheetFormPatch,
           ...signaturePatch,
           status: 'submitted',
@@ -264,6 +271,7 @@ export async function applyLogSheetBundle(bundle: LogSheetBundleDto): Promise<Lo
         ...sheetFieldsPatch,
         ...requiredLookupsPatch,
         ...referenceDocumentsPatch,
+        ...layoutPatch,
         ...values.sheetFormPatch,
         ...values.signaturePatch,
         ...(scopeDisplayLabel ? { scopeDisplayLabel } : {})
@@ -303,6 +311,7 @@ export async function applyLogSheetBundle(bundle: LogSheetBundleDto): Promise<Lo
     ...sheetFieldsPatch,
     ...requiredLookupsPatch,
     ...referenceDocumentsPatch,
+    ...layoutPatch,
     ...sheetFormPatch,
     ...signaturePatch,
     createdAt: serverSheet.createdAt ?? now,

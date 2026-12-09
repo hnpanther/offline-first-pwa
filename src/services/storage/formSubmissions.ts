@@ -178,6 +178,7 @@ export async function createLocalFormDraft(input: {
   reporterUnitId: string
   subjectUnitId: string
   fieldDefinitionsSnapshot: FieldDefinition[]
+  layoutSnapshot?: LocalFormSubmission['layoutSnapshot']
   formData?: Record<string, unknown>
 }): Promise<LocalFormSubmission> {
   const createdByUserId = await getSessionUserId()
@@ -196,6 +197,7 @@ export async function createLocalFormDraft(input: {
     status: 'draft',
     formData: input.formData ?? {},
     fieldDefinitionsSnapshot: input.fieldDefinitionsSnapshot,
+    ...(input.layoutSnapshot && input.layoutSnapshot.length > 0 ? { layoutSnapshot: input.layoutSnapshot } : {}),
     draftClientActionId: uuidv4(),
     syncStatus: 'pending',
     locallyEditedAt: now,

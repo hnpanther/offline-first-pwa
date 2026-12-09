@@ -25,6 +25,7 @@ export async function pullFillableForms(signal?: AbortSignal, expected?: PullSco
       fields: mapFormFieldSnapshots(dto.fields),
       requiredLookups: mapRequiredLookups(dto.requiredLookups),
       referenceDocuments: mapReferenceDocuments(dto.referenceDocuments),
+      layout: dto.layout ?? undefined,
       fetchedAt: Date.now()
     }))
     await commitPull(scope, () => replaceFormDefinitions(forms))

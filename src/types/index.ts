@@ -713,6 +713,11 @@ export interface LogSheet {
    */
   sheetFieldDefinitions?: FieldDefinition[]
   /**
+   * Read-only texts of this round, copied from the bundle. Not an answer. A plain property:
+   * no Dexie version bump.
+   */
+  layout?: import('@/utils/formLayout').RoundLayout
+  /**
    * The reference lists this round's lookup fields draw from, as its bundle declared them
    * (backend roadmap §31 Phase 2). The device keeps a list while any round still open on it needs
    * one, and drops it when none does — see services/lookups/lookupSync.ts.
@@ -945,6 +950,8 @@ export interface CachedFormDefinition {
   requiredLookups: Array<{ code: string; name: string; revision: number }>
   /** The form's reference documents (backend V60), listed live with each catalogue pull. */
   referenceDocuments?: ReferenceDocument[]
+  /** Read-only instructions among the fields. Absent when this form has none. */
+  layout?: Array<{ type?: string | null; key?: string | null; id?: number | string | null; body?: string | null }>
   fetchedAt: number
 }
 
@@ -976,6 +983,8 @@ export interface LocalFormSubmission {
   formData: Record<string, unknown>
   /** Frozen on first local draft create / first server draft answer. */
   fieldDefinitionsSnapshot: FieldDefinition[]
+  /** The layout frozen with the fields. Absent means this filing has no read-only instruction. */
+  layoutSnapshot?: CachedFormDefinition['layout']
   createdByUserId?: string
   /** Idempotency key for final submit — required by the server. */
   clientActionId?: string

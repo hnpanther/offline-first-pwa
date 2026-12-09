@@ -19,6 +19,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { t } from '@/i18n'
 import { DynamicClassForm } from '@/components/forms/DynamicClassForm'
+import { DiscardDraftDialog } from '@/components/forms/DiscardDraftDialog'
 import { lineParameterCatalogues } from '@/services/forms/formAssetDirectory'
 import { getFormDefinition } from '@/services/storage/formDefinitions'
 import {
@@ -70,6 +71,7 @@ export function FormFillPage() {
 
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [discardOpen, setDiscardOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [validationAttempt, setValidationAttempt] = useState<{ recordedAt: number; final: boolean } | null>(null)
   const [lineCatalogues, setLineCatalogues] = useState<Record<string, Record<string, LineParameterRule>> | undefined>()
@@ -103,6 +105,7 @@ export function FormFillPage() {
     () => submission?.fieldDefinitionsSnapshot ?? definition?.fields ?? [],
     [submission, definition]
   )
+  const layout = submission ? submission.layoutSnapshot : definition?.layout
 
   const issues = validationAttempt
     ? findFormSubmitBlockingIssues(
@@ -300,6 +303,7 @@ export function FormFillPage() {
       reporterUnitId,
       subjectUnitId: reporterUnitId,
       fieldDefinitionsSnapshot: definition.fields,
+      layoutSnapshot: definition.layout,
       formData: values
     })
     await clearRecovery()
@@ -334,9 +338,13 @@ export function FormFillPage() {
     }
   }
 
-  const handleDiscard = async () => {
+  const handleDiscard = () => {
     if (!submission || submission.status !== 'draft') return
-    if (!window.confirm('این پیش‌نویس لغو شود؟ اگر روی سرور باشد، آنجا هم حذف می‌شود.')) return
+    setDiscardOpen(true)
+  }
+
+  const confirmDiscard = async () => {
+    if (!submission || submission.status !== 'draft') return
     setBusy(true)
     setError(null)
     setInfo(null)
@@ -353,6 +361,7 @@ export function FormFillPage() {
       setError(err instanceof Error ? err.message : 'خطا در لغو پیش‌نویس')
     } finally {
       setBusy(false)
+      setDiscardOpen(false)
     }
   }
 
@@ -460,7 +469,18 @@ export function FormFillPage() {
           }}>مشاهدهٔ پاسخ‌های سرور</Button>
           {remote && String(remote.id) === submission.serverId && (
             <>
-              <DynamicClassForm fields={fields} control={form.control} readOnly readOnlyValues={remote.formData ?? {}} />
+              <DynamicClassForm
+                fields={fields}
+                formDefinitionId={definition?.id}
+                control={form.control}
+                readOnly
+                readOnlyValues={remote.formData ?? {}}
+                layout={layout}
+                attachmentContext={{
+                  formSubmissionLocalId: submission.localId,
+                  formSubmissionId: submission.serverId
+                }}
+              />
               {remote.status === 'DRAFT' && <Button disabled={busy} onClick={async () => {
                 setBusy(true)
                 try {
@@ -543,6 +563,7 @@ export function FormFillPage() {
         <DynamicClassForm
           fields={fields}
           formDefinitionId={definition?.id}
+          layout={layout}
           control={form.control}
           errors={fieldErrors}
           readOnly={readOnly}
@@ -601,6 +622,12 @@ export function FormFillPage() {
           {error || (issues.length > 0 ? describeFormSubmitBlockingIssues(issues) : info)}
         </Alert>
       )}
+      <DiscardDraftDialog
+        open={discardOpen}
+        busy={busy}
+        onCancel={() => setDiscardOpen(false)}
+        onConfirm={() => void confirmDiscard()}
+      />
     </Box>
   )
 }

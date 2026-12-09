@@ -70,6 +70,7 @@ import {
 // Its own module because it IS the «does this field subscribe, and to what» decision, and that
 // decision was wrong once in a way no test here could see. See gateSources.ts.
 import { resolveGateSources, type GateWatchPlan } from './gateSources'
+import { formLayoutSlots, type FormLayoutItem } from '@/utils/formLayout'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -337,6 +338,11 @@ interface DynamicClassFormProps {
    * A mark beside the field, so the operator reads that value with care before typing it.
    */
   alarmedFields?: Record<string, 'WARNING' | 'DANGER'>
+  /**
+   * Read-only instructions among the fields. Absent, the fields stay in field order.
+   * An instruction is not a field and is not registered with the form.
+   */
+  layout?: FormLayoutItem[] | null
 }
 
 export interface SignatureContext {
@@ -502,6 +508,14 @@ function ParameterInfo({
   )
 }
 
+function InstructionNote({ body }: { body: string }) {
+  return (
+    <Alert severity="info" icon={<InfoOutlinedIcon fontSize="small" />} sx={{ my: 1, whiteSpace: 'pre-wrap' }}>
+      {body}
+    </Alert>
+  )
+}
+
 function hasAttachmentOwner(
   ctx: DynamicClassFormProps['attachmentContext']
 ): ctx is NonNullable<DynamicClassFormProps['attachmentContext']> {
@@ -519,7 +533,8 @@ export function DynamicClassForm({
   signatureContext,
   formDefinitionId,
   previousReadings,
-  alarmedFields
+  alarmedFields,
+  layout
 }: DynamicClassFormProps) {
   // Memoised, and that is load-bearing rather than tidy: `DynamicFormField` watches an ARRAY of
   // names built from the gate plan, and react-hook-form keys its subscription effect on that
@@ -528,6 +543,7 @@ export function DynamicClassForm({
   const liveAnswers = useWatch({ control, disabled: readOnly || !fields.some(f => f.validation?.lookupFilterByParent || f.dataType === 'lines') }) as Record<string, unknown> | undefined
   const answers = (fieldPrefix ? liveAnswers?.[fieldPrefix] : liveAnswers) as Record<string, unknown> | undefined
   const sorted = useMemo(() => [...fields].sort((a, b) => a.order - b.order), [fields])
+  const slots = useMemo(() => formLayoutSlots(sorted, layout), [sorted, layout])
   const gatePlans = useMemo(() => {
     const out = new Map<string, GateWatchPlan | undefined>()
     for (const def of sorted) {
@@ -536,7 +552,7 @@ export function DynamicClassForm({
     return out
   }, [sorted, fieldPrefix])
 
-  if (sorted.length === 0) {
+  if (slots.length === 0) {
     return (
       <Alert severity="info" sx={{ my: 1 }}>
         پارامتری برای این کلاس روی دستگاه یافت نشد. از منوی تنظیمات «همگام‌سازی پیکربندی» را
@@ -548,7 +564,9 @@ export function DynamicClassForm({
   if (readOnly && readOnlyValues) {
     return (
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
-        {sorted.map(def => {
+        {slots.map(slot => {
+          if (slot.kind === 'note') return <InstructionNote key={`note-${slot.id}`} body={slot.body} />
+          const def = slot.def
           const rawValue = readOnlyValues[def.key]
 
           if (isSignatureDataType(def.dataType) && attachmentContext) {
@@ -724,7 +742,9 @@ export function DynamicClassForm({
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, py: 0.5, px: 0.5 }}>
-      {sorted.map(def => {
+      {slots.map(slot => {
+        if (slot.kind === 'note') return <InstructionNote key={`note-${slot.id}`} body={slot.body} />
+        const def = slot.def
         const fieldName = fieldPrefix ? `${fieldPrefix}.${def.key}` : def.key
         const formField = toFormField(def, fieldName)
         const rules = buildValidationRules(def)

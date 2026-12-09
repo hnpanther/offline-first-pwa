@@ -295,6 +295,11 @@ export interface LogSheetBundleDto {
    * Absent from an older server and from a metadata-only bundle.
    */
   referenceDocuments?: ReferenceDocumentDto[] | null
+  /**
+   * Read-only texts frozen onto this round (backend V63). Among the round's questions, inside
+   * each class, and inside an asset that has a text of its own. Absent when the round has none.
+   */
+  layout?: import('@/utils/formLayout').RoundLayout | null
 }
 
 export interface LogSheetInboxResponse {
@@ -981,6 +986,10 @@ export interface FormDefinitionDto {
   requiredLookups?: RequiredLookup[]
   /** The form's reference documents (backend V60); bytes at `GET /api/forms/{id}/documents/{documentId}`. */
   referenceDocuments?: ReferenceDocumentDto[] | null
+  /** Field references and read-only instructions. Absent when the form has no instruction. */
+  layout?: Array<{ type?: string | null; key?: string | null; id?: number | string | null; body?: string | null }> | null
+  /** True when starting this form needs a tablet that sends `X-Client-Features: layout-v1`. */
+  upgradeRequired?: boolean | null
 }
 
 export interface FormSubmissionDto {
@@ -991,6 +1000,7 @@ export interface FormSubmissionDto {
   subjectUnitId: number | string
   formData?: Record<string, unknown>
   fieldDefinitionsSnapshot?: FormDefinitionDto['fields']
+  layoutSnapshot?: FormDefinitionDto['layout']
   reportedByUserId?: number | string
   reportedByName?: string
   lastSavedByName?: string | null
