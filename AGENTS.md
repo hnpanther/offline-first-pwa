@@ -1696,11 +1696,13 @@ Do not reintroduce `isEvalSupported`; 6.x removed it, and `tsc` rejects it. An H
 pdf.js is a `ResponseException` with `.status` (`pdfErrorStatus`), and it goes through
 `apiClient.reportStatus` so a 401 in the viewer ends the session like any other call.
 
-**Do not disable a server-only button on `serverReachable === false` alone.** Nothing probes the
-server on an idle tablet, so the flag stays false until some request succeeds. Reference documents
-first disabled their buttons on it, and in a live test they stayed disabled with the site server
-back up. They now disable only on `isOnline === false` (or a round with no server id). On a merely
-unreachable server they show the note, still try, and let a success restore the flag.
+**Do not disable a server-only button on `serverReachable === false` alone.** Until 2026-12-12
+nothing probed the server on an idle tablet, so the flag stayed false until some request succeeded.
+Reference documents first disabled their buttons on it, and in a live test they stayed disabled with
+the site server back up. They now disable only on `isOnline === false` (or a round with no server
+id). On a merely unreachable server they show the note, still try, and let a success restore the
+flag. `useServerReachabilityRecovery` now heals the flag within a minute (issue S-01), but a tap
+that tries is still quicker than a button that waits for it.
 
 ### A sticky column must not be as wide as its scroll box (asset card history, 2026-12-08)
 
@@ -1731,3 +1733,21 @@ appending what it did not name: a class layout names only class fields, so an as
 were pushed to the end of its form as soon as the class had one text. The panel's `FormLayout.rows`
 applies the same rule, and the two must stay identical or the panel and the tablet show a form in
 different orders. Regression: `formLayout.test.ts`.
+
+### Only a request may say the server is down; the recovery probe may only say it is back (issue S-01)
+
+`useServerReachabilityRecovery` asks `/api/health` while the network is up and `serverReachable`
+is false, and writes `true` through `attemptReachabilityRecovery` only if the flag is **still**
+false when the answer lands. Never let it write `false`: a slow or timed-out probe would then mark
+a working server as down, and every gated button and the inbox pull would stop for nothing. Never
+write `true` over a `null`: `useOnlineStatus` sets `null` on an online/offline event to mean «not
+known yet», and the next real request answers that. It does not run while the page is hidden.
+Regression: `useServerReachabilityRecovery.test.ts`.
+
+### Every delete of operator work has a condition, and is listed in `docs/sync.md` (backend roadmap §62)
+
+Do not add a convenience delete of a round, a filing or an attachment by id. Three such functions
+existed with no caller (`deleteLogSheet`, `deleteFormSubmission`, `deleteAttachmentsForLogSheet`)
+and were removed, because the next screen to want a «حذف» would have deleted the only copy of
+undelivered work through them (issue S-02). A new deletion goes through the purge rules, or names
+its server-confirmed condition, and gets a row in *Who may delete operator work* (`docs/sync.md`).

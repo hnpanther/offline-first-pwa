@@ -300,7 +300,7 @@ reference lists right after it) does **not** run on that interval. It runs only:
 | Trigger | Where |
 |---|---|
 | Signing in, or opening the app already signed in | `useInboxSync` — its effect on `isAuthenticated` |
-| The connection coming back (and the server becoming reachable again) | the same effect, on `isOnline` / `serverReachable` |
+| The connection coming back (and the server becoming reachable again) | the same effect, on `isOnline` / `serverReachable` — and on an idle tablet the flag comes back on its own: `useServerReachabilityRecovery` asks `/api/health` at 15 s, 30 s, then every minute while it is false (backend roadmap §62, issue S-01) |
 | The refresh button, and claim / release / assign on the list page | `LogSheetListPage` → `refreshInbox` |
 | After the operator submits a round from the fill page | `LogSheetFillPage` → `refreshInbox` |
 | After a push pass that **delivered something** (`syncedCount > 0`) | `useSync` — the `complete` event |
@@ -1120,6 +1120,33 @@ it into the live round. Until the owner comes back, it stays.
 | Clearing the app's data, uninstalling, a factory reset | everything, the key included | nothing |
 | A database from a **newer** build (a rollback) | if it holds anything unsent: nothing — the app refuses to start and says why; otherwise the whole database is deleted and recreated, which loses only what the server already has (synced rounds, reference data) and the settings row | the device key (its own database) |
 
+### Who may delete operator work (backend roadmap §62)
+
+The tables above say *when* each store empties. This one lists every code path that deletes a row
+from a work store, and the condition that guards it — the inventory §62 starts from. A new deletion
+belongs here, with its condition, or it is a finding.
+
+| Store | Path | Deletes only when |
+|---|---|---|
+| `logSheets` | `purgeLocalLogSheets` (`cleanupLogSheets.ts`) | `isEligibleForLocalPurge` holds, re-checked inside the transaction: never an active draft, a round waiting to sync, a reopened round inside its deadline, or a round the server does not hold (P-05) |
+| `logSheets`, every store | `deviceWipe` | the server ordered a wipe of this device (V28); confirmed with the device key |
+| every store | `openDatabase` reset | the database is from a newer build **and** `countUnsyncedWork()` is 0 |
+| `logSheetUserArchives` | restore, or the delivery of the round it shadows | the archived work was restored or reached the server (archives are kept otherwise, by design) |
+| `attachments` | `removeAttachment` | the operator deleted the file and it never reached a server owner; otherwise it is only marked `pendingDelete` |
+| `attachments` | `drainPendingDeletes` | marked by the operator, and the server confirmed the delete or answered 404 — or the owner is already delivered, when only the local copy goes |
+| `attachments` | `deleteSynced…For…` with a purge | `synced`, or parked by anything but a 403 |
+| `attachments` (bytes only) | `purgeSyncedAttachmentBlobs` | `synced` for 7 days; the row stays |
+| `formSubmissions` | `deleteLocalFormDraft` (`formDraftSync.ts`) | the operator cancelled the draft **and** the server answered `OK` or `NOT_FOUND` to the discard |
+| `formSubmissions` | `purgeLocalFormSubmissions` | `isEligibleForFormLocalPurge`, re-checked in the transaction, and none of its files is unsynced or waiting for a delete |
+| `attachments` | `remintTakenAttachment` | inside one transaction with the copy under a new id and the answer rewritten to name it (P-06) |
+| `syncMeta` `form-editor:*` (unsaved keystrokes) | the editors' `clearRecovery` / `forget` | the values were just saved into the round or the filing, the draft was discarded, or the operator closed the entry dialog without saving |
+| `syncMeta` `form-editor:*` | `purgeOrphanEditorRecovery` (`editorRecovery.ts`) | the round or filing it belongs to is gone — or, for a filing never saved even once, its last keystroke is older than 30 days (`NEW_FORM_RECOVERY_MAX_AGE_MS`, P-12). **That is the one deletion by age of input that never reached any store**, deliberate and documented in P-12 |
+| reference lists, the inbox snapshot, the session | sign-out, the lock, lease expiry | always — these hold no operator work |
+
+There is no other delete. Three unguarded deletes with no caller — `deleteLogSheet` /
+`removeLogSheet`, `deleteFormSubmission` and `deleteAttachmentsForLogSheet` — were removed on
+2026-12-12 (issue S-02); clearing a round by hand is backend roadmap §42, still undecided.
+
 ### Three examples, on the default settings
 
 - A round synced at 10:00 Monday is in History until the first sync after 10:00 Tuesday. Its photos'
@@ -1592,10 +1619,11 @@ older server and a listing stored before V64 behave as before. A store the serve
 `ReferenceDocumentList` separates two «cannot»s. No network (`isOnline` false), or a round the
 server has not given an id yet, leaves nothing to try: the buttons are disabled. A server only
 *believed* unreachable (`serverReachable` false) keeps them enabled beside
-«این سند فقط با اتصال به سرور باز می‌شود». Nothing probes the server on an idle tablet, so that flag
-stays false until some request succeeds; tested live on 2026-12-08, buttons disabled on it stayed
-disabled after the site server was back. Enabled, a tap tries, and a success flips the flag for the
-whole app.
+«این سند فقط با اتصال به سرور باز می‌شود». Until 2026-12-12 nothing probed the server on an idle
+tablet, so that flag stayed false until some request succeeded; tested live on 2026-12-08, buttons
+disabled on it stayed disabled after the site server was back. The recovery probe (issue S-01) now
+turns it back within a minute, but a tap is still quicker than waiting for it: enabled, a tap tries,
+and a success flips the flag for the whole app.
 
 #### Decided inside the write
 

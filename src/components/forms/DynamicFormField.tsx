@@ -22,6 +22,7 @@ import { normalizeFieldOptions } from '@/utils/fieldOptions'
 import {
   entryLimitError,
   entryLimitSummaryFa,
+  MAX_FREE_TEXT_LENGTH,
   isIntegerOnly,
   evaluateFieldSeverity,
   evaluateOptionSeverity,
@@ -378,6 +379,7 @@ function DynamicFormFieldBody({
                 type="text"
                 multiline={field.type === 'textarea'}
                 rows={field.type === 'textarea' ? 3 : undefined}
+                inputProps={{ maxLength: MAX_FREE_TEXT_LENGTH }}
                 placeholder={field.placeholder}
                 error={!!error || rangeSeverity === 'danger'}
                 // Scan-only: the keyboard is not the way in, but the icons beside it are, so

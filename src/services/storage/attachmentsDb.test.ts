@@ -5,7 +5,6 @@ import {
   ATTACHMENT_RETENTION_MS,
   bindAttachmentsToServerSheet,
   deleteAttachment,
-  deleteAttachmentsForLogSheet,
   deleteSyncedAttachmentsForLogSheet,
   getAttachment,
   getAttachmentsByIds,
@@ -221,13 +220,8 @@ describe('bindAttachmentsToServerSheet', () => {
 })
 
 describe('deleting a sheet’s attachments', () => {
-  it('removes everything when local work is discarded outright', async () => {
-    await saveAttachment(attachment({ id: 'a' }))
-    await saveAttachment(attachment({ id: 'b', syncStatus: 'synced' }))
-    await deleteAttachmentsForLogSheet('sheet-local-1')
-    expect(await db.attachments.count()).toBe(0)
-  })
-
+  // There is deliberately no «remove everything of this sheet» any more (backend roadmap §62,
+  // issue S-02): a file still waiting to upload is the only copy, whatever happened to its sheet.
   it('retires only the uploaded ones when the sheet is aged out by cleanup', async () => {
     await saveAttachment(attachment({ id: 'uploaded', syncStatus: 'synced' }))
     await saveAttachment(attachment({ id: 'waiting' }))

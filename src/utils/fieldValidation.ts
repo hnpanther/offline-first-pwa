@@ -7,6 +7,16 @@ export interface NumericRange {
 
 export type FieldValidationSeverity = 'ok' | 'warning' | 'danger'
 
+/**
+ * The longest free-text answer the server keeps (backend `FormDataValidationSupport
+ * .MAX_FREE_TEXT_LENGTH`, roadmap §62). A longer `text` / `textarea` answer or line cell is refused
+ * at sync as VALIDATION_ERROR, so every free-text input here stops typing at it: the refusal
+ * would otherwise arrive at the end of the round, for a value the operator can no longer see
+ * was too long. The browser counts UTF-16 units and the server code points, so the browser
+ * stops at or before the server's limit, never after.
+ */
+export const MAX_FREE_TEXT_LENGTH = 8000
+
 export const FIELD_VALIDATION_MESSAGES = {
   warning: 'خارج از بازه هشدار است.',
   danger: 'خارج از بازه خطر است.'

@@ -271,11 +271,6 @@ export async function purgeSyncedAttachmentBlobs(
   return purged
 }
 
-/** Removes every attachment of a sheet — used when local work for that sheet is discarded. */
-export async function deleteAttachmentsForLogSheet(logSheetLocalId: string): Promise<void> {
-  await db.attachments.where('logSheetLocalId').equals(logSheetLocalId).delete()
-}
-
 /**
  * Removes the attachments of a sheet that can no longer do anything useful.
  *

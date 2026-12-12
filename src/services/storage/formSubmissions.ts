@@ -89,12 +89,6 @@ export async function getAllFormSubmissions(): Promise<LocalFormSubmission[]> {
   return db.formSubmissions.toArray()
 }
 
-export async function deleteFormSubmission(localId: string): Promise<void> {
-  const row = await getFormSubmission(localId)
-  if (!row) return
-  await db.formSubmissions.delete(row.id)
-}
-
 /** Drop a draft and the files that belong only to it. The server discard removes its copies. */
 export async function deleteLocalFormDraft(localId: string): Promise<void> {
   const row = await getFormSubmission(localId)

@@ -4,8 +4,7 @@ import { useAppStore } from '@/store'
 import {
   getAllLogSheets,
   saveLogSheet,
-  updateLogSheet,
-  deleteLogSheet
+  updateLogSheet
 } from '@/services/storage'
 import { expireStaleLocalDrafts } from '@/services/sync/logSheetSync'
 import type { LogSheet } from '@/types'
@@ -59,13 +58,5 @@ export function useLogSheets() {
     [refresh]
   )
 
-  const removeLogSheet = useCallback(
-    async (localId: string) => {
-      await deleteLogSheet(localId)
-      await refresh()
-    },
-    [refresh]
-  )
-
-  return { logs, loading, refresh, addLogSheet, editLogSheet, removeLogSheet }
+  return { logs, loading, refresh, addLogSheet, editLogSheet }
 }

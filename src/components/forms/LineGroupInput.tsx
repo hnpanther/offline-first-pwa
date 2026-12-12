@@ -4,7 +4,7 @@ import { v4 as uuidv4 } from 'uuid'
 import { fetchLineParameters, type ClassParameterHit } from '@/services/api'
 import type { FieldValidation, LineColumn } from '@/types/sync'
 import { normalizeFieldOptions, resolveOptionLabel } from '@/utils/fieldOptions'
-import { entryLimitError, evaluateFieldSeverity, optionSeverityMessage, optionSeveritySummaryFa } from '@/utils/fieldValidation'
+import { entryLimitError, evaluateFieldSeverity, MAX_FREE_TEXT_LENGTH, optionSeverityMessage, optionSeveritySummaryFa } from '@/utils/fieldValidation'
 import { AssetFieldInput } from './AssetFieldInput'
 import { parameterBand, parameterMediaKind, parameterReadingText, parameterValueKind } from './parameterReading'
 import { parametersForAsset } from '@/services/forms/formAssetDirectory'
@@ -528,6 +528,7 @@ function ParameterReading({
       disabled={readOnly}
       type={numeric ? 'number' : 'text'}
       multiline={parameter?.dataType === 'textarea'}
+      inputProps={numeric ? undefined : { maxLength: MAX_FREE_TEXT_LENGTH }}
       value={value == null ? '' : String(value)}
       error={limit != null}
       helperText={message || ' '}
@@ -662,6 +663,7 @@ function ColumnCellBody({
       disabled={readOnly}
       multiline={column.dataType === 'textarea'}
       type={column.dataType === 'number' ? 'number' : 'text'}
+      inputProps={column.dataType === 'number' ? undefined : { maxLength: MAX_FREE_TEXT_LENGTH }}
       value={cell == null ? '' : String(cell)}
       onChange={event => onCell(column.dataType === 'number' && event.target.value !== ''
         ? Number(event.target.value)

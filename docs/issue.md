@@ -1003,3 +1003,71 @@ Nothing was committed.
 ### Verification on 2026-12-07
 
 `npx vitest run`: 1,720 passed, 14 skipped, none failed. `npx tsc -b` and `npm run lint` are clean. `npm run build` succeeds and stamps the build `1.0.0+20261207.0406`, the value the backlog report now sends as `appVersion`. Not run live against a tablet; the PIN idle lock (R-13), clearing a round by hand (roadmap §42) and excusing a missed round (roadmap §47) wait for a product decision.
+
+## Sync review (backend roadmap §62) — 2026-12-12
+
+The first pass of the review the backend's roadmap §62 makes the current priority: every place
+operator work is deleted, the reachability flag, and the bounds of what one sync can store — read
+in both repositories, with the fixes run through the suites. The fault-injection matrix and the
+live disconnect test are **not run yet**; what is left is listed in that roadmap section.
+
+### S-01 — the server stayed «unreachable» after it came back (Medium, fixed)
+
+**Invariant 6.** `serverReachable` turns false when a request through `apiClient` fails, and only a
+later request that succeeds turns it back. On an idle tablet nothing makes that request: the sync
+tick sends nothing when nothing is queued, and `useInboxSync` and the device watch both skip while
+the flag is false. So after the site server went down and came back, «سوابق بیشتر», plant-wide
+asset search and the form list's online actions stayed disabled, and newly assigned rounds stayed
+unpulled, until the operator pressed refresh. Found live on 2026-12-08.
+
+**Fix.** `hooks/useServerReachabilityRecovery.ts`, mounted in `AppLayout`: while the network is up
+and the flag is false, it asks `/api/health` (`probeServer`, no credentials) at 15 s, 30 s, then
+every 60 s (`recoveryProbeDelayMs`), never while the page is hidden, and once more the moment it
+becomes visible. A healthy answer writes `true` — only the false → true edge, so a request that
+failed or succeeded meanwhile is never overwritten, and the probe never writes `false`. The inbox
+pull, the device watch and every gated button already react to the flag. One consequence by
+design: with the flag true an access token past its expiry is enforced (`isSessionValid`), exactly
+as the first successful request after the outage would have done.
+**Test:** `useServerReachabilityRecovery.test.ts`.
+
+### S-02 — unguarded deletes of a round, a filing and a round's files (Low today, data loss when used; fixed)
+
+**Invariant 1.** Three exported functions deleted operator work with no condition at all:
+`deleteLogSheet` (`services/storage/index.ts`, exported again by `useLogSheets` as `removeLogSheet`)
+deleted a round by local id and left its attachments orphaned; `deleteFormSubmission`
+(`formSubmissions.ts`) deleted a filing whatever its state; `deleteAttachmentsForLogSheet`
+(`attachments.ts`) deleted every file of a round, waiting uploads included. Nothing in the app
+called any of them, so nothing was lost — but the next screen that wanted a «حذف» would have found
+a ready-made way to delete the only copy of undelivered work.
+
+**Fix.** All four removed (the last one's own test with it). The one path that may delete a round is the retention purge
+(`cleanupLogSheets.ts`, re-checked inside its transaction), and clearing a round by hand is backend
+roadmap §42, still undecided. **Test:** the purge's own (`cleanupRetention.test.ts`,
+`retentionRoundTrip.test.ts`).
+
+### S-03 — a free-text answer had no length (Medium, security and performance; fixed in the backend)
+
+A `text` / `textarea` answer was checked for presence only, so a client holding the sync
+permission could store tens of megabytes, or an object, in one key of `form_data`, read again by
+every bundle and report. The server now refuses a free-text answer that is not one string or is
+longer than 8,000 characters (`FormDataValidationSupport.MAX_FREE_TEXT_LENGTH`), on rounds and
+forms, header and line cells, as `VALIDATION_ERROR`. The tablet stops typing at the same number
+(`MAX_FREE_TEXT_LENGTH` in `utils/fieldValidation.ts`, on `DynamicFormField` and both
+`LineGroupInput` text inputs), so the refusal is reached only by an older build — and that refusal
+is the correct-and-resubmit one, never a lost round. The longest answers measured were 151
+characters in a round and 347 in a filing.
+
+### Checked, no finding
+
+- The purge rules for rounds and filings, and the re-check of each inside its own transaction.
+- `openDatabase`: a database from a newer build is deleted only when `countUnsyncedWork()` is 0.
+- Attachment rows: deleted only for the operator's own delete of a file never uploaded, a delivered
+  owner, a confirmed server delete or a 404; a 403-parked file is kept as the only copy.
+- Form drafts: deleted only after the server answers `OK` or `NOT_FOUND` to the discard; a transport
+  failure keeps the row and its intent.
+- The backend bounds: `batchMaxItems` per batch, `LineGroups.HARD_MAX_ROWS` per group, the 64 MB /
+  64 KB JSON ceilings, unknown keys stripped on rounds and filings.
+
+### Verification on 2026-12-12
+
+See the backend's roadmap §62 *Progress*. Not run live yet.

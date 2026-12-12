@@ -82,3 +82,21 @@ export async function probeServer(baseUrl: string, options: ProbeOptions = {}): 
     options.signal?.removeEventListener('abort', forwardAbort)
   }
 }
+
+/**
+ * How long to wait before the next recovery probe (backend roadmap §62, invariant 6).
+ *
+ * `serverReachable` turns false when a request through `apiClient` fails, and only a later request
+ * that succeeds turns it back. On an idle tablet nothing makes that request: the sync tick sends
+ * nothing when nothing is queued, and the inbox refresh and the device watch both skip while the
+ * flag is false. So a site server that went down and came back left every server-only action
+ * disabled, and newly assigned rounds unpulled, until the operator pressed refresh.
+ * `useServerReachabilityRecovery` asks `/api/health` on this schedule while the network is up and
+ * the flag is false: 15 s, then 30 s, then every 60 s.
+ *
+ * @param attempt how many probes have already failed since the flag turned false (0 for the first)
+ */
+export function recoveryProbeDelayMs(attempt: number): number {
+  const steps = [15_000, 30_000]
+  return attempt < steps.length ? steps[Math.max(0, attempt)] : 60_000
+}

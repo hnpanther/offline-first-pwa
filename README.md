@@ -1466,6 +1466,12 @@ unreadable shape — absent, malformed, inverted — reads as **no limit**, exac
 a device stricter than the server strands a round nobody can fix. `src/utils/fieldEntryLimit.test.ts`
 covers all of it.
 
+**Free text has one fixed limit (backend roadmap §62, 2026-12-12).** A `text` / `textarea` answer
+and a text cell of a line group stop typing at 8,000 characters (`MAX_FREE_TEXT_LENGTH`,
+`utils/fieldValidation.ts`) — the length past which the server refuses the answer with
+`VALIDATION_ERROR`. It is a ceiling on abuse, not a form setting: the longest real answers measured
+were a few hundred characters.
+
 `src/utils/fieldValidation.test.ts` covers this end to end — both boundaries of both bands, with
 negative, zero and positive readings, plus the typing, blur and `±` paths.
 

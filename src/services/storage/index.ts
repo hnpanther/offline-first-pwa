@@ -272,6 +272,3 @@ export async function getLogSheetByServerId(serverId: string): Promise<LogSheet 
   return db.logSheets.where('serverId').equals(serverId).first()
 }
 
-export async function deleteLogSheet(localId: string): Promise<void> {
-  await db.logSheets.where('localId').equals(localId).delete()
-}

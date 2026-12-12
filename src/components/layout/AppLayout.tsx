@@ -4,6 +4,7 @@ import { Outlet } from 'react-router-dom'
 import { Header } from './Header'
 import { Sidebar } from './Sidebar'
 import { useOnlineStatus } from '@/hooks/useOnlineStatus'
+import { useServerReachabilityRecovery } from '@/hooks/useServerReachabilityRecovery'
 import { useSyncManager } from '@/hooks/useSync'
 import { useMasterDataSync } from '@/hooks/useMasterDataSync'
 import { useInboxSync } from '@/hooks/useInboxSync'
@@ -21,6 +22,8 @@ export function AppLayout() {
 
   // Global hooks — must run for the lifetime of the app
   useOnlineStatus()
+  // §62 invariant 6: a server believed down is asked again, so nothing stays disabled after it returns.
+  useServerReachabilityRecovery()
   useSyncManager()
   useMasterDataSync()
   useInboxSync(true)
