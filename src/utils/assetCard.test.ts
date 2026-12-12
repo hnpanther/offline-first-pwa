@@ -15,6 +15,7 @@ import {
   historyStart,
   needsAttention,
   offersMoreHistory,
+  historyEndNote,
   readHistoryCollapsed,
   writeHistoryCollapsed
 } from '@/utils/assetCard'
@@ -152,6 +153,23 @@ describe('more history', () => {
     expect(offersMoreHistory({ alarmLevel: 'NORMAL' })).toBe(true)
     expect(offersMoreHistory({ alarmLevel: 'NORMAL', recentRounds: [] })).toBe(false)
     expect(offersMoreHistory(undefined)).toBe(false)
+  })
+
+  it('is not offered when the ceiling is no higher than what the card holds (V66)', () => {
+    const two = [round(2, 2), round(1, 1)]
+    expect(offersMoreHistory({ alarmLevel: 'NORMAL', recentRounds: two, historyMaxRounds: 2 })).toBe(false)
+    expect(offersMoreHistory({ alarmLevel: 'NORMAL', recentRounds: two, historyMaxRounds: 10 })).toBe(true)
+    expect(offersMoreHistory({ alarmLevel: 'NORMAL', historyMaxRounds: 0 })).toBe(false)
+    // An older server sends no ceiling and pages to the first round.
+    expect(offersMoreHistory({ alarmLevel: 'NORMAL', recentRounds: two })).toBe(true)
+  })
+
+  it('tells a ceiling apart from an asset with nothing older', () => {
+    expect(historyEndNote(false, 0, false, 10)).toBeNull()
+    expect(historyEndNote(true, 0, false, 10)).toBe('دور قدیمی‌تری ثبت نشده است.')
+    expect(historyEndNote(true, 4, false, 10)).toBeNull()
+    expect(historyEndNote(true, 7, true, 10)).toContain('۱۰ دور اخیر')
+    expect(historyEndNote(true, 0, true, undefined)).toBe('دورهای قدیمی‌تر در گزارش‌های پنل است.')
   })
 
   it('says why it cannot ask instead of asking', () => {

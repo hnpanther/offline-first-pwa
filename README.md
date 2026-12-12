@@ -109,7 +109,8 @@ The backend has the same arrangement — see its `README.md`, `AGENTS.md` and `d
   the round's bundle so it works offline, with «به‌روز تا …» ("up to date as of …") saying how old it
   is. A parameter with a live alarm is marked beside its field. Another unit's alarm or need shows only
   the parameter or type and how serious it is. Online, «سوابق بیشتر» ("more history") pages further back
-  through the asset's history; offline it says the history needs the site server. The history reads
+  through the asset's history, up to the number of rounds set in the panel (backend V66, default 10);
+  offline it says the history needs the site server. The history reads
   one row per parameter and one column per round, so every parameter fits a phone screen; every
   reading parameter of the form has a row even when the last rounds left it blank («—»), and
   «بستن سوابق» ("hide the history") folds it away, remembered on the device. See

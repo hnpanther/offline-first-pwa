@@ -321,6 +321,10 @@ export async function fetchLogSheetInbox(
 export interface AssetHistoryPage {
   rounds: AssetCardRound[]
   next?: { beforeAt: number; beforeSheetId: number }
+  /** The ceiling in force, counted from the newest round (backend V66). */
+  maxRounds?: number
+  /** True only when older rounds exist beyond the ceiling: they are in the reports, not here. */
+  limitReached?: boolean
 }
 
 /**

@@ -506,6 +506,11 @@ export interface AssetCard {
    * alarm may have opened or closed since. Absent from a server before the field was added.
    */
   asOf?: number
+  /**
+   * How many rounds, counted from the newest and the card's own included, «سوابق بیشتر» may reach
+   * (backend V66). Absent from an older server, which pages to the asset's first round.
+   */
+  historyMaxRounds?: number
 }
 
 /** What an image/audio field stores in formData — ids only, never bytes. */

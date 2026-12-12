@@ -385,7 +385,13 @@ function SignatureFieldWithVerdict({
   label: string
   onChange: (value: unknown) => void
 }) {
-  const live = useWatch({ control, disabled: readOnly || !fields.some(f => f.validation?.lookupFilterByParent) }) as Record<string, unknown> | undefined
+  // Watches whenever the form is editable (backend roadmap §62, issue S-04). It used to be switched
+  // off unless some field filtered a lookup by its parent — a condition copied from the parent
+  // filter. A disabled `useWatch` keeps the values the form opened with, so the fingerprint taken
+  // at signing missed everything answered since (a photo, a line row), and once the filing was
+  // final and read from its stored answers the device showed «changed after signing» for a
+  // signature nobody had invalidated — while a real change after signing was never flagged.
+  const live = useWatch({ control, disabled: readOnly }) as Record<string, unknown> | undefined
   const answers = readOnly ? readOnlyValues : live
   const ownKeys = useMemo(
     () => fields.filter(f => f.dataType !== 'signature').map(f => f.key),

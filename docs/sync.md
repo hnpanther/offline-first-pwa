@@ -1549,6 +1549,17 @@ absent, because then the administrator set the count to 0 and the history is sti
 round no longer names the asset, or is no longer the caller's) is shown as a refusal, not as an empty
 history.
 
+**How far back it reaches is a setting (backend V66, 2026-12-12).** The card carries
+`historyMaxRounds`: how many rounds, counted from the newest and the card's own included, «سوابق
+بیشتر» may reach («حداکثر سوابق یک تجهیز با «سوابق بیشتر»» in the panel's settings, default 10,
+0–100, never below the card's count). The server stops there whatever cursor it is sent, and each
+page says `maxRounds` and, when older rounds exist beyond it, `limitReached: true`. The tablet does
+not offer the button when `historyMaxRounds` is no higher than the rounds the card already holds
+(`offersMoreHistory`), and at the end tells a ceiling apart from an asset with nothing older
+(`historyEndNote`): «سوابق تا N دور اخیر نمایش داده می‌شود؛ دورهای قدیمی‌تر در گزارش‌های پنل است.»
+versus «دور قدیمی‌تری ثبت نشده است.». A server before V66 sends neither field and pages to the first
+round, as before.
+
 **The history is drawn one row per parameter (2026-12-08).** The first version drew one row per round
 and one column per parameter, so on a phone-width card only the first parameter fitted and the others
 were off-screen with no visible scroll (reported with a screenshot where only `Discharge-Pressure` showed).

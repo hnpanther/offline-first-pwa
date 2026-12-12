@@ -1008,8 +1008,9 @@ Nothing was committed.
 
 The first pass of the review the backend's roadmap §62 makes the current priority: every place
 operator work is deleted, the reachability flag, and the bounds of what one sync can store — read
-in both repositories, with the fixes run through the suites. The fault-injection matrix and the
-live disconnect test are **not run yet**; what is left is listed in that roadmap section.
+in both repositories, with the fixes run through the suites — and, the same day, the **live
+disconnect test** in the browser (*Verification on 2026-12-12* below), which found S-04 and S-05.
+The fault-injection matrix is **not run yet**; what is left is listed in that roadmap section.
 
 ### S-01 — the server stayed «unreachable» after it came back (Medium, fixed)
 
@@ -1068,6 +1069,67 @@ characters in a round and 347 in a filing.
 - The backend bounds: `batchMaxItems` per batch, `LineGroups.HARD_MAX_ROWS` per group, the 64 MB /
   64 KB JSON ceilings, unknown keys stripped on rounds and filings.
 
+### S-04 — a signature read as «changed after signing» when nothing changed, and a real change was missed (Medium, fixed)
+
+**Invariant 4** (what the operator saw is what the server keeps). Found by the live test: a filing
+with a photo, a line row and a signature, signed offline and submitted, showed «پاسخ‌ها پس از امضا
+تغییر کرده‌اند» on its read-only page while it waited to be sent. The signature was valid.
+
+**Cause.** `SignatureFieldWithVerdict` (`DynamicClassForm.tsx`) read the answers through
+`useWatch({ control, disabled: readOnly || !fields.some(f => f.validation?.lookupFilterByParent) })`
+— a condition copied from the lookup parent filter, where it belongs. On a form without such a
+filter the watch was off, and a disabled `useWatch` keeps the values the form opened with. So the
+`localFingerprint` stamped at signing covered the answers the form *opened* with, not the photo and
+the row given before signing; the read-only page then compared it with the stored answers and said
+stale. The same snapshot meant that, while editing, an answer changed **after** signing never
+turned the signature stale — the warning that exists for exactly that case could not fire. Rounds
+use the same component.
+
+**Fix.** The watch depends on `readOnly` alone. **Tests:** `signatureVerdict.test.ts` (*the
+fingerprint taken at signing must cover the answers given before it* — the false stale, the valid
+read-back, and a real change still caught) and `components/forms/signatureWatch.test.ts`, a source
+guard on the one line, because the PWA has no DOM test environment. Signatures stamped by an older
+build keep their wrong fingerprint until the server's verdict replaces it at the next sync; the
+server never read `localFingerprint`, so nothing it holds was wrong.
+
+### S-05 — a final submit still on the device said it had been sent (Low, fixed)
+
+**Invariant 6** (the operator is told the truth about delivery). After an offline final submit the
+form page said «این فرم ارسال شده و دیگر قابل ویرایش نیست» ("this form has been sent…") while the
+filing was only on the device — only its photo said «در انتظار ارسال». An operator who believes it
+was sent may sign out or hand the tablet on. A round in the same state already says «تکمیل شده — در
+انتظار ارسال».
+
+**Fix.** `formReadOnlyNotice` (`utils/formReadOnlyNotice.ts`) words the notice from the filing's
+`syncStatus`: «ارسال شده» only when `synced`; «ثبت شده و روی همین دستگاه در انتظار ارسال است…» while
+`pending` or `syncing`, as a warning; for a failed delivery, that the answers are kept and it will be
+sent again; nothing for a refused one, which has its own «اصلاح پاسخ‌ها» alert. The old
+`forms.immutable` string is gone. **Test:** `formReadOnlyNotice.test.ts`.
+
 ### Verification on 2026-12-12
 
-See the backend's roadmap §62 *Progress*. Not run live yet.
+**Live disconnect test — browser only, not yet the APK or a real tablet.** The production build
+(`npm run build`) served from a local static server whose `/api` proxy could be switched to answer
+502, as nginx does in front of a stopped backend, while the device kept its network. Backend on a
+test database. Two flows:
+
+- **A round.** Filled offline, the page reloaded and the answers were still there; the header said
+  «سرور در دسترس نیست»; the final submit left the round «تکمیل شده — در انتظار ارسال». With the
+  server back, the S-01 probe turned the flag back on and the batch was delivered **14 s** later; the
+  database held the round `SUBMITTED` with the values typed.
+- **A form filing** with a line group, a photo and a signature. Equipment search answered from the
+  offline directory; draft, photo and signature survived a reload. With the server back it was
+  delivered **4 s** later in order — draft, both files, final submit — and the server raised the
+  maintenance need its answers named.
+- The 8,000-character cap (S-03) is on the text inputs and line cells and not on number fields.
+
+Found: S-04 and S-05 above, both fixed after the run; the fix of S-04 has its tests but has not been
+re-run live.
+
+**Fault matrix.** Mapped the same day to the tests that pin each answer (backend roadmap §62,
+*Fault matrix*): server down mid-batch, a lost answer, a double delivery, a killed tab, a wrong
+clock, two tablets, a reassignment offline, sign-out and update with unsent work, a wipe, and a
+definition changed mid-draft all have a test. Two low gaps, not yet issues of their own: a failed
+IndexedDB write for lack of space shows the browser's own message, which nothing words as «فضای
+دستگاه پر است»; and a manual sign-out does not say how much is still unsent (nothing is lost — it
+is sent at that operator's next sign-in).

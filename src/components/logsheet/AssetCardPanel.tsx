@@ -33,6 +33,7 @@ import {
   conditionLabel,
   criticalityLabel,
   historyAvailability,
+  historyEndNote,
   historyGrid,
   historyStart,
   needSummary,
@@ -142,6 +143,8 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
   const [older, setOlder] = useState<AssetCardRound[]>([])
   const [cursor, setCursor] = useState<HistoryCursor | undefined>(() => historyStart(card))
   const [exhausted, setExhausted] = useState(false)
+  // Whether the server stopped at its ceiling (V66) rather than at the asset's first round.
+  const [limit, setLimit] = useState<{ reached: boolean; maxRounds?: number }>({ reached: false })
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [collapsed, setCollapsed] = useState(readHistoryCollapsed)
@@ -169,6 +172,7 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
     })
   }
   const showsHistory = rounds.length > 0 || (offersMoreHistory(card) && !exhausted)
+  const endNote = historyEndNote(exhausted, older.length, limit.reached, limit.maxRounds)
 
   const loadMore = async () => {
     if (availability !== 'ready' || logSheetServerId == null) return
@@ -183,6 +187,7 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
       setOlder(previous => appendHistory(previous, page.rounds ?? []))
       setCursor(page.next ?? cursor)
       setExhausted(!page.next)
+      setLimit({ reached: page.limitReached === true, maxRounds: page.maxRounds ?? card?.historyMaxRounds })
     } catch (err) {
       if (controller.signal.aborted) return
       setError(err instanceof ApiError && err.status === 403
@@ -402,9 +407,9 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
           )}
         </Box>
       )}
-      {!collapsed && exhausted && older.length === 0 && (
+      {!collapsed && endNote && (
         <Typography variant="caption" color="text.secondary" component="div" sx={{ mt: 1 }}>
-          دور قدیمی‌تری ثبت نشده است.
+          {endNote}
         </Typography>
       )}
       {!collapsed && error && <Alert severity="warning" sx={{ mt: 1 }}>{error}</Alert>}

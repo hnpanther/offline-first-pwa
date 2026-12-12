@@ -58,6 +58,7 @@ import { useAppStore } from '@/store'
 import { hasPlantWideScope } from '@/types/auth'
 import type { CachedFormDefinition, LocalFormSubmission, OperationalUnit } from '@/types'
 import { ReferenceDocumentList } from '@/components/common/ReferenceDocumentList'
+import { formReadOnlyNotice } from '@/utils/formReadOnlyNotice'
 
 type Mode = 'new' | 'edit'
 
@@ -85,6 +86,7 @@ export function FormFillPage() {
   const [fillBlocked, setFillBlocked] = useState(false)
 
   const readOnly = submission?.status === 'submitted' || fillBlocked
+  const readOnlyNotice = formReadOnlyNotice(submission)
   // A form has no round asset list. The field claims the next tag, but nothing else on this
   // page was watching the reader, so the button spun after a successful read. The round page
   // already hands the tag to the claim; this is that same hand-off.
@@ -532,9 +534,10 @@ export function FormFillPage() {
         }>{submission.syncError || 'ارسال فرم نیاز به اصلاح دارد.'}</Alert>
       )}
 
-      {readOnly && (
-        <Alert severity="info" sx={{ mb: 2 }}>
-          {t.forms.immutable}
+      {/* Issue S-05: «sent» only once the server holds it; a final still on the device says so. */}
+      {readOnlyNotice && (
+        <Alert severity={submission?.syncStatus === 'synced' ? 'info' : 'warning'} sx={{ mb: 2 }} data-form-readonly-notice>
+          {readOnlyNotice}
         </Alert>
       )}
 

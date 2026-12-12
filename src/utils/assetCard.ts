@@ -168,7 +168,30 @@ export function historyStart(card: AssetCard | undefined | null): HistoryCursor 
  */
 export function offersMoreHistory(card: AssetCard | undefined | null): boolean {
   if (!card) return false
-  return card.recentRounds === undefined || card.recentRounds.length > 0
+  if (card.recentRounds !== undefined && card.recentRounds.length === 0) return false
+  // V66: a ceiling no higher than what the card already holds leaves nothing to ask for.
+  return card.historyMaxRounds === undefined || card.historyMaxRounds > (card.recentRounds?.length ?? 0)
+}
+
+/**
+ * The sentence under the history once «more history» has nothing left to give: that nothing older
+ * exists, or — when the server stopped at its ceiling — how far back the tablet may look and where
+ * the rest is. `null` while there is more to fetch, or when older rounds were shown and the asset
+ * simply has no more.
+ */
+export function historyEndNote(
+  exhausted: boolean,
+  olderShown: number,
+  limitReached: boolean,
+  maxRounds: number | undefined
+): string | null {
+  if (!exhausted) return null
+  if (limitReached) {
+    return maxRounds != null
+      ? `سوابق تا ${maxRounds.toLocaleString('fa-IR')} دور اخیر نمایش داده می‌شود؛ دورهای قدیمی‌تر در گزارش‌های پنل است.`
+      : 'دورهای قدیمی‌تر در گزارش‌های پنل است.'
+  }
+  return olderShown === 0 ? 'دور قدیمی‌تری ثبت نشده است.' : null
 }
 
 export type HistoryAvailability = 'ready' | 'offline' | 'unsynced'

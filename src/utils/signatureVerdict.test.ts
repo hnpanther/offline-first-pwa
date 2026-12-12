@@ -13,6 +13,38 @@ import type { LogSheetEntryData } from '@/types'
 
 const sign = (extra: Record<string, unknown> = {}) => ({ type: 'signature', ids: ['d1'], ...extra })
 
+describe('the fingerprint taken at signing must cover the answers given before it (issue S-04)', () => {
+  // What the live test found: the form opened with no photo and no line row, both were answered,
+  // then the operator signed. A fingerprint over the values the form OPENED with (a disabled
+  // useWatch) left the photo and the row out, so the final filing — read back from its stored
+  // answers — was judged «changed after signing» although nothing changed after the signature.
+  const opened = { note: 'ok' }
+  const answered = {
+    note: 'ok',
+    photo: { type: 'attachment', ids: ['p1'] },
+    obs: [{ rowId: 'r1', part: 'bearing', val: '7' }]
+  }
+  const keys = ['note', 'photo', 'obs']
+
+  it('a stale snapshot marks a signature nobody invalidated as stale', () => {
+    const takenFromOpened = coveredFingerprint('FORM', opened, keys)
+    expect(signatureVerdict({ scope: 'FORM', localFingerprint: takenFromOpened,
+      current: coveredFingerprint('FORM', answered, keys) })).toBe('stale')
+  })
+
+  it('a fingerprint over the live answers stays valid once the filing is read back', () => {
+    const takenFromLive = coveredFingerprint('FORM', answered, keys)
+    expect(signatureVerdict({ scope: 'FORM', localFingerprint: takenFromLive,
+      current: coveredFingerprint('FORM', answered, keys) })).toBe('unknown')
+  })
+
+  it('and still catches a real change after signing', () => {
+    const takenFromLive = coveredFingerprint('FORM', answered, keys)
+    expect(signatureVerdict({ scope: 'FORM', localFingerprint: takenFromLive,
+      current: coveredFingerprint('FORM', { ...answered, note: 'changed' }, keys) })).toBe('stale')
+  })
+})
+
 describe('coveredFingerprint — a device-only fingerprint, compared only with itself', () => {
   it('does not depend on how a reading was typed, nor on blank fields', () => {
     const typed = coveredFingerprint('FORM', { pressure: '12', note: 'ok', empty: '', sign: sign() }, undefined)

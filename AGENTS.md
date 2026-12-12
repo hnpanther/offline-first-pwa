@@ -1744,6 +1744,23 @@ write `true` over a `null`: `useOnlineStatus` sets `null` on an online/offline e
 known yet», and the next real request answers that. It does not run while the page is hidden.
 Regression: `useServerReachabilityRecovery.test.ts`.
 
+### A `useWatch` that a check reads must not be switched off by an unrelated condition (issue S-04)
+
+`useWatch({ control, disabled })` with `disabled` true does not return nothing — it returns the
+values the form **opened** with, and keeps returning them. `SignatureFieldWithVerdict` copied
+`disabled: readOnly || !fields.some(f => f.validation?.lookupFilterByParent)` from the lookup parent
+filter, so on any form without such a filter the signature fingerprint was taken over the opening
+values: a valid signature read as «changed after signing» once the filing was final, and a real
+change after signing was never flagged. Disable a watch only for the condition of the reader that
+owns it (here `readOnly`). Regression: `components/forms/signatureWatch.test.ts` and
+`utils/signatureVerdict.test.ts`.
+
+### Never word a filing or a round as «sent» before the server holds it (issue S-05)
+
+A read-only page is read-only for two different reasons: the server has it, or a final submit is
+waiting on this device. Word the notice from `syncStatus` (`formReadOnlyNotice`), never from
+`status === 'submitted'` alone; an operator who reads «ارسال شده» signs out or hands the tablet on.
+
 ### Every delete of operator work has a condition, and is listed in `docs/sync.md` (backend roadmap §62)
 
 Do not add a convenience delete of a round, a filing or an attachment by id. Three such functions
