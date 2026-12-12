@@ -15,6 +15,7 @@ import { apiClient, ApiError } from './client'
 import type {
   AssetCard,
   AssetCardRound,
+  AssetCardFiling,
   AssetClass,
   AssetEntry,
   AssetScanMode,
@@ -317,10 +318,15 @@ export async function fetchLogSheetInbox(
   return measuredRequest(() => apiClient.get<LogSheetInboxResponse>('/api/log-sheets/inbox', signal))
 }
 
-/** A page of an asset's older accepted rounds; `next` is absent on the last page. */
+/**
+ * A page of an asset's older history; `next` is absent on the last page. Since backend V67 a page
+ * asked with `source` ALL or FORM also carries `filings`, and `next` names a round
+ * (`beforeSheetId`) or a filing (`beforeFilingId`) — never both.
+ */
 export interface AssetHistoryPage {
   rounds: AssetCardRound[]
-  next?: { beforeAt: number; beforeSheetId: number }
+  filings?: AssetCardFiling[]
+  next?: { beforeAt: number; beforeSheetId?: number; beforeFilingId?: number }
   /** The ceiling in force, counted from the newest round (backend V66). */
   maxRounds?: number
   /** True only when older rounds exist beyond the ceiling: they are in the reports, not here. */
@@ -328,26 +334,31 @@ export interface AssetHistoryPage {
 }
 
 /**
- * GET /api/log-sheets/{id}/assets/{assetId}/history — older accepted rounds of one asset of this
- * round, strictly before the cursor. Online only: the card in the bundle is what works offline.
- * Refused with 403 when the round is not visible to this user or does not name the asset.
+ * GET /api/log-sheets/{id}/assets/{assetId}/history — older accepted rounds — and, with `source`
+ * ALL or FORM, form filings (backend V67) — of one asset of this round, strictly before the
+ * cursor. Online only: the card in the bundle is what works offline. Refused with 403 when the
+ * round is not visible to this user or does not name the asset.
+ *
+ * `source` is always sent: the server defaults to ROUND for a tablet that does not send it.
  */
 export async function fetchAssetHistory(
   serverId: number | string,
   assetId: number | string,
-  cursor?: { beforeAt: number; beforeSheetId: number },
+  cursor?: { beforeAt: number; beforeSheetId?: number; beforeFilingId?: number },
   limit?: number,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  source: 'ALL' | 'ROUND' | 'FORM' = 'ROUND'
 ): Promise<AssetHistoryPage> {
   const params = new URLSearchParams()
   if (cursor) {
     params.set('beforeAt', String(cursor.beforeAt))
-    params.set('beforeSheetId', String(cursor.beforeSheetId))
+    if (cursor.beforeFilingId != null) params.set('beforeFilingId', String(cursor.beforeFilingId))
+    else if (cursor.beforeSheetId != null) params.set('beforeSheetId', String(cursor.beforeSheetId))
   }
   if (limit != null) params.set('limit', String(limit))
-  const query = params.toString()
+  params.set('source', source)
   return apiClient.get<AssetHistoryPage>(
-    `/api/log-sheets/${encodeURIComponent(String(serverId))}/assets/${encodeURIComponent(String(assetId))}/history${query ? `?${query}` : ''}`,
+    `/api/log-sheets/${encodeURIComponent(String(serverId))}/assets/${encodeURIComponent(String(assetId))}/history?${params.toString()}`,
     signal
   )
 }

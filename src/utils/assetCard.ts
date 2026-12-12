@@ -10,6 +10,7 @@ import type {
   AssetAlarmLevel,
   AssetCard,
   AssetCardAlarm,
+  AssetCardFiling,
   AssetCardNeed,
   AssetCardRound,
   AssetConditionState
@@ -100,6 +101,12 @@ export interface CardColumn {
   label: string
 }
 
+/** What a history column needs: a round and a filing both have it. */
+export interface HistoryValues {
+  values?: Record<string, string>
+  breachedFields?: string[]
+}
+
 /**
  * Field types whose answer is not a value to glance at in a history table. The server never sends
  * them in a round's `values` (`ParameterSampleHistory.displayValues`), so a row for one would be
@@ -125,7 +132,7 @@ export interface CardField {
  * own order, not the operator's.
  */
 export function cardColumns(
-  rounds: readonly AssetCardRound[] | undefined,
+  rounds: readonly HistoryValues[] | undefined,
   fields: readonly CardField[]
 ): CardColumn[] {
   if (!rounds || rounds.length === 0) return []
@@ -144,48 +151,178 @@ export function cardColumns(
   return columns
 }
 
+/**
+ * Where «more history» continues. A round is named by `beforeSheetId`, a filing (backend V67) by
+ * `beforeFilingId` — never both, because at one instant a round comes before a filing.
+ */
 export interface HistoryCursor {
   beforeAt: number
-  beforeSheetId: number
+  beforeSheetId?: number
+  beforeFilingId?: number
 }
 
 /**
- * Where «more history» starts: strictly older than the last round the card already shows, so the
- * first page never repeats them. No recent rounds on the card (the count was set to zero) starts
- * from the newest.
+ * Which records the history shows (backend V67): rounds only, form filings only, or both in one
+ * order. The server's own words, sent as `source`.
  */
-export function historyStart(card: AssetCard | undefined | null): HistoryCursor | undefined {
-  const rounds = card?.recentRounds
-  if (!rounds || rounds.length === 0) return undefined
-  const last = rounds[rounds.length - 1]
-  return { beforeAt: last.acceptedAt, beforeSheetId: last.logSheetId }
+export type HistorySource = 'ALL' | 'ROUND' | 'FORM'
+
+export const HISTORY_SOURCE_LABELS: Record<HistorySource, string> = {
+  ALL: 'همه',
+  ROUND: 'لاگ‌شیت',
+  FORM: 'فرم'
+}
+
+/** One column of the history: an accepted round or an accepted form filing. */
+export interface HistoryOccasion extends HistoryValues {
+  kind: 'round' | 'filing'
+  id: number
+  at: number
+  maxSeverity?: 'OK' | 'WARNING' | 'DANGER'
+  /** The form's title, for a filing. */
+  title?: string
+}
+
+export function roundOccasion(round: AssetCardRound): HistoryOccasion {
+  return {
+    kind: 'round',
+    id: round.logSheetId,
+    at: round.acceptedAt,
+    maxSeverity: round.maxSeverity,
+    breachedFields: round.breachedFields,
+    values: round.values
+  }
+}
+
+export function filingOccasion(filing: AssetCardFiling): HistoryOccasion {
+  return {
+    kind: 'filing',
+    id: filing.formSubmissionId,
+    at: filing.readAt,
+    maxSeverity: filing.maxSeverity,
+    breachedFields: filing.breachedFields,
+    values: filing.values,
+    title: filing.formTitle
+  }
+}
+
+/** A React key and a dedupe key: a round and a filing may share a number. */
+export function occasionKey(occasion: HistoryOccasion): string {
+  return `${occasion.kind}-${occasion.id}`
 }
 
 /**
- * Whether to offer «more history» at all. An empty list means the server found no accepted round
- * before this one, so there is nothing older to fetch; an absent list means the administrator
- * turned the recent rounds off, and the history is still there to ask for.
+ * The server's order (`AssetCardService.Occasion.NEWEST_FIRST`): newest first, a round before a
+ * filing at the same instant, then the larger id first. The cursor relies on it.
  */
-export function offersMoreHistory(card: AssetCard | undefined | null): boolean {
+export function compareOccasions(a: HistoryOccasion, b: HistoryOccasion): number {
+  return b.at - a.at || rankOf(a) - rankOf(b) || b.id - a.id
+}
+
+function rankOf(occasion: HistoryOccasion): number {
+  return occasion.kind === 'round' ? 0 : 1
+}
+
+/** The rounds and filings of a page or of the card that this source shows, never the others. */
+export function occasionsOf(
+  rounds: readonly AssetCardRound[] | undefined,
+  filings: readonly AssetCardFiling[] | undefined,
+  source: HistorySource
+): HistoryOccasion[] {
+  const out: HistoryOccasion[] = []
+  // A server before V67 ignores `source` and answers rounds: they must not show as «forms only».
+  if (source !== 'FORM') for (const round of rounds ?? []) out.push(roundOccasion(round))
+  if (source !== 'ROUND') for (const filing of filings ?? []) out.push(filingOccasion(filing))
+  return out.sort(compareOccasions)
+}
+
+/** What the card itself shows offline for this source. */
+export function cardOccasions(card: AssetCard | undefined | null, source: HistorySource): HistoryOccasion[] {
+  return occasionsOf(card?.recentRounds, card?.recentFilings, source)
+}
+
+/**
+ * Where «more history» starts.
+ *
+ * One source: strictly older than the last of its records the card shows, so the first page never
+ * repeats them. No record of it on the card starts from the newest.
+ *
+ * Both: the card holds the newest N rounds and the newest N filings, which are not the newest 2N
+ * of the merged order — when the rounds are all recent and the filings old, rounds older than the
+ * last round but newer than the last filing are not on the card. So the page starts after the
+ * NEWER of the two lists' last records; what it repeats of the other list is dropped by
+ * {@link appendOccasions}.
+ */
+export function historyStart(
+  card: AssetCard | undefined | null,
+  source: HistorySource = 'ROUND'
+): HistoryCursor | undefined {
+  const rounds = source === 'FORM' ? [] : (card?.recentRounds ?? [])
+  const filings = source === 'ROUND' ? [] : (card?.recentFilings ?? [])
+  const lastRound = rounds.length > 0 ? roundOccasion(rounds[rounds.length - 1]) : undefined
+  const lastFiling = filings.length > 0 ? filingOccasion(filings[filings.length - 1]) : undefined
+  let boundary: HistoryOccasion | undefined
+  if (lastRound && lastFiling) {
+    boundary = compareOccasions(lastRound, lastFiling) <= 0 ? lastRound : lastFiling
+  } else {
+    boundary = lastRound ?? lastFiling
+  }
+  return boundary ? cursorAfter(boundary) : undefined
+}
+
+/** The cursor that continues strictly after this record. */
+export function cursorAfter(occasion: HistoryOccasion): HistoryCursor {
+  return occasion.kind === 'round'
+    ? { beforeAt: occasion.at, beforeSheetId: occasion.id }
+    : { beforeAt: occasion.at, beforeFilingId: occasion.id }
+}
+
+/**
+ * Whether to offer «more history» at all. With rounds in it: an empty round list means the server
+ * found no accepted round before this one; an absent list means the administrator turned the
+ * recent rounds off, and the history is still there to ask for. Forms only: the card holds a
+ * filing whenever the asset has one, so none on the card means none to fetch.
+ */
+export function offersMoreHistory(card: AssetCard | undefined | null, source: HistorySource = 'ROUND'): boolean {
   if (!card) return false
-  if (card.recentRounds !== undefined && card.recentRounds.length === 0) return false
+  if (card.historyMaxRounds === 0) return false
+  const filings = card.recentFilings?.length ?? 0
+  if (source === 'FORM') {
+    return filings > 0 && (card.historyMaxRounds === undefined || card.historyMaxRounds > filings)
+  }
+  const rounds = card.recentRounds?.length
+  const noOlderRound = card.recentRounds !== undefined && rounds === 0
+  if (source === 'ROUND' && noOlderRound) return false
+  if (source === 'ALL' && noOlderRound && filings === 0) return false
   // V66: a ceiling no higher than what the card already holds leaves nothing to ask for.
-  return card.historyMaxRounds === undefined || card.historyMaxRounds > (card.recentRounds?.length ?? 0)
+  const shown = (rounds ?? 0) + (source === 'ALL' ? filings : 0)
+  return card.historyMaxRounds === undefined || card.historyMaxRounds > shown
 }
 
 /**
  * The sentence under the history once «more history» has nothing left to give: that nothing older
  * exists, or — when the server stopped at its ceiling — how far back the tablet may look and where
- * the rest is. `null` while there is more to fetch, or when older rounds were shown and the asset
+ * the rest is. `null` while there is more to fetch, or when older records were shown and the asset
  * simply has no more.
  */
 export function historyEndNote(
   exhausted: boolean,
   olderShown: number,
   limitReached: boolean,
-  maxRounds: number | undefined
+  maxRounds: number | undefined,
+  source: HistorySource = 'ROUND'
 ): string | null {
   if (!exhausted) return null
+  if (source !== 'ROUND') {
+    if (limitReached) {
+      return maxRounds != null
+        ? `سوابق تا ${maxRounds.toLocaleString('fa-IR')} ثبت اخیر نمایش داده می‌شود؛ سوابق قدیمی‌تر در گزارش‌های پنل است.`
+        : 'سوابق قدیمی‌تر در گزارش‌های پنل است.'
+    }
+    return olderShown === 0
+      ? (source === 'FORM' ? 'فرم قدیمی‌تری ثبت نشده است.' : 'سابقهٔ قدیمی‌تری ثبت نشده است.')
+      : null
+  }
   if (limitReached) {
     return maxRounds != null
       ? `سوابق تا ${maxRounds.toLocaleString('fa-IR')} دور اخیر نمایش داده می‌شود؛ دورهای قدیمی‌تر در گزارش‌های پنل است.`
@@ -241,6 +378,53 @@ export function alarmedFields(card: AssetCard | undefined | null): Record<string
   return marks
 }
 
+/**
+ * Joins a fetched page onto what is shown: one order, one column per round or filing. A repeated
+ * record (a double tap, a retried request, the overlap {@link historyStart} accepts) keeps its
+ * first copy.
+ */
+export function appendOccasions(
+  shown: readonly HistoryOccasion[],
+  page: readonly HistoryOccasion[]
+): HistoryOccasion[] {
+  const seen = new Set(shown.map(occasionKey))
+  const joined = [...shown]
+  for (const occasion of page) {
+    const key = occasionKey(occasion)
+    if (seen.has(key)) continue
+    seen.add(key)
+    joined.push(occasion)
+  }
+  return joined.sort(compareOccasions)
+}
+
+const HISTORY_SOURCE_KEY = 'assetCard.historySource'
+
+/**
+ * Which records the operator chose to see. One choice for the device, like the fold below.
+ * Anything unreadable or unknown is «همه»: a reading taken on a form is history too.
+ */
+export function readHistorySource(storage: Pick<Storage, 'getItem'> | undefined = globalThis.localStorage): HistorySource {
+  try {
+    const value = storage?.getItem(HISTORY_SOURCE_KEY)
+    return value === 'ROUND' || value === 'FORM' ? value : 'ALL'
+  } catch {
+    return 'ALL'
+  }
+}
+
+export function writeHistorySource(
+  source: HistorySource,
+  storage: Pick<Storage, 'setItem' | 'removeItem'> | undefined = globalThis.localStorage
+): void {
+  try {
+    if (source === 'ALL') storage?.removeItem(HISTORY_SOURCE_KEY)
+    else storage?.setItem(HISTORY_SOURCE_KEY, source)
+  } catch {
+    // Lasts until the card is closed; nothing else depends on it.
+  }
+}
+
 const HISTORY_COLLAPSED_KEY = 'assetCard.historyCollapsed'
 
 /**
@@ -268,8 +452,8 @@ export function writeHistoryCollapsed(
   }
 }
 
-/** Whether a reading of this round breached its band, for the table's emphasis. */
-export function breached(round: AssetCardRound, key: string): boolean {
+/** Whether a reading of this round (or filing) breached its band, for the table's emphasis. */
+export function breached(round: HistoryValues, key: string): boolean {
   return round.breachedFields?.includes(key) ?? false
 }
 
@@ -295,7 +479,7 @@ export interface HistoryGridRow extends CardColumn {
  * as a dash by the table.
  */
 export function historyGrid(
-  rounds: readonly AssetCardRound[],
+  rounds: readonly HistoryValues[],
   fields: readonly CardField[],
   card: AssetCard | undefined | null
 ): HistoryGridRow[] {

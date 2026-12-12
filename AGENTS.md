@@ -1768,3 +1768,22 @@ existed with no caller (`deleteLogSheet`, `deleteFormSubmission`, `deleteAttachm
 and were removed, because the next screen to want a «حذف» would have deleted the only copy of
 undelivered work through them (issue S-02). A new deletion goes through the purge rules, or names
 its server-confirmed condition, and gets a row in *Who may delete operator work* (`docs/sync.md`).
+
+### The per-asset override merge must follow the server's key list (rate of change, 2026-12-13)
+
+`overrideValidation` in `utils/sheetFieldDefinitions.ts` copies an asset's own thresholds over the
+class's, key by key. The server reads the same delta through `AssetFieldResolver.PER_ASSET_KEYS`,
+and `rateOfChange` joined that list in backend V41 without reaching this function: an asset's own
+rate limit was judged by the server and never seen by the tablet, whose info mark printed the class's
+limit on exactly the asset the administrator had singled out. A key added to the server's list is
+added here in the same change, with a case in `sheetFieldDefinitions.test.ts` (backend AGENTS.md #285).
+
+### A history cursor over two lists starts after the newer of their last records (asset card, 2026-12-13)
+
+The card carries the newest N rounds and the newest N form filings. Those are not the newest 2N of
+the merged order: when the rounds are recent and the filings old, rounds older than the card's last
+round but newer than its last filing exist and are not on the card. `historyStart(card, 'ALL')`
+therefore continues after the **newer** of the two last records, and `appendOccasions` drops by
+kind and id whatever the page repeats. At one instant a round comes before a filing, so a tie picks
+the round. Keep the order in one place (`compareOccasions`), equal to the server's
+`AssetCardService.Occasion.NEWEST_FIRST`.

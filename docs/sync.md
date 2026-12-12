@@ -50,7 +50,12 @@ A band belongs to a machine as often as to a class — one pump's ampere range i
 The bundle also carries `entries[].previousReadings`: the previous accepted value of each
 number, select or multiselect, already formatted (`value · jalali time`). It is display only.
 The fill screen keeps it behind a small info mark under the field. On a finished round that
-mark also shows the frozen warning and danger band. The upload
+mark also shows the frozen warning and danger band. A number with a rate-of-change limit
+(`validation.rateOfChange.maxDelta`, backend V40) shows it in the same mark in both views —
+`rateOfChangeSummaryFa`, the panel's own words — because no hint under the field says it and it is
+read against the previous reading beside it. An asset's own limit (backend V41) is applied by
+`overrideValidation` like a band; before 2026-12-13 it was dropped there (backend AGENTS.md #285).
+The upload
 does not send it back. A value recorded after this bundle was downloaded stays as it was until
 the next sync. Opening the field offline uses what the last bundle brought; if none was ever
 fetched, the line is absent. An equipment catalogue (a description and pictures of the asset)
@@ -1584,6 +1589,30 @@ No rounds means no grid. Above the table «بستن سوابق» / «نمایش 
 table, «سوابق بیشتر» and its notes together; the choice is one per device
 (`readHistoryCollapsed` / `writeHistoryCollapsed`, `localStorage` key `assetCard.historyCollapsed`,
 open when the store is missing or throws), so an operator who finds it crowded closes it once.
+
+**Form filings beside rounds, and the source (backend V67, 2026-12-13).** The card also carries
+`recentFilings` — the asset's last accepted form filings that recorded readings on it, in the rounds'
+shape (`formSubmissionId`, `readAt`, `formTitle`, `maxSeverity`, `breachedFields`, `values`) — and the
+history page answers `filings` beside `rounds` when asked with `source=ALL` or `FORM`. `utils/assetCard.ts`
+turns both into `HistoryOccasion`s (`kind` `round` or `filing`) in the server's order
+(`compareOccasions`: newest first, a round before a filing at one instant, then the larger id), and
+`historyGrid` reads either. A filing's column is headed with a «فرم» chip and the form's title as its
+tooltip (`data-history-source="filing"`). «همه / لاگ‌شیت / فرم» above the table chooses the source,
+one choice per device (`readHistorySource` / `writeHistorySource`, `localStorage` key
+`assetCard.historySource`, «همه» when missing, unknown or unreadable); a new choice aborts any request,
+drops what was fetched for the other one and starts its own cursor. `fetchAssetHistory` always sends
+`source` (the server's default is `ROUND`, for older builds) and a cursor naming either
+`beforeSheetId` or `beforeFilingId`. Two rules worth knowing:
+
+- **The first page in «همه» starts after the newer of the card's last round and last filing**
+  (`historyStart(card, 'ALL')`). The card holds the newest N of each list, not the newest 2N of the
+  merged order; starting after the older of the two would skip every round between them. What the page
+  repeats of the other list is dropped by kind and id (`appendOccasions`).
+- **`occasionsOf` never shows a round as «فرم»**: a server before V67 ignores `source` and answers
+  rounds, so with «فرم» chosen a page's `rounds` are left out, and with «لاگ‌شیت» its `filings`.
+
+Nothing here is stored beyond the bundle, and nothing is sent back. `assetCard.test.ts` covers the
+order, the cursor, the dedupe, the stored choice and the end-of-history wording per source.
 
 #### Read-only texts arrive frozen, and never move a field (backend V62–V63)
 

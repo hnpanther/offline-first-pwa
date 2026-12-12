@@ -63,6 +63,7 @@ import {
   evaluateFieldSeverity,
   optionSeverityMessage,
   readOnlyBandText,
+  rateOfChangeSummaryFa,
   supportsSeverity,
   severityMessage,
   type FieldValidationSeverity
@@ -442,6 +443,7 @@ function ParameterInfo({
   fieldKey,
   dataType,
   band,
+  rate,
   alarm
 }: {
   readings?: Record<string, string> | null
@@ -449,12 +451,18 @@ function ParameterInfo({
   dataType?: string
   /** Frozen warning and danger text. Only the read-only view passes it; while filling, the hint under the field already says it. */
   band?: string | null
+  /**
+   * The rate-of-change limit (`rateOfChangeSummaryFa`). Passed in both views: no hint under the
+   * field says it, and it is read against the previous reading this same popover shows.
+   */
+  rate?: string | null
   alarm?: 'WARNING' | 'DANGER'
 }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
   const previous = showsPreviousReading(dataType) ? previousReadingText(readings, fieldKey) : undefined
   const bandText = band?.trim() ? band.trim() : undefined
-  if (!previous && !bandText && !alarm) return null
+  const rateText = rate?.trim() ? rate.trim() : undefined
+  if (!previous && !bandText && !rateText && !alarm) return null
   return (
     <Box sx={{ display: 'flex', justifyContent: 'flex-start' }}>
       <IconButton
@@ -483,18 +491,28 @@ function ParameterInfo({
               variant="body2"
               fontWeight={600}
               color={alarm === 'DANGER' ? 'error.main' : 'warning.main'}
-              sx={{ mb: bandText || previous ? 1 : 0 }}
+              sx={{ mb: bandText || rateText || previous ? 1 : 0 }}
             >
               {alarm === 'DANGER' ? 'آلارم خطر باز روی این پارامتر' : 'آلارم هشدار باز روی این پارامتر'}
             </Typography>
           )}
           {bandText && (
-            <Box sx={{ mb: previous ? 1 : 0 }}>
+            <Box sx={{ mb: rateText || previous ? 1 : 0 }}>
               <Typography variant="caption" color="text.secondary" display="block">
                 محدوده
               </Typography>
               <Typography variant="body2" sx={{ mt: 0.25, whiteSpace: 'pre-line' }}>
                 {bandText}
+              </Typography>
+            </Box>
+          )}
+          {rateText && (
+            <Box sx={{ mb: previous ? 1 : 0 }} data-parameter-rate>
+              <Typography variant="caption" color="text.secondary" display="block">
+                تغییر مجاز
+              </Typography>
+              <Typography variant="body2" sx={{ mt: 0.25 }}>
+                {rateText}
               </Typography>
             </Box>
           )}
@@ -737,6 +755,7 @@ export function DynamicClassForm({
                 fieldKey={def.key}
                 dataType={def.dataType}
                 band={readOnlyBandText(def.dataType, def.validation)}
+                rate={rateOfChangeSummaryFa(def.dataType, def.validation, def.unit)}
                 alarm={alarmedFields?.[def.key]}
               />
             </Box>
@@ -977,6 +996,7 @@ export function DynamicClassForm({
             readings={previousReadings}
             fieldKey={def.key}
             dataType={def.dataType}
+            rate={rateOfChangeSummaryFa(def.dataType, def.validation, def.unit)}
             alarm={alarmedFields?.[def.key]}
           />
           </Box>

@@ -159,6 +159,13 @@ function overrideValidation(
     if (override.entryRange == null) delete validation.entryRange
     else validation.entryRange = override.entryRange
   }
+  // This machine's own rate-of-change limit (backend V41), under the same rule in both modes.
+  // Display only on the tablet — the server judges the jump — but left out, the info mark would
+  // print the class's limit on the one asset the administrator gave its own.
+  if ('rateOfChange' in override) {
+    if (override.rateOfChange == null) delete validation.rateOfChange
+    else validation.rateOfChange = override.rateOfChange
+  }
   // A lookup this asset adds carries its list on the override (FULL structure). Without these
   // two keys the tablet would render a picker with no list — the same drop the server's
   // fromOverride once had for options/conditions. Class-owned lookups already hold the list

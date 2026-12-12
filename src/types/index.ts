@@ -471,6 +471,22 @@ export interface AssetCardRound {
   values?: Record<string, string>
 }
 
+/**
+ * One accepted form filing that recorded readings on an asset (backend V67), newest first; values
+ * already formatted by the server from the filing's frozen samples. A separate list from the
+ * rounds, so a tablet that does not know it still reads the rounds unchanged.
+ */
+export interface AssetCardFiling {
+  formSubmissionId: number
+  /** Server time (epoch millis) the filing's readings were taken. */
+  readAt: number
+  /** The form's title, for the column's label. */
+  formTitle?: string
+  maxSeverity?: 'OK' | 'WARNING' | 'DANGER'
+  breachedFields?: string[]
+  values?: Record<string, string>
+}
+
 /** Effective asset condition (backend V58): suggested by the server or set by an engineer. */
 export type AssetConditionState = 'NORMAL' | 'MONITORING' | 'WARNING' | 'DANGER' | 'CRITICAL' | 'UNKNOWN'
 
@@ -495,6 +511,11 @@ export interface AssetCard {
   alarms?: AssetCardAlarm[]
   /** Absent when the administrator set the count to zero. */
   recentRounds?: AssetCardRound[]
+  /**
+   * The last accepted form filings that recorded readings on this asset (backend V67), as many as
+   * `recentRounds` may hold. Absent when there are none, and from a server before V67.
+   */
+  recentFilings?: AssetCardFiling[]
   /** Absent from a server before V58. */
   condition?: AssetConditionState
   /** True when an engineer set the condition rather than the server suggesting it. */

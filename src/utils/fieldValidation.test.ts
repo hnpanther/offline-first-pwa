@@ -9,7 +9,8 @@ import {
   filterNumericInput,
   normalizeNumericOnBlur,
   formatNumericDisplay,
-  toggleNumericSign
+  toggleNumericSign,
+  rateOfChangeSummaryFa
 } from './fieldValidation'
 
 /**
@@ -224,6 +225,26 @@ describe('readOnlyBandText', () => {
 
   it('names the options that count as a breach', () => {
     expect(readOnlyBandText('select', { dangerOptions: ['hot'] })).toBe('خطر: hot')
+  })
+})
+
+describe('rateOfChangeSummaryFa — the info mark beside the band', () => {
+  it('names the limit with its unit, in the panel popover words', () => {
+    expect(rateOfChangeSummaryFa('number', { rateOfChange: { maxDelta: 5 } }, 'bar')).toBe(
+      'حداکثر تغییر مجاز نسبت به قرائت قبلی: 5 bar (تغییر بیشتر، خطر ثبت می‌شود)'
+    )
+    expect(rateOfChangeSummaryFa('number', { rateOfChange: { maxDelta: 2.5 } })).toBe(
+      'حداکثر تغییر مجاز نسبت به قرائت قبلی: 2.5 (تغییر بیشتر، خطر ثبت می‌شود)'
+    )
+  })
+
+  it('is nothing for another type, no limit, or a limit the server would not read', () => {
+    expect(rateOfChangeSummaryFa('select', { rateOfChange: { maxDelta: 5 } })).toBeNull()
+    expect(rateOfChangeSummaryFa('number', undefined)).toBeNull()
+    expect(rateOfChangeSummaryFa('number', { warning: { min: 1 } })).toBeNull()
+    expect(rateOfChangeSummaryFa('number', { rateOfChange: { maxDelta: 0 } })).toBeNull()
+    expect(rateOfChangeSummaryFa('number', { rateOfChange: { maxDelta: -3 } })).toBeNull()
+    expect(rateOfChangeSummaryFa('number', { rateOfChange: { maxDelta: '5' } } as never)).toBeNull()
   })
 })
 

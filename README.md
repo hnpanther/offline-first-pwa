@@ -95,7 +95,7 @@ The backend has the same arrangement — see its `README.md`, `AGENTS.md` and `d
 - **Live progress reporting** — an open round tells the server what it has recorded as the operator walks it, so a supervisor sees «N از M دارایی» without waiting for the final submit, and a reassigned round arrives with the previous operator's readings in it (see below)
 - **History & archives** — completed work plus per-user snapshots on shared tablets, with a per-asset restore back into a sheet that was reassigned and came back; the round's own answers («پرسش‌های این کار») are archived and restorable the same way
 - **Shared tablet isolation** — per-user inbox and outbound sync queue on shared devices (`sessionContext.ts`)
-- **Dynamic forms** — field definitions pulled from the server; warning/danger numeric ranges. An optional `helpText` on a field or a line column is shown beside the control as plain text (line breaks kept); it is not the unit line and it is not uploaded as an answer. A number or choice keeps the previous accepted reading behind a small info mark under the field, from `previousReadings` on the bundle. On a finished round that same mark also shows the frozen band. It is display only and is not uploaded. A description of the equipment itself, when one exists, belongs in the asset header rather than on that line
+- **Dynamic forms** — field definitions pulled from the server; warning/danger numeric ranges. An optional `helpText` on a field or a line column is shown beside the control as plain text (line breaks kept); it is not the unit line and it is not uploaded as an answer. A number or choice keeps the previous accepted reading behind a small info mark under the field, from `previousReadings` on the bundle. On a finished round that same mark also shows the frozen band. A number with a rate-of-change limit (backend V40, an asset's own since V41) shows it in the same mark, while filling too: «حداکثر تغییر مجاز نسبت به قرائت قبلی: …» ("the largest change allowed from the previous reading") — the server judges the jump. It is display only and is not uploaded. A description of the equipment itself, when one exists, belongs in the asset header rather than on that line
 - **Searchable choice lists** — a `select` / `multiselect` with more than eight options becomes a
   search box (Persian-aware: «ي/ی», «ك/ک», ZWNJ, Persian/Arabic digits — the same table of cases the
   panel runs); where the field allows it, an answer that is not listed can be typed and is marked
@@ -104,8 +104,10 @@ The backend has the same arrangement — see its `README.md`, `AGENTS.md` and `d
   when, and a hash of what the signature covers (the same form, the whole round, or nothing). When
   a covered answer changes after signing, the field says «امضا پیش از تغییر … گرفته شده» so the
   operator can sign again
-- **The asset card** (backend V57–V58) — above every asset form: criticality, operational status,
-  live alarms, live maintenance needs, the asset's condition and its last accepted rounds, carried in
+- **The asset card** (backend V57–V58, V67) — above every asset form: criticality, operational status,
+  live alarms, live maintenance needs, the asset's condition and its last accepted rounds and — since
+  backend V67 — form filings that recorded readings on it (a «فرم» column, chosen with «همه / لاگ‌شیت /
+  فرم» above the table and remembered on the device), carried in
   the round's bundle so it works offline, with «به‌روز تا …» ("up to date as of …") saying how old it
   is. A parameter with a live alarm is marked beside its field. Another unit's alarm or need shows only
   the parameter or type and how serious it is. Online, «سوابق بیشتر» ("more history") pages further back

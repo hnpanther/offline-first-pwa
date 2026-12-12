@@ -10,6 +10,8 @@ import {
   TableCell,
   TableHead,
   TableRow,
+  ToggleButton,
+  ToggleButtonGroup,
   Typography
 } from '@mui/material'
 import WarningAmberIcon from '@mui/icons-material/WarningAmber'
@@ -27,9 +29,11 @@ import { canReachServer } from '@/utils/connectivity'
 import { formatJalaliDate, formatJalaliDateTime, formatTimeOfDay } from '@/utils/formatDate'
 import {
   ALARM_LEVEL_LABELS,
+  HISTORY_SOURCE_LABELS,
   alarmLevelOf,
   alarmStateLabel,
-  appendHistory,
+  appendOccasions,
+  cardOccasions,
   conditionLabel,
   criticalityLabel,
   historyAvailability,
@@ -37,14 +41,20 @@ import {
   historyGrid,
   historyStart,
   needSummary,
+  occasionKey,
+  occasionsOf,
   offersMoreHistory,
   readHistoryCollapsed,
+  readHistorySource,
   shownCondition,
   writeHistoryCollapsed,
+  writeHistorySource,
   type CardField,
-  type HistoryCursor
+  type HistoryCursor,
+  type HistoryOccasion,
+  type HistorySource
 } from '@/utils/assetCard'
-import type { AssetCard, AssetCardRound } from '@/types'
+import type { AssetCard } from '@/types'
 
 const CHIP_SX = { fontSize: '0.65rem', height: 18 } as const
 
@@ -128,9 +138,11 @@ interface AssetCardPanelProps {
 
 /**
  * What an operator should know about an asset before writing its next reading (backend V57):
- * criticality, the status it was last set to, live alarms, and the last accepted rounds — all from
- * the bundle, so they show offline. «سوابق بیشتر» asks the server for older rounds and says so
- * plainly when it cannot be reached rather than showing an empty list.
+ * criticality, the status it was last set to, live alarms, and the last accepted rounds and — since
+ * backend V67 — form filings that read it, all from the bundle, so they show offline. The operator
+ * chooses rounds, forms or both (kept on the device); a filing's column is marked «فرم». «سوابق
+ * بیشتر» asks the server for older records of that choice and says so plainly when it cannot be
+ * reached rather than showing an empty list.
  *
  * Render it with `key={assetId}`: the fetched history belongs to one asset. It is deliberately
  * not reset when the card object changes, because the round's live query hands a new entry
@@ -140,8 +152,9 @@ interface AssetCardPanelProps {
 export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: AssetCardPanelProps) {
   const isOnline = useAppStore(s => s.isOnline)
   const serverReachable = useAppStore(s => s.serverReachable)
-  const [older, setOlder] = useState<AssetCardRound[]>([])
-  const [cursor, setCursor] = useState<HistoryCursor | undefined>(() => historyStart(card))
+  const [source, setSource] = useState<HistorySource>(readHistorySource)
+  const [older, setOlder] = useState<HistoryOccasion[]>([])
+  const [cursor, setCursor] = useState<HistoryCursor | undefined>(() => historyStart(card, source))
   const [exhausted, setExhausted] = useState(false)
   // Whether the server stopped at its ceiling (V66) rather than at the asset's first round.
   const [limit, setLimit] = useState<{ reached: boolean; maxRounds?: number }>({ reached: false })
@@ -153,9 +166,11 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
   useEffect(() => () => request.current?.abort(), [])
 
   const rounds = useMemo(
-    () => appendHistory(card?.recentRounds ?? [], older),
-    [card?.recentRounds, older]
+    () => appendOccasions(cardOccasions(card, source), older),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the two lists, not every new card object
+    [card?.recentRounds, card?.recentFilings, source, older]
   )
+  const filingCount = useMemo(() => rounds.filter(column => column.kind === 'filing').length, [rounds])
   const grid = useMemo(() => historyGrid(rounds, fields, card), [rounds, fields, card])
 
   if (!card) return null
@@ -171,8 +186,31 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
       return !previous
     })
   }
-  const showsHistory = rounds.length > 0 || (offersMoreHistory(card) && !exhausted)
-  const endNote = historyEndNote(exhausted, older.length, limit.reached, limit.maxRounds)
+  const offersMore = offersMoreHistory(card, source)
+  const showsHistory = rounds.length > 0 || (offersMore && !exhausted)
+  const endNote = historyEndNote(exhausted, older.length, limit.reached, limit.maxRounds, source)
+  const roundCount = rounds.length - filingCount
+  const historyTitle = rounds.length === 0
+    ? 'سوابق قبلی'
+    : filingCount === 0
+      ? `سوابق ${roundCount} دور اخیر`
+      : roundCount === 0
+        ? `سوابق ${filingCount} فرم اخیر`
+        : `سوابق ${roundCount} دور و ${filingCount} فرم اخیر`
+
+  // A new choice starts its own history: what was fetched for the other one does not belong to it.
+  const chooseSource = (next: HistorySource | null) => {
+    if (!next || next === source) return
+    request.current?.abort()
+    writeHistorySource(next)
+    setSource(next)
+    setOlder([])
+    setCursor(historyStart(card, next))
+    setExhausted(false)
+    setLimit({ reached: false })
+    setError(null)
+    setLoading(false)
+  }
 
   const loadMore = async () => {
     if (availability !== 'ready' || logSheetServerId == null) return
@@ -182,9 +220,9 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
     setLoading(true)
     setError(null)
     try {
-      const page = await fetchAssetHistory(logSheetServerId, assetId, cursor, undefined, controller.signal)
+      const page = await fetchAssetHistory(logSheetServerId, assetId, cursor, undefined, controller.signal, source)
       if (controller.signal.aborted) return
-      setOlder(previous => appendHistory(previous, page.rounds ?? []))
+      setOlder(previous => appendOccasions(previous, occasionsOf(page.rounds, page.filings, source)))
       setCursor(page.next ?? cursor)
       setExhausted(!page.next)
       setLimit({ reached: page.limitReached === true, maxRounds: page.maxRounds ?? card?.historyMaxRounds })
@@ -298,15 +336,37 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
         </Box>
       )}
 
-      {card.recentRounds && rounds.length === 0 && (
+      {(card.recentRounds || source === 'FORM') && rounds.length === 0 && (
         <Typography variant="caption" color="text.secondary" component="div">
-          دور پذیرفته‌شده‌ای از این تجهیز پیش از این لاگ‌شیت ثبت نشده است.
+          {source === 'FORM'
+            ? 'فرم پذیرفته‌شده‌ای با قرائت این تجهیز ثبت نشده است.'
+            : source === 'ALL'
+              ? 'سابقهٔ پذیرفته‌شده‌ای از این تجهیز پیش از این لاگ‌شیت ثبت نشده است.'
+              : 'دور پذیرفته‌شده‌ای از این تجهیز پیش از این لاگ‌شیت ثبت نشده است.'}
         </Typography>
       )}
+      {card.recentRounds !== undefined || card.recentFilings !== undefined || offersMore ? (
+        // Rounds, forms or both (backend V67). Shown even when the choice leaves nothing, so the
+        // operator can always choose again.
+        <ToggleButtonGroup
+          size="small"
+          exclusive
+          value={source}
+          onChange={(_event, next: HistorySource | null) => chooseSource(next)}
+          aria-label="منبع سوابق"
+          sx={{ mb: 0.75, '& .MuiToggleButton-root': { py: 0.25, px: 1.25, fontSize: '0.72rem' } }}
+        >
+          {(['ALL', 'ROUND', 'FORM'] as const).map(option => (
+            <ToggleButton key={option} value={option} data-history-source-option={option}>
+              {HISTORY_SOURCE_LABELS[option]}
+            </ToggleButton>
+          ))}
+        </ToggleButtonGroup>
+      ) : null}
       {showsHistory && (
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 1, mb: 0.5 }}>
           <Typography variant="caption" color="text.secondary">
-            {rounds.length > 0 ? `سوابق ${rounds.length} دور اخیر` : 'سوابق دورهای قبلی'}
+            {historyTitle}
           </Typography>
           <Button
             size="small"
@@ -323,20 +383,32 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
         // One row per parameter, one column per round (newest first): every parameter is on
         // screen, and older rounds scroll sideways past the sticky parameter name.
         <Box sx={HISTORY_SCROLL_SX} data-history-scroll>
-          <Table size="small" aria-label="آخرین دورهای پذیرفته‌شده" sx={{ '& td, & th': { px: 1 } }}>
+          <Table size="small" aria-label="آخرین سوابق پذیرفته‌شده" sx={{ '& td, & th': { px: 1 } }}>
             <TableHead>
               <TableRow>
                 <TableCell component="th" scope="col" sx={STICKY_CELL_SX}>پارامتر</TableCell>
                 {rounds.map(round => (
                   <TableCell
-                    key={round.logSheetId}
+                    key={occasionKey(round)}
                     component="th"
                     scope="col"
                     align="center"
-                    title={formatJalaliDateTime(round.acceptedAt)}
+                    title={round.kind === 'filing'
+                      ? `${round.title ? `${round.title} — ` : 'فرم — '}${formatJalaliDateTime(round.at)}`
+                      : formatJalaliDateTime(round.at)}
                     data-round-severity={round.maxSeverity ?? 'OK'}
+                    data-history-source={round.kind}
                     sx={{ whiteSpace: 'nowrap', lineHeight: 1.3, fontSize: '0.7rem' }}
                   >
+                    {round.kind === 'filing' && (
+                      <Chip
+                        label="فرم"
+                        size="small"
+                        color="info"
+                        variant="outlined"
+                        sx={{ ...CHIP_SX, mb: 0.25, display: 'flex', mx: 'auto', width: 'fit-content' }}
+                      />
+                    )}
                     <Box component="span" sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
                       {SEVERITY_DOT[round.maxSeverity ?? ''] && (
                         <Box
@@ -345,10 +417,10 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
                           sx={{ width: 8, height: 8, borderRadius: '50%', bgcolor: SEVERITY_DOT[round.maxSeverity ?? ''] }}
                         />
                       )}
-                      {formatJalaliDate(round.acceptedAt)}
+                      {formatJalaliDate(round.at)}
                     </Box>
                     <Box component="span" sx={{ display: 'block', color: 'text.secondary' }}>
-                      {formatTimeOfDay(round.acceptedAt)}
+                      {formatTimeOfDay(round.at)}
                     </Box>
                   </TableCell>
                 ))}
@@ -370,7 +442,7 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
                   </TableCell>
                   {row.cells.map((cell, index) => (
                     <TableCell
-                      key={rounds[index].logSheetId}
+                      key={occasionKey(rounds[index])}
                       align="center"
                       data-breached={cell.breached || undefined}
                       sx={cell.breached
@@ -387,7 +459,7 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
         </Box>
       )}
 
-      {!collapsed && offersMoreHistory(card) && !exhausted && (
+      {!collapsed && offersMore && !exhausted && (
         <Box sx={{ mt: 1 }}>
           {availability === 'ready' ? (
             <Button

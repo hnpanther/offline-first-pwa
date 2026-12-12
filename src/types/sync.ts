@@ -191,6 +191,12 @@ export interface FieldValidation {
    */
   conditions?: FieldStateCondition[]
   /**
+   * The rate-of-change limit (backend V40): the largest absolute change from the previous
+   * accepted reading of the same asset and parameter. The server judges it — a larger jump is
+   * recorded as DANGER — so the app only shows it, in the parameter's info mark.
+   */
+  rateOfChange?: { maxDelta?: number }
+  /**
    * How this `text` / `number` field may be filled from a label instead of typed.
    *
    * **Not the round's `scanMode`.** That one says how the operator reaches an *asset*; this says
@@ -352,6 +358,12 @@ export interface AssetFieldOverride {
    * statement and merging two would produce an order nobody wrote.
    */
   conditions?: FieldStateCondition[] | null
+  /**
+   * This machine's own rate-of-change limit (backend V41), in both modes — the server reads it
+   * through `AssetFieldResolver.PER_ASSET_KEYS`. `null` means «no rate limit on this machine».
+   * The app only shows it (the info mark); the server judges the jump.
+   */
+  rateOfChange?: { maxDelta?: number } | null
   /** FULL only: this field does not apply to this asset. */
   removed?: boolean
   label?: string

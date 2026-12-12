@@ -184,6 +184,21 @@ describe('sheetFieldDefinitions — per-asset overrides', () => {
     expect(fields[0].validation?.warning).toEqual({ min: 0, max: 100 })
   })
 
+  it("carries this asset's own rate-of-change limit, and a null drops the class's", () => {
+    const rated = field('flow', '7', 2, { dataType: 'number', validation: { rateOfChange: { maxDelta: 10 } } })
+    const sheet = {
+      fieldDefinitions: [rated],
+      fieldOverridesSnapshot: {
+        '11': { source: 'RANGES_ONLY', fields: { flow: { rateOfChange: { maxDelta: 3 } } } },
+        '12': { source: 'RANGES_ONLY', fields: { flow: { rateOfChange: null } } }
+      }
+    } as unknown as LogSheet
+
+    expect(sheetFieldDefinitions(sheet, '7', [], '11')[0].validation?.rateOfChange).toEqual({ maxDelta: 3 })
+    expect(sheetFieldDefinitions(sheet, '7', [], '12')[0].validation?.rateOfChange).toBeUndefined()
+    expect(sheetFieldDefinitions(sheet, '7', [], '13')[0].validation?.rateOfChange).toEqual({ maxDelta: 10 })
+  })
+
   it('matches the field key case-insensitively, as the server index does', () => {
     const sheet = sheetWith({
       '11': { source: 'RANGES_ONLY', fields: { AMPERE: { warning: { min: 1, max: 2 } } } }

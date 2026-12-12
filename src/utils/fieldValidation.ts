@@ -566,6 +566,28 @@ export function entryLimitSummaryFa(
 }
 
 /**
+ * «حداکثر تغییر مجاز نسبت به قرائت قبلی: 5 bar (تغییر بیشتر، خطر ثبت می‌شود)», or null.
+ *
+ * Same words as the panel's popover (`BandSummary.rateLine`). Only a number field carries a rate
+ * limit, and only a positive finite `maxDelta` is one — the server reads it the same way
+ * (`FieldValidationSupport.rateMaxDelta`). Display only: the server is what judges the jump,
+ * against the previous accepted reading it holds, which a tablet may not have.
+ */
+export function rateOfChangeSummaryFa(
+  dataType: string | undefined,
+  validation?: FieldValidation | Record<string, unknown>,
+  unit?: string | null
+): string | null {
+  if (dataType !== 'number' || validation == null) return null
+  const raw = (validation as Record<string, unknown>).rateOfChange
+  if (raw == null || typeof raw !== 'object') return null
+  const delta = (raw as Record<string, unknown>).maxDelta
+  if (typeof delta !== 'number' || !Number.isFinite(delta) || delta <= 0) return null
+  const withUnit = unit?.trim() ? `${delta} ${unit.trim()}` : String(delta)
+  return `حداکثر تغییر مجاز نسبت به قرائت قبلی: ${withUnit} (تغییر بیشتر، خطر ثبت می‌شود)`
+}
+
+/**
  * The band a finished reading may show, in the same words the fill screen already uses.
  * Null when the field has no warning or danger thresholds: an entry limit alone is not a band,
  * and a parameter with neither gets no info mark.
