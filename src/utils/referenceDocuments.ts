@@ -1,4 +1,4 @@
-import type { ReferenceDocument, ReferenceDocumentOwnerType } from '@/types'
+import type { ReferenceDocument, ReferenceDocumentMimeType, ReferenceDocumentOwnerType } from '@/types'
 import type { ReferenceDocumentDto } from '@/services/api'
 import { toIdString } from '@/utils/ids'
 
@@ -9,6 +9,38 @@ import { toIdString } from '@/utils/ids'
  */
 
 const OWNER_TYPES: ReadonlySet<string> = new Set(['TEMPLATE', 'FORM', 'ASSET', 'ASSET_CLASS'])
+const IMAGE_TYPES: ReadonlySet<string> = new Set(['image/jpeg', 'image/png'])
+
+/**
+ * The type the device acts on. Only the two picture types the server accepts are taken as
+ * pictures; anything else — absent (an older server), or a type this build does not know — is
+ * treated as the PDF every document used to be, and the PDF viewer says so if it is not one.
+ */
+export function documentMimeType(value: unknown): ReferenceDocumentMimeType {
+  return typeof value === 'string' && IMAGE_TYPES.has(value) ? value as ReferenceDocumentMimeType : 'application/pdf'
+}
+
+/** Whether a document opens in the image viewer rather than the PDF viewer. */
+export function isImageDocument(document: Pick<ReferenceDocument, 'mimeType'>): boolean {
+  return documentMimeType(document.mimeType) !== 'application/pdf'
+}
+
+/**
+ * The operator's sentence for a picture that did not open: the status of the download, or `null`
+ * when the bytes arrived and the browser could not draw them.
+ */
+export function imageErrorMessage(status: number | null): string {
+  if (status == null) return 'فایل این تصویر خراب است و نمایش داده نمی‌شود.'
+  if (status === 0) return 'ارتباط با سرور برقرار نشد؛ این سند فقط با اتصال به سرور باز می‌شود.'
+  if (status === 401) return 'نشست شما به پایان رسیده است. دوباره وارد شوید.'
+  if (status === 403) return 'دسترسی به این سند را ندارید.'
+  if (status === 404) return 'این سند دیگر منتشر نیست یا پیدا نشد.'
+  if (status === 503) return STORAGE_UNAVAILABLE_MESSAGE
+  return 'باز کردن سند ممکن نشد.'
+}
+
+/** The server's file store did not answer (backend 503 `STORAGE_UNAVAILABLE`): the document still exists. */
+export const STORAGE_UNAVAILABLE_MESSAGE = 'فضای ذخیره‌سازی فایل در دسترس نیست. چند دقیقه بعد دوباره تلاش کنید.'
 
 /**
  * The server's listing as the device stores it. A row the device cannot open — no id, no owner it
@@ -22,11 +54,13 @@ export function mapReferenceDocuments(dtos: ReadonlyArray<ReferenceDocumentDto> 
     const title = typeof dto.title === 'string' ? dto.title.trim() : ''
     if (!title) continue
     const description = typeof dto.description === 'string' ? dto.description.trim() : ''
+    const mimeType = documentMimeType(dto.mimeType)
     documents.push({
       id: toIdString(dto.id),
       title,
       ...(description ? { description } : {}),
       fileName: typeof dto.fileName === 'string' && dto.fileName ? dto.fileName : `${title}.pdf`,
+      mimeType,
       sizeBytes: Number.isFinite(dto.sizeBytes) && dto.sizeBytes > 0 ? dto.sizeBytes : 0,
       revision: Number.isInteger(dto.revision) && dto.revision > 0 ? dto.revision : 1,
       ownerType: dto.ownerType as ReferenceDocumentOwnerType,

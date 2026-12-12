@@ -60,8 +60,11 @@ wrote nothing (issue R-21). Another tab's writes are not counted; that tab repor
 
 **Reference documents need no version bump (backend V60).** A round's listing is the plain
 property `referenceDocuments` on its `logSheets` row and a form's on its `formDefinitions` row —
-neither is indexed, and a row from before has none, which reads as «no documents». The PDF itself
-is never stored: not in IndexedDB, not in the Cache Storage (the service worker precaches the
+neither is indexed, and a row from before has none, which reads as «no documents». Backend V64
+added `mimeType` to each listed document, also unindexed: a listing stored before it has none and is
+read as a PDF (`documentMimeType`), which is what every document then was. The file itself
+is never stored — a picture is downloaded into memory and shown from an object URL released when
+its viewer closes: not in IndexedDB, not in the Cache Storage (the service worker precaches the
 viewer's script and worker but not `vendor/pdfjs/**`, and registers no runtime cache), so a document on a lost tablet is not
 readable from it.
 

@@ -1547,11 +1547,26 @@ table, «سوابق بیشتر» and its notes together; the choice is one per d
 (`readHistoryCollapsed` / `writeHistoryCollapsed`, `localStorage` key `assetCard.historyCollapsed`,
 open when the store is missing or throws), so an operator who finds it crowded closes it once.
 
+#### Read-only texts arrive frozen, and never move a field (backend V62–V63)
+
+Every JSON call through `apiClient` sends `X-Client-Features: layout-v1` (`buildHeaders`). A form's schema version carries `layout`, and a
+round's bundle carries `layout` (`questions`, `classes` keyed by class id, `assets` keyed by asset id
+— an asset's copy already includes its class's texts, so `layoutForAsset` reads one or the other).
+Both are frozen by the server: a text edited later does not reach a round or a filing already
+raised. A server refuses a new filing, a bundle or a claim with `409 CLIENT_UPGRADE_REQUIRED` to a
+build that does not send the token, so an older app is never given texts it cannot show.
+
+`formLayoutSlots` keeps the fields in their own order and puts each text immediately before the
+next field the layout names that this form has; a text with no such field closes the list. It used
+to rebuild the order from the layout and append the rest, which pushed every parameter an asset
+adds of its own to the end as soon as its class had one text (backend AGENTS.md #282,
+`formLayout.test.ts`). A text has no key: it is never an answer, never required, never counted.
+
 #### Reference documents are the server's list, replaced whole (backend V60)
 
 A bundle carries `referenceDocuments`: the published PDFs of the round's template, of each of its
 assets and of each asset's frozen class — id, title, file name, size, revision, owner type and id,
-never the bytes. `applyLogSheetBundle` writes it as a sheet-level property in all four write paths
+and since backend V64 `mimeType` (`application/pdf`, `image/jpeg`, `image/png`) — never the bytes. `applyLogSheetBundle` writes it as a sheet-level property in all four write paths
 (handed to someone else, delivered, ordinary refresh, new round), **outside** the per-entry decision:
 it describes what the server publishes, not this device's work, so it is taken from the server even
 when the local answers win, and it can never move a reading, a marker or `syncStatus`
@@ -1566,6 +1581,13 @@ bearer header through `apiClient.authorizedSource`, in 256 KB ranges, and `repor
 answer the same meaning as every other call — a 401 ends the session, any answer marks the server
 reachable, and no answer at all (`isPdfNetworkFailure`: pdf.js 6 wraps a refused fetch as
 `UnknownErrorException` «Failed to fetch» with no status) marks it unreachable.
+
+A JPG or PNG (backend V64) opens in `ImageViewerDialog` instead: `apiClient.fetchBlob` downloads it
+whole with the bearer header (an `<img src>` cannot carry one), which reports reachability and a 401
+like every other call, and the picture is shown from an object URL revoked on close. Which viewer is
+the type the server proved at upload; an absent or unknown type is a PDF (`documentMimeType`), so an
+older server and a listing stored before V64 behave as before. A store the server cannot reach is
+`503` and says «فضای ذخیره‌سازی فایل در دسترس نیست…» in both viewers — the document still exists.
 
 `ReferenceDocumentList` separates two «cannot»s. No network (`isOnline` false), or a round the
 server has not given an id yet, leaves nothing to try: the buttons are disabled. A server only

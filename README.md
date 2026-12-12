@@ -114,7 +114,8 @@ The backend has the same arrangement — see its `README.md`, `AGENTS.md` and `d
   reading parameter of the form has a row even when the last rounds left it blank («—»), and
   «بستن سوابق» ("hide the history") folds it away, remembered on the device. See
   [docs/sync.md](docs/sync.md), *Bundle merge*
-- **Reference documents** (backend V60) — the PDF procedures and manuals an administrator publishes
+- **Reference documents** (backend V60; JPG and PNG pictures since V64, opened in an image viewer
+  with the same zoom) — the PDF procedures, manuals and pictures an administrator publishes
   on a template, an asset, its class or a form: «مستندات قالب» at the top of a round, «مستندات تجهیز»
   in each asset's form (its own, then its class's), «مستندات فرم» on a form. The list travels in the
   round's bundle and the form catalogue, so it is there offline; the file is opened online only. With

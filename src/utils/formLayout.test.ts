@@ -34,6 +34,29 @@ describe('formLayoutSlots', () => {
     )
     expect(slots.map(slot => (slot.kind === 'field' ? slot.def.key : 'note'))).toEqual(['note', 'kept', 'extra'])
   })
+
+  it("never moves an asset's own parameter when the class layout has a note (backend AGENTS.md #282)", () => {
+    // The class layout names only class fields; the asset adds «vib» at order 2 of its own.
+    const classLayout: FormLayoutItem[] = [
+      { type: 'field', key: 'temp' },
+      { type: 'instruction', id: 1, body: 'پیش از فشار' },
+      { type: 'field', key: 'pressure' }
+    ]
+    const slots = formLayoutSlots([field('temp', 1), field('vib', 2), field('pressure', 3)], classLayout)
+    expect(slots.map(slot => (slot.kind === 'field' ? slot.def.key : slot.body)))
+      .toEqual(['temp', 'vib', 'پیش از فشار', 'pressure'])
+  })
+
+  it('moves a note whose field is gone to the next field, and closes the list with one that has none', () => {
+    const layout: FormLayoutItem[] = [
+      { type: 'instruction', id: 1, body: 'اول' },
+      { type: 'field', key: 'removed' },
+      { type: 'field', key: 'kept' },
+      { type: 'instruction', id: 2, body: 'آخر' }
+    ]
+    const slots = formLayoutSlots([field('kept', 5)], layout)
+    expect(slots.map(slot => (slot.kind === 'field' ? slot.def.key : slot.body))).toEqual(['اول', 'kept', 'آخر'])
+  })
 })
 
 describe('round layout', () => {

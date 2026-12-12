@@ -59,7 +59,7 @@ describe('reference documents on a stored round', () => {
   it('are stored with a new round, refreshed by a later bundle, and cleared when all are withdrawn', async () => {
     await applyLogSheetBundle(bundle([manual]))
     expect((await getLogSheetByServerId(SERVER_ID))?.referenceDocuments).toEqual([{
-      id: '5', title: 'دفترچه پمپ', fileName: 'pump.pdf', sizeBytes: 1024, revision: 2, ownerType: 'ASSET_CLASS', ownerId: '2'
+      id: '5', title: 'دفترچه پمپ', fileName: 'pump.pdf', mimeType: 'application/pdf', sizeBytes: 1024, revision: 2, ownerType: 'ASSET_CLASS', ownerId: '2'
     }])
 
     await applyLogSheetBundle(bundle([{ ...manual, id: 6, revision: 3 }]))

@@ -1711,3 +1711,23 @@ that scrolls under it. In the APK the history then looked like a list of names t
 scroll sideways. The column is now capped (`maxWidth` 136 px), wraps long names
 (`overflowWrap: anywhere`), and the values themselves stay `nowrap`. Keep that cap on any sticky
 column you add.
+
+### A picture is not handed to pdf.js (reference documents, backend V64, 2026-12-12)
+
+Since backend V64 a reference document may be a JPG or PNG. pdf.js refuses one as «فایل این سند
+خراب است یا PDF نیست», which is what an app built before V64 shows for a picture — the server only
+adds `mimeType` to the listing; it cannot stop an old build from choosing the wrong viewer.
+`ReferenceDocumentList` picks the viewer from `documentMimeType(document.mimeType)`, which takes
+only `image/jpeg` and `image/png` as pictures and everything else, absent included, as a PDF.
+Do not widen that set to whatever starts with `image/`: the server refuses SVG because it can carry
+script, and the device must not be the place that rule is undone. `ImageViewerDialog` downloads
+through `apiClient.fetchBlob`, never `<img src={url}>`: the endpoint needs the bearer header.
+
+### A read-only text is anchored to a field; it never reorders the form (backend V62–V63, 2026-12-12)
+
+`formLayoutSlots` must keep `fields` in their own order and only *insert* the layout's texts, each
+before the next field the layout names that is present. Do not go back to walking the layout and
+appending what it did not name: a class layout names only class fields, so an asset's own parameters
+were pushed to the end of its form as soon as the class had one text. The panel's `FormLayout.rows`
+applies the same rule, and the two must stay identical or the panel and the tablet show a form in
+different orders. Regression: `formLayout.test.ts`.

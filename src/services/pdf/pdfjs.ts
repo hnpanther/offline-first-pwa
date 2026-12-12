@@ -12,6 +12,7 @@
  * Scripting and XFA forms stay off: a manual is read, never run.
  */
 import workerUrl from 'pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'
+import { STORAGE_UNAVAILABLE_MESSAGE } from '@/utils/referenceDocuments'
 
 type PdfJs = typeof import('pdfjs-dist/legacy/build/pdf.mjs')
 export type PdfDocument = Awaited<ReturnType<PdfJs['getDocument']>['promise']>
@@ -89,6 +90,7 @@ export function pdfErrorMessage(error: unknown): string {
   if (status === 401) return 'نشست شما به پایان رسیده است. دوباره وارد شوید.'
   if (status === 403) return 'دسترسی به این سند را ندارید.'
   if (status === 404 || name === 'MissingPDFException') return 'این سند دیگر منتشر نیست یا پیدا نشد.'
+  if (status === 503) return STORAGE_UNAVAILABLE_MESSAGE
   if (isPdfNetworkFailure(error)) {
     return 'ارتباط با سرور برقرار نشد؛ این سند فقط با اتصال به سرور باز می‌شود.'
   }

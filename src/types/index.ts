@@ -429,7 +429,16 @@ export interface ReferenceDocument {
   revision: number
   ownerType: ReferenceDocumentOwnerType
   ownerId: string
+  /**
+   * What the file is, as the server proved it from the bytes at upload (backend V64): a PDF opens
+   * in the PDF viewer, a JPG or PNG in the image viewer. Absent on a listing stored before this
+   * field existed and on an older server, both of which only ever had PDFs.
+   */
+  mimeType?: ReferenceDocumentMimeType
 }
+
+/** The types a reference document may be (backend V64). */
+export type ReferenceDocumentMimeType = 'application/pdf' | 'image/jpeg' | 'image/png'
 
 /** Worst live alarm on an asset; `NORMAL` when none is open. */
 export type AssetAlarmLevel = 'NORMAL' | 'WARNING' | 'DANGER'

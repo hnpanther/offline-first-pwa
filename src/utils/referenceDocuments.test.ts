@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   assetDocuments,
+  documentMimeType,
   formatDocumentSize,
+  imageErrorMessage,
+  isImageDocument,
   mapReferenceDocuments,
   referenceDocumentPath,
   templateDocuments
@@ -29,11 +32,26 @@ describe('mapReferenceDocuments', () => {
       title: 'دفترچه پمپ',
       description: 'بخش ۴',
       fileName: 'pump.pdf',
+      mimeType: 'application/pdf',
       sizeBytes: 2_500_000,
       revision: 1,
       ownerType: 'ASSET_CLASS',
       ownerId: '3'
     }])
+  })
+
+  it("keeps a picture's type, and takes anything else for the PDF every document used to be", () => {
+    const [jpeg, png, older, unknown] = mapReferenceDocuments([
+      dto({ id: 1, mimeType: 'image/jpeg' }),
+      dto({ id: 2, mimeType: 'image/png' }),
+      dto({ id: 3 }),
+      dto({ id: 4, mimeType: 'image/svg+xml' })
+    ])
+    expect(jpeg.mimeType).toBe('image/jpeg')
+    expect(png.mimeType).toBe('image/png')
+    expect(older.mimeType).toBe('application/pdf')
+    // The server refuses SVG; a build that met one would still not hand it to an image element.
+    expect(unknown.mimeType).toBe('application/pdf')
   })
 
   it('drops a row the device could not open rather than showing a button that can only fail', () => {
@@ -106,6 +124,27 @@ describe('formatDocumentSize', () => {
   })
 })
 
+describe('pictures (backend V64)', () => {
+  it('opens a JPG or PNG in the image viewer and everything else in the PDF viewer', () => {
+    expect(isImageDocument({ mimeType: 'image/jpeg' })).toBe(true)
+    expect(isImageDocument({ mimeType: 'image/png' })).toBe(true)
+    expect(isImageDocument({ mimeType: 'application/pdf' })).toBe(false)
+    // A listing stored before the field existed has none: it was a PDF.
+    expect(isImageDocument({})).toBe(false)
+    expect(documentMimeType(null)).toBe('application/pdf')
+  })
+
+  it('names why a picture did not open', () => {
+    expect(imageErrorMessage(null)).toBe('فایل این تصویر خراب است و نمایش داده نمی‌شود.')
+    expect(imageErrorMessage(0)).toBe('ارتباط با سرور برقرار نشد؛ این سند فقط با اتصال به سرور باز می‌شود.')
+    expect(imageErrorMessage(401)).toBe('نشست شما به پایان رسیده است. دوباره وارد شوید.')
+    expect(imageErrorMessage(403)).toBe('دسترسی به این سند را ندارید.')
+    expect(imageErrorMessage(404)).toBe('این سند دیگر منتشر نیست یا پیدا نشد.')
+    expect(imageErrorMessage(503)).toBe('فضای ذخیره‌سازی فایل در دسترس نیست. چند دقیقه بعد دوباره تلاش کنید.')
+    expect(imageErrorMessage(500)).toBe('باز کردن سند ممکن نشد.')
+  })
+})
+
 describe('pdfErrorMessage', () => {
   it('names the reason in words an operator can act on', () => {
     expect(pdfErrorMessage({ name: 'ResponseException', status: 403 })).toBe('دسترسی به این سند را ندارید.')
@@ -117,6 +156,8 @@ describe('pdfErrorMessage', () => {
       .toBe('ارتباط با سرور برقرار نشد؛ این سند فقط با اتصال به سرور باز می‌شود.')
     expect(pdfErrorMessage({ name: 'ResponseException', status: 0 }))
       .toBe('ارتباط با سرور برقرار نشد؛ این سند فقط با اتصال به سرور باز می‌شود.')
+    expect(pdfErrorMessage({ name: 'ResponseException', status: 503 }))
+      .toBe('فضای ذخیره‌سازی فایل در دسترس نیست. چند دقیقه بعد دوباره تلاش کنید.')
     expect(pdfErrorMessage(new Error('something odd'))).toBe('باز کردن سند ممکن نشد.')
   })
 })

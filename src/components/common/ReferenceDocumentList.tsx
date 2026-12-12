@@ -1,16 +1,19 @@
 import { useState } from 'react'
 import { Box, Button, Typography } from '@mui/material'
 import PictureAsPdfOutlinedIcon from '@mui/icons-material/PictureAsPdfOutlined'
+import ImageOutlinedIcon from '@mui/icons-material/ImageOutlined'
 import CloudOffOutlinedIcon from '@mui/icons-material/CloudOffOutlined'
 import { useAppStore } from '@/store'
 import { canReachServer } from '@/utils/connectivity'
 import {
   formatDocumentSize,
+  isImageDocument,
   referenceDocumentPath,
   type ReferenceDocumentSource
 } from '@/utils/referenceDocuments'
 import type { ReferenceDocument } from '@/types'
 import { PdfViewerDialog } from './PdfViewerDialog'
+import { ImageViewerDialog } from './ImageViewerDialog'
 
 /** Shown beside every list, because the listing is there offline and the bytes are not. */
 export const REFERENCE_DOCUMENT_OFFLINE_NOTE = 'این سند فقط با اتصال به سرور باز می‌شود'
@@ -24,7 +27,8 @@ export interface ReferenceDocumentListProps {
 
 /**
  * The reference documents of a round, an asset or a form (backend V60), each a button that opens
- * the bundled viewer. Nothing renders when there are none.
+ * the bundled viewer — the PDF viewer, or for a JPG or PNG picture (V64) the image viewer, chosen
+ * by the type the server proved at upload. Nothing renders when there are none.
  *
  * The listing comes with the bundle or the form catalogue, so it shows offline and the operator
  * can see what exists. Opening needs the server (phase 1 keeps no copy on the device), and the
@@ -46,6 +50,8 @@ export function ReferenceDocumentList({ documents, source, heading }: ReferenceD
   if (documents.length === 0) return null
   const openable = source != null && isOnline
   const showOfflineNote = !openable || !canReachServer(isOnline, serverReachable)
+  const openedPath = opened && source ? referenceDocumentPath(source, opened.id) : null
+  const openedIsImage = opened != null && isImageDocument(opened)
 
   return (
     <Box component="section" aria-label={heading} data-reference-documents sx={{ mb: 1.5 }}>
@@ -60,7 +66,7 @@ export function ReferenceDocumentList({ documents, source, heading }: ReferenceD
               key={document.id}
               size="small"
               variant="outlined"
-              startIcon={<PictureAsPdfOutlinedIcon />}
+              startIcon={isImageDocument(document) ? <ImageOutlinedIcon /> : <PictureAsPdfOutlinedIcon />}
               disabled={!openable}
               onClick={() => setOpened(document)}
               data-reference-document={document.id}
@@ -93,8 +99,14 @@ export function ReferenceDocumentList({ documents, source, heading }: ReferenceD
         </Typography>
       )}
       <PdfViewerDialog
-        open={opened != null}
-        path={opened && source ? referenceDocumentPath(source, opened.id) : null}
+        open={opened != null && !openedIsImage}
+        path={openedIsImage ? null : openedPath}
+        title={opened?.title ?? ''}
+        onClose={() => setOpened(null)}
+      />
+      <ImageViewerDialog
+        open={openedIsImage}
+        path={openedIsImage ? openedPath : null}
         title={opened?.title ?? ''}
         onClose={() => setOpened(null)}
       />

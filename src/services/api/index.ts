@@ -271,6 +271,8 @@ export interface ReferenceDocumentDto {
   title: string
   description?: string | null
   fileName: string
+  /** `application/pdf`, `image/jpeg` or `image/png` (V64); absent from an older server. */
+  mimeType?: string | null
   sizeBytes: number
   revision: number
   ownerType: string
