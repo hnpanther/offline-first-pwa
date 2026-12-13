@@ -77,7 +77,6 @@ async function refreshBoundInbox(scope: PullScope, setInbox: SetInbox): Promise<
   await waitForBootstrapInFlight()
   const formLookups = await loadRequiredFormLookups()
   await syncRequiredLookups(loginLookupLease(requiredFromBundles(assigned), formLookups), Date.now(), undefined, scope)
-  await pullAssetDirectories(undefined, scope)
   const syncAt = Date.now()
   await commitPull(scope, () => saveInboxSnapshot({
     ownerId: scope.user,
@@ -92,6 +91,28 @@ async function refreshBoundInbox(scope: PullScope, setInbox: SetInbox): Promise<
   }))
   if (!sameScope(scope, await readPullScope())) return
   setInbox(assignedSheets, available, teamOpen, syncAt)
+  // After the inbox, not before it (2026-12-13): a form's offline asset directory is the unit's
+  // whole hierarchy — 7,316 assets, 74 sequential pages, for one operator of the test plant — and
+  // the sign-out clears it, so every sign-in waited for all of it before showing a single round.
+  // Nothing a round needs is in it, a directory is stored only once complete, and a form's asset
+  // field already says when its directory has not arrived yet.
+  void pullDirectoriesInBackground(scope)
+}
+
+let directoryFlight: { scope: PullScope; job: Promise<void> } | undefined
+
+/**
+ * One directory download per session at a time; a refresh while one runs joins it. A download
+ * for an older session is left to fail its own scope check rather than block the new one.
+ * Never rejects: {@link pullAssetDirectories} keeps every failure to itself.
+ */
+export function pullDirectoriesInBackground(scope: PullScope): Promise<void> {
+  if (directoryFlight && sameScope(directoryFlight.scope, scope)) return directoryFlight.job
+  const job: Promise<void> = pullAssetDirectories(undefined, scope).finally(() => {
+    if (directoryFlight?.job === job) directoryFlight = undefined
+  })
+  directoryFlight = { scope, job }
+  return job
 }
 
 export function useInboxSync(automatic = false): {

@@ -461,6 +461,12 @@ export async function fetchLineParameters(
   )
 }
 
+/**
+ * Assets asked for per directory page. A server from before 2026-12-13 answers at most 100 and
+ * the cursor carries on from there, so asking for more is safe against either.
+ */
+export const ASSET_DIRECTORY_PAGE_SIZE = 500
+
 export async function fetchAssetDirectoryPage(
   formId: string,
   fieldKey: string,
@@ -471,7 +477,7 @@ export async function fetchAssetDirectoryPage(
 ): Promise<AssetDirectoryPage> {
   const columnQuery = column ? `&column=${encodeURIComponent(column)}` : ''
   return apiClient.get(
-    `/api/forms/${encodeURIComponent(formId)}/fields/${encodeURIComponent(fieldKey)}/assets?afterId=${afterId}&limit=100${columnQuery}${knownRevision ? "&knownRevision=" + encodeURIComponent(knownRevision) : ""}`,
+    `/api/forms/${encodeURIComponent(formId)}/fields/${encodeURIComponent(fieldKey)}/assets?afterId=${afterId}&limit=${ASSET_DIRECTORY_PAGE_SIZE}${columnQuery}${knownRevision ? "&knownRevision=" + encodeURIComponent(knownRevision) : ""}`,
     signal
   )
 }

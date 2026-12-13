@@ -963,6 +963,19 @@ no longer matched. The server kept the filing while the operator had been told �
 `syncStatus === 'syncing'`, and the page says «ارسال نهایی این فرم در جریان است…» ("the final
 submit of this form is in progress…"). Test: `services/sync/formDraftDiscard.test.ts`.
 
+### P-16 — sign-in showed no round until every form's asset directory had downloaded (Medium, fixed 2026-12-13)
+
+Reported for k.sadeghi on the backend's test plant: a slow sign-in and a slow first pickup.
+`refreshBoundInbox` published the inbox only after the round merge, the form catalogue, the
+operator's filings, the reference lists **and `pullAssetDirectories`**. Form PERF-INSP has an
+offline asset field covering the unit's hierarchy, 7,316 assets fetched 100 at a time: 74
+sequential requests, every sign-in, because sign-out clears the directory. Fixed in two halves:
+the inbox is published first and the directories follow in the background
+(`pullDirectoriesInBackground`, one per session), and a page asks for 500 assets (the backend
+accepts up to `DIRECTORY_MAX` = 500 since the same date; an older one answers 100). Test:
+`inboxSessionRace.test.ts` — the inbox is published while a directory download is still
+running. The backend half and the SQL measurements are in its `docs/performance.md`.
+
 ### Lint
 
 `npm run lint` (`--max-warnings 0`) failed before this review on two `react-hooks/exhaustive-deps`
@@ -1105,6 +1118,46 @@ was sent may sign out or hand the tablet on. A round in the same state already s
 `pending` or `syncing`, as a warning; for a failed delivery, that the answers are kept and it will be
 sent again; nothing for a refused one, which has its own «اصلاح پاسخ‌ها» alert. The old
 `forms.immutable` string is gone. **Test:** `formReadOnlyNotice.test.ts`.
+
+### S-06 — a voided round's photo stayed «در صف ارسال» for ever after a takeover (High, data loss in practice; fixed 2026-12-13)
+
+**Invariant 1** (nothing the operator captured is lost) and **6** (they are told the truth). Found on
+sheet 408: operator A picked the round up and finished it offline with a photo; a supervisor
+reassigned it and operator B completed it. When A came back online the server recorded A's
+submission as a void — correct — and its review page said the photo «هنوز به سرور نرسیده است؛ با
+سینک بعدی دستگاه اپراتور ارسال می‌شود». The tablet showed the photo «در صف ارسال» and never sent it.
+
+**Why.** The bundle merge saw the round `SUBMITTED` by B, archived A's work in
+`logSheetUserArchives` (the void, `lastSubmitOutcome: SUPERSEDED`) and released the live row
+(`localOwnerUserId` cleared), so the live row's owner became B. The upload queue's owner check
+(`isAttachmentUploadableByUser`) reads only the live row, so the photo was A's file on B's round:
+counted in the pending list, never offered to the upload. The server would have accepted it (backend
+V15, `AttachmentService.voidNaming`).
+
+**Fix.** `ownWork` and the 403-parking rule also consult A's archived copy of the round
+(`getArchivedLogSheet`, `isArchivedVoidEvidence` in `utils/attachmentOwnership.ts`): voided by the
+server, owned by A, and naming this file under the same asset — or the round's own answers when it
+has no asset — and field. Nothing else changes: no file of another operator, no unnamed file, no
+file of an archive the server has not answered yet; a 403 parks the file with its bytes, as for a
+voided live row. No server change. **Tests:** six cases in `attachmentSync.test.ts` («a void the
+merge moved into the archive»); three of them fail without the fix.
+
+**On a tablet that already has such a photo**: the next sync after updating the app sends it, and the
+panel's void review shows it.
+
+### S-07 — an online final submit kept saying «در انتظار ارسال» until the page was reopened (Low, fixed 2026-12-13)
+
+**Invariant 6.** S-05 made the notice above a final filing follow its `syncStatus`, but the form page
+read the filing once, at the submit, while it was `pending`. The sync that delivered it a second
+later changed the stored row, not the page, so an operator online saw «ثبت شده و روی همین دستگاه در
+انتظار ارسال است…» until they left and came back.
+
+**Fix.** The page watches the filing on screen with `liveQuery` — the route's, or the one a new form
+just created (the old subscription watched only the route's id, so a new form had none) — and
+`withDeliveryState` (`utils/formReadOnlyNotice.ts`) copies the stored row's delivery fields into the
+page: status, `syncStatus`, `syncError`, `lastSubmitOutcome`, `serverId`, `serverStatus`. Only for a
+final filing, which the page cannot edit; a draft still takes nothing but `syncConflict`, so an
+answer being typed is never overwritten. **Tests:** five cases in `formReadOnlyNotice.test.ts`.
 
 ### Verification on 2026-12-12
 

@@ -58,7 +58,7 @@ import { useAppStore } from '@/store'
 import { hasPlantWideScope } from '@/types/auth'
 import type { CachedFormDefinition, LocalFormSubmission, OperationalUnit } from '@/types'
 import { ReferenceDocumentList } from '@/components/common/ReferenceDocumentList'
-import { formReadOnlyNotice } from '@/utils/formReadOnlyNotice'
+import { formReadOnlyNotice, withDeliveryState } from '@/utils/formReadOnlyNotice'
 
 type Mode = 'new' | 'edit'
 
@@ -275,14 +275,16 @@ export function FormFillPage() {
     }
   }, [])
 
+  // Watches the filing on screen — the route's, or the one a new form just created — so a delivery
+  // that lands while the page is open shows at once (see `withDeliveryState`).
+  const watchedLocalId = submission?.localId ?? localId
   useEffect(() => {
-    if (!localId) return
-    const subscription = liveQuery(() => getFormSubmission(localId)).subscribe(row => {
-      if (row?.syncConflict) setSubmission(current =>
-        current?.localId === row.localId ? { ...current, syncConflict: true, serverId: row.serverId } : current)
+    if (!watchedLocalId) return
+    const subscription = liveQuery(() => getFormSubmission(watchedLocalId)).subscribe(row => {
+      setSubmission(current => withDeliveryState(current, row))
     })
     return () => subscription.unsubscribe()
-  }, [localId])
+  }, [watchedLocalId])
 
   const ensureDraft = async (values: Record<string, unknown>, recordedAt: number): Promise<LocalFormSubmission | null> => {
     if (!units.some(unit => unit.id === reporterUnitId)) {

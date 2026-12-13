@@ -75,6 +75,7 @@ beforeEach(async () => {
   if (!db.isOpen()) await db.open()
   await db.attachments.clear()
   await db.logSheets.clear()
+  await db.logSheetUserArchives.clear()
   await db.syncMeta.clear()
   await db.syncMeta.put({ key: 'sessionUserId', value: Number(SESSION_USER_ID) })
   await seedOwningSheet()
@@ -346,5 +347,95 @@ describe('a voided round', () => {
     await syncPendingAttachments()
 
     expect((await getAttachment('att-1'))?.permanentFailure).toBeFalsy()
+  })
+})
+
+/**
+ * The void lives in the archive (sheet 408, 2026-12-13). Operator 7 finished the round offline;
+ * a supervisor reassigned it and the new assignee (9) completed it. When 7 came back online the
+ * merge archived 7's work and released the live row to 9, so the live-row check said «not yours».
+ * The server recorded the void and said the photo would arrive «با سینک بعدی» — it never did.
+ */
+describe('a void the merge moved into the archive', () => {
+  async function seedReleasedLiveRowAndArchive(archiveOverrides: Partial<LogSheet> = {}, archiveUser = SESSION_USER_ID) {
+    await seedOwningSheet({
+      assigneeUserId: '9', localOwnerUserId: undefined,
+      status: 'submitted', syncStatus: 'synced', serverStatus: 'SUBMITTED'
+    })
+    const archived = {
+      localId: 'sheet-local-1', serverId: '55', templateId: '3', templateName: 'راند روزانه',
+      scopeSummary: '', assigneeUserId: SESSION_USER_ID, localOwnerUserId: archiveUser,
+      status: 'submitted', syncStatus: 'failed', lastSubmitOutcome: 'SUPERSEDED',
+      syncError: 'این لاگ‌شیت دیگر به شما تخصیص ندارد.', syncedAt: NOW,
+      entries: [{ assetId: '7', formData: { pump_photo: ['att-1'] } }],
+      createdAt: NOW, updatedAt: NOW, ...archiveOverrides
+    } as unknown as LogSheet
+    await db.logSheetUserArchives.put({
+      id: `55:${archiveUser}`, serverId: '55', userId: archiveUser, sheet: archived, archivedAt: NOW
+    })
+  }
+
+  it('sends the photo the archived void names, as its evidence', async () => {
+    await seedReleasedLiveRowAndArchive()
+    await saveAttachment(attachment({ createdByUserId: SESSION_USER_ID }))
+
+    const result = await syncPendingAttachments()
+
+    expect(uploadAttachment).toHaveBeenCalledTimes(1)
+    expect(uploadAttachment.mock.calls[0][0]).toMatchObject({ id: 'att-1', logSheetServerId: '55', assetId: '7', fieldKey: 'pump_photo' })
+    expect(result.remaining).toBe(0)
+    expect((await getAttachment('att-1'))?.syncStatus).toBe('synced')
+  })
+
+  it('sends a round-level answer’s file named by the archive’s own answers', async () => {
+    await seedReleasedLiveRowAndArchive({ entries: [], sheetFormData: { round_photo: ['att-1'] } } as Partial<LogSheet>)
+    await saveAttachment(attachment({ assetId: undefined, fieldKey: 'round_photo', createdByUserId: SESSION_USER_ID }))
+
+    await syncPendingAttachments()
+
+    expect(uploadAttachment).toHaveBeenCalledTimes(1)
+  })
+
+  it('leaves alone a file the archive does not name, or another field’s', async () => {
+    await seedReleasedLiveRowAndArchive()
+    await saveAttachment(attachment({ id: 'att-other', createdByUserId: SESSION_USER_ID }))
+    await saveAttachment(attachment({ id: 'att-1', fieldKey: 'other_field', createdByUserId: SESSION_USER_ID }))
+
+    const result = await syncPendingAttachments()
+
+    expect(uploadAttachment).not.toHaveBeenCalled()
+    expect(result.remaining).toBe(0)
+  })
+
+  it('never sends another operator’s archived evidence under this session', async () => {
+    await seedReleasedLiveRowAndArchive({}, '8')
+    await saveAttachment(attachment({ createdByUserId: '8' }))
+
+    await syncPendingAttachments()
+
+    expect(uploadAttachment).not.toHaveBeenCalled()
+  })
+
+  it('waits while the archive has no server answer yet', async () => {
+    await seedReleasedLiveRowAndArchive({ lastSubmitOutcome: undefined, syncStatus: 'pending', syncedAt: undefined } as Partial<LogSheet>)
+    await saveAttachment(attachment({ createdByUserId: SESSION_USER_ID }))
+
+    await syncPendingAttachments()
+
+    expect(uploadAttachment).not.toHaveBeenCalled()
+  })
+
+  it('parks the photo when the server refuses it as the void’s evidence', async () => {
+    await seedReleasedLiveRowAndArchive()
+    await saveAttachment(attachment({ createdByUserId: SESSION_USER_ID }))
+    uploadAttachment.mockRejectedValue(new ApiError(403, 'forbidden'))
+
+    await syncPendingAttachments()
+    const second = await syncPendingAttachments()
+
+    const row = await getAttachment('att-1')
+    expect(row?.permanentFailure).toBe(true)
+    expect(row?.blob).toBeTruthy()
+    expect(second.uploaded + second.failed).toBe(0)
   })
 })

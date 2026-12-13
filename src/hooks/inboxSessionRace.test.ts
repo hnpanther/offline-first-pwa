@@ -1,7 +1,8 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { db } from '@/services/storage/db'
-import { pullAndMergeInbox } from './useInboxSync'
+import { pullAndMergeInbox, pullDirectoriesInBackground } from './useInboxSync'
+import { readPullScope } from '@/services/sync/pullScope'
 import { pullInbox, type InboxPullResult } from '@/services/sync/pullInbox'
 import { loadInboxSnapshot } from '@/services/storage/inboxCache'
 
@@ -51,4 +52,27 @@ it('shares concurrent refreshes and persists an owner-bound offline snapshot', a
   expect(await loadInboxSnapshot()).toBeNull()
   await login(2, 'third')
   expect(await loadInboxSnapshot()).toBeNull()
+})
+
+it('publishes the inbox without waiting for the form asset directories (issue P-16)', async () => {
+  vi.mocked(pullInbox).mockResolvedValue(result)
+  let finish!: () => void
+  const directories = await import('@/services/forms/formAssetDirectory')
+  const pull = vi.spyOn(directories, 'pullAssetDirectories')
+    .mockImplementation(() => new Promise<void>(resolve => { finish = resolve }))
+  const publish = vi.fn()
+  await pullAndMergeInbox(publish)
+  expect(publish).toHaveBeenCalledTimes(1)
+  expect(pull).toHaveBeenCalledTimes(1)
+  // A second start for the same session while the download runs joins it.
+  const scope = await readPullScope()
+  const joined = pullDirectoriesInBackground(scope)
+  expect(pull).toHaveBeenCalledTimes(1)
+  finish()
+  await joined
+  // Once it has finished, the next start downloads again (the revision check makes it cheap).
+  void pullDirectoriesInBackground(scope)
+  expect(pull).toHaveBeenCalledTimes(2)
+  finish()
+  pull.mockRestore()
 })

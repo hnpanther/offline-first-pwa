@@ -13,7 +13,12 @@ import { db } from '@/services/storage/db'
 import { getLogSheet, getLogSheetByServerId } from '@/services/storage'
 import { getFormSubmission, updateFormSubmission } from '@/services/storage/formSubmissions'
 import { getSessionUserId } from '@/services/auth/sessionContext'
-import { isAttachmentUploadableByUser, isVoidedSubmission } from '@/utils/attachmentOwnership'
+import {
+  isArchivedVoidEvidence,
+  isAttachmentUploadableByUser,
+  isVoidedSubmission
+} from '@/utils/attachmentOwnership'
+import { getArchivedLogSheet } from '@/services/storage/logSheetArchive'
 import { isFormSubmissionOutboundOwnedByUser } from '@/services/storage/formSubmissions'
 import {
   isAttachmentIdTaken,
@@ -91,6 +96,7 @@ async function ownWork(
 ): Promise<LocalAttachment[]> {
   if (rows.length === 0) return []
   const sheets = new Map<string, LogSheet | undefined>()
+  const archives = new Map<string, LogSheet | undefined>()
   const forms = new Map<string, LocalFormSubmission | undefined>()
   const out: LocalAttachment[] = []
   for (const row of rows) {
@@ -109,7 +115,17 @@ async function ownWork(
     }
     const sheet = sheets.get(row.logSheetLocalId)
     if (sheet ? isAttachmentUploadableByUser(sheet, userId, row)
-      : row.logSheetServerId && userId && row.createdByUserId === userId) out.push(row)
+      : row.logSheetServerId && userId && row.createdByUserId === userId) {
+      out.push(row)
+      continue
+    }
+    // The live row says the round is somebody else's now; the archive may still say this file is
+    // this operator's void evidence (see `isArchivedVoidEvidence`).
+    if (row.logSheetServerId && userId) {
+      const key = toIdString(row.logSheetServerId)
+      if (!archives.has(key)) archives.set(key, await getArchivedLogSheet(key, userId))
+      if (isArchivedVoidEvidence(archives.get(key), userId, row)) out.push(row)
+    }
   }
   return out
 }
@@ -338,8 +354,12 @@ type UploadOutcome = 'uploaded' | 'failed' | 'aborted'
  */
 async function isRefusedVoidEvidence(attachment: LocalAttachment, err: unknown): Promise<boolean> {
   if (!(err instanceof ApiError) || err.status !== 403) return false
-  if (!attachment.logSheetLocalId) return false
-  return isVoidedSubmission(await getLogSheet(attachment.logSheetLocalId))
+  if (attachment.logSheetLocalId && isVoidedSubmission(await getLogSheet(attachment.logSheetLocalId))) return true
+  // The same final answer when the void lives in this operator's archive.
+  const userId = await getSessionUserId()
+  if (!userId || !attachment.logSheetServerId) return false
+  return isArchivedVoidEvidence(
+    await getArchivedLogSheet(toIdString(attachment.logSheetServerId), userId), userId, attachment)
 }
 
 /**

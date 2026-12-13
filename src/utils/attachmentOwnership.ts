@@ -1,6 +1,7 @@
 import { isRevokedAssignment, isSupersededSyncError } from '@/utils/logSheetStatus'
 import { resolveLocalWorkOwner } from '@/utils/logSheetLocalData'
-import { isAttachmentOwnedByUser } from '@/services/storage/attachments'
+import { attachmentIdsOf, isAttachmentOwnedByUser } from '@/services/storage/attachments'
+import { toIdString } from '@/utils/ids'
 import type { LocalAttachment, LogSheet } from '@/types'
 
 /**
@@ -105,4 +106,35 @@ export function isVoidedSubmission(
 ): boolean {
   if (!sheet || sheet.status !== 'submitted' || sheet.syncStatus !== 'failed') return false
   return sheet.lastSubmitOutcome === 'SUPERSEDED' || sheet.lastSubmitOutcome === 'CANCELLED'
+}
+
+/**
+ * Whether this operator's **archived** copy of a round is a void that names this file — the case
+ * the live-row check above cannot see.
+ *
+ * When the round reaches the device as completed by the person it was reassigned to, the merge
+ * moves this operator's work into `logSheetUserArchives` and releases the live row
+ * (`localOwnerUserId` cleared), so `resolveLocalWorkOwner(live)` is the new assignee. The void is
+ * on the archive (`lastSubmitOutcome` SUPERSEDED / CANCELLED once the server answered), and its
+ * photographs used to stay on the device for ever: counted as pending — «در صف ارسال» — and never
+ * offered to the upload, while the panel's void review said «با سینک بعدی دستگاه اپراتور ارسال
+ * می‌شود» (found on sheet 408, 2026-12-13).
+ *
+ * The file must be this operator's and named by the archive under the same asset (or the round's
+ * own answers when it has no asset) and field — the server checks exactly that before it accepts
+ * the file as the void's evidence (backend V15, `AttachmentService.voidNaming`), so a file this
+ * predicate lets through is one the server can take.
+ */
+export function isArchivedVoidEvidence(
+  archived: LogSheet | undefined,
+  userId: string | null,
+  attachment: Pick<LocalAttachment, 'id' | 'assetId' | 'fieldKey' | 'createdByUserId'>
+): boolean {
+  if (!userId || !archived || !isVoidedSubmission(archived)) return false
+  if (!isAttachmentOwnedByUser(attachment, userId)) return false
+  if (resolveLocalWorkOwner(archived) !== userId) return false
+  const answers = attachment.assetId == null || attachment.assetId === ''
+    ? archived.sheetFormData
+    : archived.entries?.find(e => toIdString(e.assetId) === toIdString(attachment.assetId))?.formData
+  return attachmentIdsOf(answers?.[attachment.fieldKey]).includes(attachment.id)
 }

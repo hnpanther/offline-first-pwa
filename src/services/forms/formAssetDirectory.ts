@@ -4,8 +4,8 @@ import { db } from '@/services/storage/db'
 import { normalizeForSearch } from '@/utils/persianSearch'
 
 /**
- * Pages one directory may take: 2,000 × 100 = 200,000 assets, the largest plant the design is
- * sized for. The server's cursor already has to move forward; this bounds a server that keeps
+ * Pages one directory may take: 2,000 pages, 200,000 assets even at a server's old 100 a page —
+ * the largest plant the design is sized for (500 a page since 2026-12-13). The server's cursor already has to move forward; this bounds a server that keeps
  * answering `hasMore` (issue P-13). Exceeding it keeps the previous complete copy.
  */
 export const MAX_DIRECTORY_PAGES = 2000

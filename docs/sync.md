@@ -475,8 +475,16 @@ closed until that form's own lists are on the device. Sign-out deletes those cop
 stores — and deletes the `requiredFormLookups` key. Drafts, queued finals and signature bytes
 stay.
 
-**Asset directory:** after that lookup pass, `pullAssetDirectories` reads cached form
-definitions and downloads a directory only for an asset field whose capture is `OFFLINE`.
+**Asset directory:** after that lookup pass **and after the inbox is published** (since
+2026-12-13), `pullDirectoriesInBackground` starts `pullAssetDirectories`, which reads cached form
+definitions and downloads a directory only for an asset field whose capture is `OFFLINE`. The
+inbox does not wait for it: a unit's hierarchy can be thousands of assets, sign-out clears the
+directory, and every sign-in used to show no round until all of it had arrived (k.sadeghi on the
+backend's test plant: 7,316 assets, 74 sequential pages). One download runs per session; a refresh
+while it runs joins it, and one for an older session fails its own scope check. A form's asset
+field says when its directory has not arrived yet, and a directory is stored only once complete.
+Each page asks for `ASSET_DIRECTORY_PAGE_SIZE` (500) assets; a server from before 2026-12-13
+answers 100 and the cursor carries on.
 It is a separate request (`GET /api/forms/{id}/fields/{key}/assets`) and a separate Dexie
 store (`formAssetDirectory`, version 6). When the author included definitions, each page's
 parameter briefs are kept on that row, keyed by class id (no schema version change).
@@ -488,8 +496,8 @@ use the directory at once. A network that is not the site server must not hide i
 `GET /api/lookups/{code}/items` and it does not call `syncRequiredLookups`. A failure is
 logged and swallowed, **per field** (issue P-13). A field whose download fails keeps its last
 complete copy, and the other fields still refresh. Only a session change or an abort stops
-the whole pass. A directory may take at most `MAX_DIRECTORY_PAGES` (2,000 pages of 100, which
-is 200,000 assets). A server that keeps answering `hasMore` past that keeps the previous copy.
+the whole pass. A directory may take at most `MAX_DIRECTORY_PAGES` (2,000 pages, which is
+200,000 assets even at an older server's 100 a page). A server that keeps answering `hasMore` past that keeps the previous copy.
 Offline search folds text with `utils/persianSearch`, the same as every other search on the
 tablet: «ي/ی», «ك/ک», ZWNJ, harakat, and Persian or Arabic-Indic digits. The folded text is built
 once per directory revision. It is not read from IndexedDB on each keystroke, because the row
@@ -755,6 +763,14 @@ answer saying neither leaves both as they were (`keptFieldsOf`, `isRefusalHeldBy
 > device keeps its copy, so a supervisor can
 > un-void it and nothing is lost to a timing problem. See `docs/log-sheets.md` in the backend
 > repository.
+>
+> **The void may live in the archive** (S-06, 2026-12-13). When the round comes back completed by
+> the person it was reassigned to, the merge archives this operator's work and releases the live
+> row, so the live row is no longer theirs. The upload queue then asks the archive as well
+> (`isArchivedVoidEvidence`): this operator's archived copy, voided by the server, naming the file
+> under the same asset (or the round's own answers) and field — exactly what the server checks
+> before it takes the file as the void's evidence. Without it the photo stayed «در صف ارسال» on the
+> tablet for ever.
 
 **Archived sheets take a different path.** `parseArchivedLogSheetViewId` detects a sheet that
 was completed and archived, and `applyArchivedLogSheetOutcome` records the result against the

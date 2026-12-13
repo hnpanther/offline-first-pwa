@@ -37,6 +37,15 @@ export async function getArchivedLogSheetByViewId(
   return row?.sheet ?? null
 }
 
+/** This user's archived copy of one round, if the device holds one. */
+export async function getArchivedLogSheet(
+  serverId: string,
+  userId: string
+): Promise<LogSheet | undefined> {
+  const row = await db.logSheetUserArchives.get(archiveId(toIdString(serverId), userId))
+  return row?.sheet
+}
+
 export async function archiveLogSheetForUser(
   sheet: LogSheet,
   userId: string,
