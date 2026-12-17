@@ -52,3 +52,19 @@ describe('a calculated field on the fill form', () => {
     expect(html).toContain('محاسبه‌شده توسط سرور')
   })
 })
+
+describe('a calculated field beside its history', () => {
+  it('offers its open alarm and its previous reading, like a typed number', () => {
+    function WithAlarm() {
+      const { control } = useForm({ defaultValues: { Ampere: '23.5' } })
+      return createElement(DynamicClassForm, {
+        fields, control,
+        previousReadings: { Power_kW: '14.20 · ۱۴۰۵/۰۹/۲۵' },
+        alarmedFields: { Power_kW: 'WARNING' }
+      })
+    }
+    const html = renderToStaticMarkup(createElement(WithAlarm))
+    expect(html).toContain('data-parameter-alarm="WARNING"')
+    expect(html).toContain('آلارم باز و اطلاعات این پارامتر')
+  })
+})

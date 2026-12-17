@@ -671,6 +671,13 @@ export function DynamicClassForm({
                   storedValue={rawValue}
                   readOnlyValues={readOnlyValues}
                 />
+                <ParameterInfo
+                  readings={previousReadings}
+                  fieldKey={def.key}
+                  dataType={def.dataType}
+                  band={readOnlyBandText(def.dataType, def.validation)}
+                  alarm={alarmedFields?.[def.key]}
+                />
               </Box>
               </FieldHelp>
             )
@@ -804,7 +811,17 @@ export function DynamicClassForm({
         if (isCalculatedDataType(def.dataType)) {
           return (
             <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
-              <CalculatedFieldPreview def={def} siblings={sorted} control={control} fieldPrefix={fieldPrefix} />
+              <Box>
+                <CalculatedFieldPreview def={def} siblings={sorted} control={control} fieldPrefix={fieldPrefix} />
+                {/* The band too: a typed number has it in the hint under the field, this has none. */}
+                <ParameterInfo
+                  readings={previousReadings}
+                  fieldKey={def.key}
+                  dataType={def.dataType}
+                  band={readOnlyBandText(def.dataType, def.validation)}
+                  alarm={alarmedFields?.[def.key]}
+                />
+              </Box>
             </FieldHelp>
           )
         }

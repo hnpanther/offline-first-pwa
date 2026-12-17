@@ -604,6 +604,8 @@ export function readOnlyBandText(
   dataType: string | undefined,
   validation?: FieldValidation | Record<string, unknown>
 ): string | null {
+  // A calculated value (backend roadmap §64) is judged on number bands; it has no entry limit.
+  if (dataType === 'calculated') return validation == null ? null : validationSummaryFa(validation) || null
   if (!supportsSeverity(dataType) || validation == null) return null
   if (dataType === 'number') {
     const band = validationSummaryFa(validation)

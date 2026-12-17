@@ -977,6 +977,9 @@ must be 0.30) — and must agree with the server to the last digit: `calculation
 `CalculationArithmeticTest` fails when the two differ. Change both copies together. A calculated
 field never counts in `evaluateEntryCompletion` and never blocks `findFormSubmitBlockingIssues` /
 the round's blocking issues — counting it would leave a round that can never read as complete.
+Beside the box sits the same `ParameterInfo` a number has — the band (the box has no hint text),
+the last computed value as «قرائت قبلی», and the open-alarm mark, since alarm rules cover
+calculated parameters too.
 
 ### A server read taken before a delivery must not merge over it (issue S-08, 2026-12-17)
 A reader of the server — the inbox pull, `fetchAndApplyBundle`, the fill page's open-refresh —

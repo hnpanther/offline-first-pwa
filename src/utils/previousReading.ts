@@ -12,5 +12,6 @@ export function previousReadingText(
 }
 
 export function showsPreviousReading(dataType: string | null | undefined): boolean {
-  return dataType === 'number' || dataType === 'select' || dataType === 'multiselect'
+  // `calculated` (backend roadmap §64): the server sends the computed number of the last round.
+  return dataType === 'number' || dataType === 'select' || dataType === 'multiselect' || dataType === 'calculated'
 }
