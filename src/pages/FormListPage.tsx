@@ -198,7 +198,7 @@ export function FormListPage({ mode = 'active' }: { mode?: 'active' | 'history' 
                                       {cardTitle(row.formTitle)}
                                     </Typography>
                                     <Typography variant="caption" color="text.secondary">
-                                      {new Date(row.updatedAt).toLocaleString('fa-IR')}
+                                      {new Date(row.updatedAt).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran' })}
                                     </Typography>
                                     {row.serverId && (
                                       <Typography variant="caption" color="text.secondary" display="block">
@@ -250,7 +250,7 @@ export function FormListPage({ mode = 'active' }: { mode?: 'active' | 'history' 
                                   {cardTitle(row.formTitle)}
                                 </Typography>
                                 <Typography variant="caption" color="text.secondary">
-                                  {new Date(row.submittedAt ?? row.updatedAt).toLocaleString('fa-IR')}
+                                  {new Date(row.submittedAt ?? row.updatedAt).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran' })}
                                 </Typography>
                                 {row.serverId && (
                                   <Typography variant="caption" color="text.secondary" display="block">

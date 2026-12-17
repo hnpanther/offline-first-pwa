@@ -26,6 +26,8 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { useState, useEffect } from 'react'
 import { t } from '@/i18n'
 import { useAuth } from '@/hooks/useAuth'
+import { wipeInventory } from '@/services/sync/backlogReport'
+import { SignOutDialog, totalUnsent, type UnsentAtSignOut } from '@/components/layout/SignOutDialog'
 import { canFillForms, canManageNfcSerial, hasPlantWideScope } from '@/types/auth'
 
 const DRAWER_WIDTH = 240
@@ -51,6 +53,22 @@ export function Sidebar({ open, onClose }: SidebarProps) {
   const navigate = useNavigate()
   const location = useLocation()
   const { authSession, signOut } = useAuth()
+  const [unsentAtSignOut, setUnsentAtSignOut] = useState<UnsentAtSignOut | null>(null)
+  // Sign-out deletes nothing, but an operator leaving with work still on the device should know
+  // it is waiting (backend roadmap §62). Nothing waiting: straight out, as before.
+  const requestSignOut = async () => {
+    let inventory: UnsentAtSignOut | null = null
+    try {
+      inventory = await wipeInventory()
+    } catch {
+      inventory = null
+    }
+    if (inventory && totalUnsent(inventory) > 0) {
+      setUnsentAtSignOut(inventory)
+      return
+    }
+    await signOut()
+  }
   // Two separate questions that happened to have the same answer for the seeded roles.
   const showNfcInspect = canManageNfcSerial(authSession)
   const showSettings = hasPlantWideScope(authSession)
@@ -277,7 +295,7 @@ export function Sidebar({ open, onClose }: SidebarProps) {
                 {authSession.fullName || authSession.username}
               </Typography>
             </Box>
-            <ListItemButton onClick={() => void signOut()} sx={{ borderRadius: 1 }}>
+            <ListItemButton onClick={() => void requestSignOut()} sx={{ borderRadius: 1 }}>
               <ListItemIcon sx={{ minWidth: 40 }}><LogoutIcon color="error" /></ListItemIcon>
               <ListItemText
                 primary={t.auth.logout}
@@ -322,6 +340,14 @@ export function Sidebar({ open, onClose }: SidebarProps) {
       >
         {drawerContent}
       </Drawer>
+      <SignOutDialog
+        inventory={unsentAtSignOut}
+        onCancel={() => setUnsentAtSignOut(null)}
+        onConfirm={() => {
+          setUnsentAtSignOut(null)
+          void signOut()
+        }}
+      />
     </>
   )
 }

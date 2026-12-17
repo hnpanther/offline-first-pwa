@@ -101,7 +101,7 @@ export function Dashboard() {
 
   const formatTime = (ts: number | null) => {
     if (!ts) return '—'
-    return new Date(ts).toLocaleTimeString('fa-IR')
+    return new Date(ts).toLocaleTimeString('fa-IR', { timeZone: 'Asia/Tehran' })
   }
 
   return (

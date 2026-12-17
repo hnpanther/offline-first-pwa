@@ -19,7 +19,7 @@ function ownedBySessionUser(
  *    Cross-unit filing (reporter A → subject B) stays visible when either unit is
  *    accessible; a third unit on the same tablet must not see the row.
  * 3. **Plant-wide** — CAP:SCOPE_PLANT_WIDE skips the unit filter (still author-scoped
- *    on the personal list, matching mobile `GET /api/form-submissions`).
+ *    on the personal list, matching mobile `GET /api/form-submissions/changes`).
  *
  * Empty accessible set (pre-bootstrap / offline) keeps own rows visible so a draft
  * already on the device is not stranded by a missing unit cache.

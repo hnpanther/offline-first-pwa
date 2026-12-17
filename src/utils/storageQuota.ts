@@ -78,3 +78,44 @@ export async function getStorageStatus(
     return { low: false }
   }
 }
+
+/**
+ * What the device-check page says about persistence, and whether it is a warning.
+ *
+ * <p>**Inside the packaged app (APK) a `false` is not a warning.** Android System WebView does not
+ * implement the persistence grant at all — there is no way for the host app to approve it — so
+ * `persisted()` answers `false` on every tablet, for ever. Showing that as «the browser did not
+ * keep this app's storage» sent operators looking for a fault that does not exist. The data lives
+ * in the app's private storage: it goes when the app is uninstalled, when «Clear storage» is
+ * pressed in Android's settings, or if the device runs almost completely out of space — which is
+ * what the free-space half of the same check watches.
+ *
+ * <p>**In a browser it stays a warning** (issue P-09): Chrome grants persistence to an installed
+ * PWA and may refuse it to a tab, and an unpersisted origin is the first thing Chrome evicts when
+ * space runs short — undelivered rounds included.
+ *
+ * @param persisted the answer of `persisted()` / `persist()`; `null` when the browser cannot say
+ * @param nativeApp whether this is the packaged app (`isNativeApp()`)
+ */
+export function describeStoragePersistence(
+  persisted: boolean | null,
+  nativeApp: boolean
+): { warn: boolean; text: string } {
+  if (persisted === true) return { warn: false, text: ' · حافظه ماندگار است' }
+  if (persisted === null) return { warn: false, text: '' }
+  if (nativeApp) {
+    return {
+      warn: false,
+      text:
+        ' · برنامهٔ اندروید داده‌ها را در حافظهٔ خصوصی خودش نگه می‌دارد (گزینهٔ «ماندگار» مرورگر در' +
+        ' برنامه وجود ندارد و نبودنش خطا نیست). داده‌ها فقط با حذف برنامه، «پاک کردن داده‌ها» در' +
+        ' تنظیمات اندروید یا پر شدن کامل حافظهٔ دستگاه از بین می‌روند.'
+    }
+  }
+  return {
+    warn: true,
+    text:
+      ' — مرورگر حافظه‌ی این برنامه را «ماندگار» نکرده است: اگر فضای دستگاه کم شود، ممکن است همه‌ی' +
+      ' داده‌های آن، از جمله راندهای ارسال‌نشده، بی‌خبر پاک شوند. برنامه را به شکل نصب‌شده اجرا کنید.'
+  }
+}

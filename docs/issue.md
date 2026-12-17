@@ -388,6 +388,14 @@ index (the version bump the issue warns against alone).
   `isStoragePersisted()` (asks only, never requests) and, on `false`, shows a **warning** state —
   a new `warn` outcome beside ok/fail — saying the browser may evict everything, undelivered
   rounds included, and to run the installed app. `null` (the browser cannot say) is not a warning.
+  *Corrected (2026-12-17):* in the **Android app** (Capacitor) the warning was a false alarm on every
+  tablet. Android's WebView does not implement persistent storage, so `persist()` always answers
+  `false` there, while the app's data lives in its own private storage, which only uninstalling the
+  app or «پاک کردن داده‌ها» in Android's settings removes. `describeStoragePersistence`
+  (`utils/storageQuota.ts`) now shows that case as information rather than a warning. In a
+  **browser** the warning stays, and the page now also *requests* persistence (Chrome grants it to an
+  installed app or by its engagement heuristics, so the answer to a tab that is not installed may
+  still be «no»: install the app). **Tests:** four cases in `storageQuota.test.ts`.
 
 ---
 
@@ -1159,6 +1167,114 @@ page: status, `syncStatus`, `syncError`, `lastSubmitOutcome`, `serverId`, `serve
 final filing, which the page cannot edit; a draft still takes nothing but `syncConflict`, so an
 answer being typed is never overwritten. **Tests:** five cases in `formReadOnlyNotice.test.ts`.
 
+### S-08 — a delivered round read «قابل بازگشایی» in History until the page was reopened (Medium, fixed 2026-12-17)
+
+**Invariant 5.** An inbox pull read the server *before* the batch that delivered the round reached it,
+so its answer still said `IN_PROGRESS` with a due date in the future. `markLogSheetDelivered` then set
+the round synced and `SUBMITTED`, and the pull's merge, committed a moment later, wrote `IN_PROGRESS`
+back (`serverSheetMetadataPatch`, `mergeAssignedBundle`). A synced round that is `IN_PROGRESS` is
+exactly what `isReopenedAfterSync` calls a reopened round, so History offered «بازگشایی شده — قابل
+ادامه» on a round the server held as submitted. The post-submit pull did not repair it: the in-flight
+pull was deduplicated, so the stale answer was reused. Leaving the page and coming back ran a fresh
+pull, which is why it «fixed itself».
+
+**Fix.** `services/sync/deliveryOrder.ts` keeps an in-memory sequence. A reader of the server takes a
+mark *before* it asks (`markBeforeServerRead`); a delivery records the sequence for its round
+(`noteRoundDelivered`, from `markLogSheetDelivered`); a merge skips a round delivered after its mark
+(`deliveredAfterRead`) — the inbox merge, the single-bundle refresh and the fill page's open-refresh.
+A sequence and not a clock, because the device clock may move. A read with no mark behaves as before,
+and a real reopen, read after the delivery, still shows as reopened. **Tests:** four cases in
+`deliveryOrder.test.ts`, two of which fail without the delivery note.
+
+### S-09 — a full device showed the browser's own message (Low, fixed 2026-12-17)
+
+**Invariant 4.** An IndexedDB write refused for lack of space surfaced as `QuotaExceededError` or
+Dexie's wrapper of it, in English, on the fill pages. `utils/storageError.ts` recognises the error
+(the name, Firefox's `NS_ERROR_DOM_QUOTA_REACHED`, the legacy codes 22 and 1014, and a wrapped
+`inner` or `cause`) and words it in Persian: the device's space is full, and **do not clear the
+app's data**, because that would delete what has not been sent. Used on every save path of the round
+and form pages, the attachment field and the round list. **Tests:** `storageError.test.ts` (5).
+
+### S-10 — a manual sign-out did not say what was still unsent (Low, fixed 2026-12-17)
+
+**Invariant 6.** Nothing is lost at sign-out — the work stays on the device and is sent at that
+operator's next sign-in — but an operator handing the tablet over had no way to know it. The sidebar's
+sign-out now counts what is unsent (rounds and archives, forms, files, NFC reports — the same
+`wipeInventory` the wipe report uses) and, if anything is, asks first in «خروج با کارهای
+ارسال‌نشده», saying how much and that signing out deletes nothing. **Tests:** `SignOutDialog.test.ts` (3).
+
+### S-11 — a form's final submit had no confirmation (Low, fixed 2026-12-17)
+
+A final submit cannot be undone by the operator — only a supervisor's reopen makes the filing
+editable again — but one tap sent it. The form page now validates first, exactly as before, and only
+then asks in «ارسال نهایی فرم» (`components/forms/FinalSubmitDialog.tsx`), which also says that an
+offline submit goes out at the next connection. The submit itself re-validates after the
+confirmation, so an answer changed behind the dialog is still checked.
+
+### S-12 — deleting an asset deleted the field data recorded against it (High, data loss; fixed in the backend 2026-12-17)
+
+**Invariant 1, server half.** Four tables recorded against an asset reference it `ON DELETE CASCADE`:
+form readings (`form_parameter_readings`), alarms, asset condition events and maintenance needs.
+The master-data delete refused an asset that rounds or status requests named, but not one these
+named, so deleting it silently removed the readings and history with it. `AssetFieldRecords.existFor`
+now joins the guard; the panel tells the administrator to deactivate the asset instead. **Tests:**
+`MasterDataDeleteIntegrationTest.anAssetWithARecordFromFieldDataIsNotDeletedWithIt`,
+`MasterDataDeleteServiceTest.anAssetWithFormReadingsOrAlarmsIsKept`.
+
+### S-13 — a reported state of a request to another system could be overwritten (Medium, fixed in the backend 2026-12-17)
+
+**Invariant 3.** The delivery recorded the receiver's answer to the POST in a transaction that read
+the request, checked `QUEUED` and saved; the receiver could report `COMPLETED` through the
+integration API in between, and the save then put `ACCEPTED` over it. Both writes — and a resend —
+now lock the request row first, request before need (backend AGENTS.md #301). The same review
+refused a resend once the need is closed, as a press is.
+
+### S-14 — a line-group cell holding `</script>` emptied the group in the panel (Medium, fixed in the backend 2026-12-17)
+
+**Invariant 5, panel side.** The panel prints a filing's line rows as JSON in a
+`<script type="application/json">` block through `th:utext`. A cell an operator typed with
+`</script>` in it ended the block, the editor read a cut-off array and showed the group empty, and
+the next supervisor save would have stored it empty. `FieldValidationViewHelper.writeJson` now
+escapes `<`, `>` and `&` (backend AGENTS.md #300, `FieldValidationViewHelperJsonTest`).
+
+### S-15 — an offline round submit said «ارسال شد» (Low, fixed 2026-12-17)
+
+**Invariant 6, found live.** The round page's own status read «تکمیل شده — در انتظار ارسال», but the
+message under it, on the offline branch of `handleSubmit` (`LogSheetFillPage.tsx`), said «Log Sheet
+با موفقیت ارسال شد و در صف همگام‌سازی قرار گرفت» — the round wording S-05 had already fixed for
+forms. It now says the round is recorded and waiting on this device, and goes out when the server is
+reachable. Checked live after the fix.
+
+### S-16 — the same moment showed two different times (Low, fixed 2026-12-17)
+
+**Found live.** `formatDate.ts` pins `Asia/Tehran`; the round identity line, the round list, the form
+list and the dashboard's clock used the device's zone. On a tablet whose zone was never set — common
+on an Android tablet that never sees the internet — one submit read ۷:۱۷ on the round's page and
+۴:۴۷ in History. All five now format in `Asia/Tehran` (`formatJalaliDateTime`, or the zone passed
+explicitly). Checked live in a browser running in another zone.
+
+### Verification on 2026-12-17
+
+**Live, browser only** — the production build behind the same switchable proxy (502 when «down»),
+backend on the test database `logsheet_perf`, the browser enrolled as a device:
+
+- **A round of four assets** filled with the server down; a reload kept 3/4 answers; the final submit
+  showed its confirmation and «تکمیل شده — در انتظار ارسال». With the server back it was delivered in
+  **~5 s**, `SUBMITTED` with exactly the values typed. History showed «ارسال شده» at once (S-08).
+- **A form filing** with a line row holding `</script>&<b>`, a photo and a signature, all offline.
+  Equipment search answered from the offline directory; a reload kept every answer, the photo and the
+  signature, with no «changed after signing» (**S-04 re-run live: pass**). The new «ارسال نهایی فرم»
+  dialog appeared; «انصراف» left the draft editable; the confirmed submit read «در انتظار ارسال». The
+  sign-out dialog counted «1 فرم، 2 فایل پیوست». With the server back the filing arrived `SUBMITTED`
+  with both files and raised its maintenance need. Reopened in the panel, the line block was escaped
+  and the editor showed the row exactly as typed (**S-14 live: pass**).
+- **Device check**, browser tab not installed: persistence refused, so the warning stays — as designed.
+- **Asset delete** in the panel of an asset named only by two maintenance needs: refused with the
+  Persian message, asset and needs kept (**S-12 live: pass**).
+- Found S-15 and S-16, both fixed and re-checked live.
+
+Not covered: the APK and a real Android tablet (the native storage text included).
+
 ### Verification on 2026-12-12
 
 **Live disconnect test — browser only, not yet the APK or a real tablet.** The production build
@@ -1185,4 +1301,4 @@ clock, two tablets, a reassignment offline, sign-out and update with unsent work
 definition changed mid-draft all have a test. Two low gaps, not yet issues of their own: a failed
 IndexedDB write for lack of space shows the browser's own message, which nothing words as «فضای
 دستگاه پر است»; and a manual sign-out does not say how much is still unsent (nothing is lost — it
-is sent at that operator's next sign-in).
+is sent at that operator's next sign-in). *Both closed on 2026-12-17: S-09 and S-10.*

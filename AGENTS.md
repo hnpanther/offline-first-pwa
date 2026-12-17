@@ -430,7 +430,7 @@ src/
       formDraftSync.ts      POST /api/forms/drafts — never writes submit fields
       formSubmitSync.ts     form media while DRAFT, then POST /api/forms/submit
       formCatalogSync.ts    GET /api/forms
-      formHistorySync.ts    GET /api/form-submissions — terminal rows only
+      formHistorySync.ts    GET /api/form-submissions/changes — paged, terminal rows only
       cleanupFormSubmissions.ts  same deviceRetention windows as rounds
       index.ts              SyncManager singleton
     auth/sessionContext.ts  shared tablet isolation
@@ -482,7 +482,8 @@ the server row is still `DRAFT`, then `POST /api/forms/submit`. Submitting first
 signature row or clear its ids. This lane must not reorder log-sheet batch vs log-sheet
 attachment upload, and a transport failure in it must not skip either.
 
-**Form history and the title on screen.** `GET /api/form-submissions` merges submitted,
+**Form history and the title on screen.** `GET /api/form-submissions/changes`, one page of the
+caller's history at a time, merges submitted,
 approved and voided filings for `/forms/history` (سوابق فرم‌ها). A draft with unsynced edits,
 and a final the server has not accepted, are not overwritten. Cards and the fill heading use
 `persianFormTitle`: the Persian segment only, no code and no English. An English-only title
@@ -576,7 +577,7 @@ Types and functions: **`src/services/api/index.ts`**.
 | `GET /api/forms` | Fillable ad-hoc form catalog (carrier 3) |
 | `POST /api/forms/drafts` | Upsert an open form draft — never completes it |
 | `POST /api/forms/submit` | Immutable final submit, after that form's media is on the server |
-| `GET /api/form-submissions` | The caller's own filings, for سوابق فرم‌ها |
+| `GET /api/form-submissions/changes` | The caller's own filings, a page at a time, for سوابق فرم‌ها. The full array at `GET /api/form-submissions` was removed by the backend on 2026-12-17 (410 `CLIENT_UPGRADE_REQUIRED`) — never call it |
 | `GET /api/asset-entries/nfc/{nfcTagId}` | Admin NFC inspect page — online asset lookup |
 | `POST /api/asset-entries/{id}/nfc-serial` | Admin NFC inspect page — bind scanned chip UID to an asset |
 
@@ -966,6 +967,31 @@ The other three outcomes stay supervisor territory, and `SUPERSEDED` / `EXPIRED`
 `REVOKED` / `REASSIGNED` remain non-recoverable exactly as before.
 
 ## Recently hardened (do not undo)
+
+### A server read taken before a delivery must not merge over it (issue S-08, 2026-12-17)
+A reader of the server — the inbox pull, `fetchAndApplyBundle`, the fill page's open-refresh —
+takes `markBeforeServerRead()` **before** it sends the request and passes it to the merge as
+`readMark`; `markLogSheetDelivered` calls `noteRoundDelivered(serverId)`
+(`services/sync/deliveryOrder.ts`). A merge then leaves alone a round delivered after its read.
+Taking the mark after the `await`, or dropping it from a new caller, brings back a delivered
+round labelled «بازگشایی شده — قابل ادامه» until the next pull. Never replace the sequence with
+`Date.now()`: the device clock may move between the two. `deliveryOrder.test.ts` fails without it.
+
+### Errors shown to the operator go through `errorMessageFa` (issue S-09, 2026-12-17)
+`err instanceof Error ? err.message : '…'` shows a full device as the browser's English
+`QuotaExceededError`, and an operator told «storage» may clear the app's data — deleting what is
+unsent. `utils/storageError.ts`'s `errorMessageFa(err, fallback)` words that case and passes every
+other error through unchanged; use it on any new save path.
+
+### Every displayed time is Asia/Tehran (issue S-16, 2026-12-17)
+Format a timestamp with `utils/formatDate.ts` or pass `timeZone: 'Asia/Tehran'`; a bare
+`toLocaleString('fa-IR')` uses the device's zone, which an offline Android tablet may never have
+had set, and the same submit then shows two different times on two screens.
+
+### The storage check does not warn in the Android app (2026-12-17)
+Android's WebView never grants `navigator.storage.persist()`; the app's data is in its private
+storage. `describeStoragePersistence(persisted, isNativeApp())` decides the wording; do not turn
+the native `false` back into a warning, and do not *request* persistence there (it is only read).
 
 ### A server code looked up in a label map uses `hasOwnProperty`, never `in` (asset card, 2026-12-07)
 `'toString' in CRITICALITY_LABELS` is `true`: `in` walks the prototype, so a value the server sends

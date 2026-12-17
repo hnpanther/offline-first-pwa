@@ -20,7 +20,7 @@ step fails.
   GET /api/log-sheets/inbox                  2. POST /api/forms/drafts
   GET /api/log-sheets/{id}/bundle                best-effort; log sheets do not wait
   GET /api/forms                             3. POST /api/log-sheets/batch
-  GET /api/form-submissions                  4. POST /api/nfc-fault-reports/batch
+  GET /api/form-submissions/changes          4. POST /api/nfc-fault-reports/batch
                                              5. POST /api/attachments
                                                 this form's files, while the row is DRAFT
                                              6. POST /api/forms/submit
@@ -991,7 +991,20 @@ the pull.
 > once the row already knows it was `CANCELLED`, from opening the sheet online or from a
 > `CANCELLED` submit outcome, a later pull must not talk it back down to a guess.
 
-Regression tests: [`logSheetLifecycle.test.ts`](../src/services/sync/logSheetLifecycle.test.ts).
+**A read older than a delivery does not undo it (issue S-08).** A pull can ask the server, and
+the batch that delivers a round can reach the server, in either order: when the answer was read
+first it still says `IN_PROGRESS`, and merging it after `markLogSheetDelivered` would turn the
+round into a synced `IN_PROGRESS` row — a «reopened» round to `isReopenedAfterSync`.
+`services/sync/deliveryOrder.ts` orders them without a clock: every reader takes a mark *before*
+it asks (`markBeforeServerRead`), every delivery records the sequence for its round
+(`noteRoundDelivered`), and a merge skips a round delivered after its own mark
+(`deliveredAfterRead`). The inbox pull (`useInboxSync`), `fetchAndApplyBundle` and the fill page's
+open-refresh pass their mark; a caller with none merges as before. The sequence lives in memory, per
+page: a delivery made by another tab is not seen, which is the same reach as the batch itself.
+A supervisor's real reopen is read after the delivery, so it still lands.
+
+Regression tests: [`logSheetLifecycle.test.ts`](../src/services/sync/logSheetLifecycle.test.ts),
+[`deliveryOrder.test.ts`](../src/services/sync/deliveryOrder.test.ts).
 
 ---
 
@@ -1167,6 +1180,29 @@ belongs here, with its condition, or it is a finding.
 There is no other delete. Three unguarded deletes with no caller — `deleteLogSheet` /
 `removeLogSheet`, `deleteFormSubmission` and `deleteAttachmentsForLogSheet` — were removed on
 2026-12-12 (issue S-02); clearing a round by hand is backend roadmap §42, still undecided.
+
+### What the server deletes (backend roadmap §62, the server half — 2026-12-17)
+
+Read from the backend's code and its foreign keys (every `ON DELETE CASCADE` in `docs/schema.md`'s
+appendix). Once the server holds operator work, these are the only paths that remove it:
+
+| Store (backend) | Path | Deletes only when |
+|---|---|---|
+| `log_sheets`, `log_sheet_entries`, revisions, void submissions, `log_sheet_action_log` | — | **never.** No code path deletes a round; every table that hangs off one by `ON DELETE CASCADE` is therefore never cascaded either. A round leaves the record only by being `CANCELLED` or `EXPIRED`, which keeps its rows |
+| `attachments` of a round, and the file | `DELETE /api/attachments/{id}` (`AttachmentService.delete`) | the caller may write the round (its holder, or `LOGSHEET_COMPLETE_WEB_ANY`), the file is not a void's evidence (V15), and the round is not `APPROVED`. **Deliberately allowed on a `SUBMITTED` round and for a file a reading still names** (`AttachmentApiIntegrationTest.everyOtherStatusStillAllowsDeletion`, `aReferenceLeftDanglingByADeleteDoesNotWedgeTheField`): a refusal there would wedge the tablet's delete queue. The tablet itself never asks once its copy of the round is delivered (`drainPendingDeletes`). The file goes only after the row's transaction commits (B-05) |
+| `attachments` of a round, and the file | reclaim (`AttachmentService.reviewExpiredAttachment`, from the sweep) | the row was a leftover replaced by a newer capture **and** nothing names it — not the reading, not a revision, not a void submission — re-checked under the round's lock after `app.attachments.reclaim-grace-days` (7) |
+| a stored file with no row | `AttachmentSweepService` | no row names it and it is older than `app.attachments.sweep.grace-hours` (24) — an upload whose row never committed, or a file whose row was deleted above |
+| `attachments` of a filing | `DELETE /api/attachments/forms/{submissionId}/{id}` | the filing is a `DRAFT` the caller may edit, and `expectedUpdatedAt` matches when the tablet sends it (409 otherwise) |
+| `form_submissions` (and, by cascade, its revisions, action log, attachment rows and `form_parameter_readings`) | `FormSubmissionService` discard | a `DRAFT`, discarded by its own author, at the version they saw (or with the draft's own action id), **never reopened** — a filing with review history is never deleted |
+| `form_parameter_readings` | `FormParameterReadingService.replace` | a projection of a filing's lines, rebuilt from the filing itself; a retired pair is kept inactive for the alarm evaluation |
+| `nfc_fault_reports` | panel delete (`POST /nfc-fault-reports/{id}/delete`) | an administrator's explicit action under its own permission |
+| an asset's form readings, alarms, condition events (`ON DELETE CASCADE` from `asset_entries`) | asset delete (`MasterDataDeleteService`) | **since 2026-12-17, never while any exist**: an asset read only through forms had no log-sheet entry, passed the old guard, and its form readings, alarms and condition history went with it (backend `MasterDataDeleteIntegrationTest.anAssetWithARecordFromFieldDataIsNotDeletedWithIt`). An asset on any round, any status or activation history or any maintenance need is kept too; it is deactivated instead |
+| a user | `UserService` delete | every table of operator work names users `ON DELETE RESTRICT`, so a user who did anything cannot be deleted; only their sessions and form-history counters cascade |
+| everything | backups and restores | operator procedure, `docs/backup.md` |
+
+What is **not** operator work and is deleted freely: expired device challenges, evaluated alarm
+evaluation requests, import jobs and their files, reference-list import files, sessions. A
+reference list or item is deleted only while no answer or device names it (backend V23's guards).
 
 ### Three examples, on the default settings
 

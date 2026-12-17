@@ -1,4 +1,5 @@
 import { db } from '@/services/storage/db'
+import { deliveredAfterRead, markBeforeServerRead } from '@/services/sync/deliveryOrder'
 import { mapReferenceDocuments } from '@/utils/referenceDocuments'
 import { v4 as uuidv4 } from 'uuid'
 import { signatureBaselines } from '@/utils/signatureVerdict'
@@ -67,7 +68,19 @@ export class InvalidLogSheetBundleError extends Error {
   }
 }
 
-export async function applyLogSheetBundle(bundle: LogSheetBundleDto): Promise<LogSheet> {
+export interface ApplyLogSheetBundleOptions {
+  /**
+   * `markBeforeServerRead()` taken before the request that produced this bundle. When this
+   * page delivered the round after that, the bundle is older than the delivery and is not
+   * merged (`deliveryOrder.ts`). Absent: merged as before.
+   */
+  readMark?: number
+}
+
+export async function applyLogSheetBundle(
+  bundle: LogSheetBundleDto,
+  options?: ApplyLogSheetBundleOptions
+): Promise<LogSheet> {
   const issued = bundle.sheet.entrySchema
   if (issued && (issued.version !== 1 || !Array.isArray(issued.definitions) || !issued.byAsset ||
       !Object.values(issued.byAsset).every(i => Number.isInteger(i) && Array.isArray(issued.definitions[i])) ||
@@ -94,6 +107,11 @@ export async function applyLogSheetBundle(bundle: LogSheetBundleDto): Promise<Lo
   // record, since the batch-submit endpoint never gets a chance to see it. Leave it exactly
   // as the operator left it; the outbound sync queue resolves it on its own.
   if (existing && existing.status === 'submitted' && existing.syncStatus === 'pending') {
+    return existing
+  }
+  // Read from the server before this page delivered the round: it shows the round as it was
+  // before the delivery — still open — and merging it would label a delivered round as reopened.
+  if (existing && deliveredAfterRead(serverId, options?.readMark)) {
     return existing
   }
 
@@ -408,8 +426,9 @@ export function mergeValuesFromRow(
 }
 
 async function fetchAndApplyBundle(serverId: number | string): Promise<LogSheet> {
+  const readMark = markBeforeServerRead()
   const bundle = await fetchLogSheetBundle(serverId)
-  return applyLogSheetBundle(bundle)
+  return applyLogSheetBundle(bundle, { readMark })
 }
 
 function serverSheetMetadataPatch(
@@ -499,6 +518,8 @@ export interface MergeInboxOptions {
    * merge, while one bundle no longer holds every table for the whole inbox (issue P-11).
    */
   commit?: <T>(work: () => Promise<T>) => Promise<T>
+  /** `markBeforeServerRead()` taken before the inbox request; see `ApplyLogSheetBundleOptions`. */
+  readMark?: number
 }
 
 /** Provision local copies from inbox assigned bundles (always refresh server context). */
@@ -517,7 +538,7 @@ export async function mergeInboxIntoLocalSheets(
     // still assigned, and must not read as revoked below.
     assignedSheets.push(bundle.sheet)
     try {
-      await commit(() => mergeAssignedBundle(bundle, now))
+      await commit(() => mergeAssignedBundle(bundle, now, options?.readMark))
     } catch (err) {
       // One round the server described incompletely leaves its local copy as it was. Every
       // other round, the form catalogue and the lookup lease still refresh (issue P-11).
@@ -534,10 +555,13 @@ export async function mergeInboxIntoLocalSheets(
   return { skipped }
 }
 
-async function mergeAssignedBundle(bundle: LogSheetBundleDto, now: number): Promise<void> {
-  await applyLogSheetBundle(bundle)
-
+async function mergeAssignedBundle(bundle: LogSheetBundleDto, now: number, readMark?: number): Promise<void> {
   const serverId = toIdString(bundle.sheet.id)
+  // Both halves below write the bundle's status and deadline, so the older-than-delivery check
+  // has to stop the second half too, not only the bundle merge.
+  if (deliveredAfterRead(serverId, readMark)) return
+  await applyLogSheetBundle(bundle, { readMark })
+
   const local = await getLogSheetByServerId(serverId)
   if (!local) return
 

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   LOW_STORAGE_THRESHOLD_BYTES,
+  describeStoragePersistence,
   getStorageStatus,
   isStoragePersisted,
   requestPersistentStorage
@@ -119,5 +120,28 @@ describe('isStoragePersisted', () => {
       }
     })
     expect(await isStoragePersisted()).toBeNull()
+  })
+})
+
+describe('describeStoragePersistence', () => {
+  it('is not a warning inside the packaged app, where WebView never grants persistence', () => {
+    const note = describeStoragePersistence(false, true)
+    expect(note.warn).toBe(false)
+    expect(note.text).toContain('حافظهٔ خصوصی')
+  })
+
+  it('stays a warning in a browser that refused it', () => {
+    const note = describeStoragePersistence(false, false)
+    expect(note.warn).toBe(true)
+    expect(note.text).toContain('ماندگار')
+  })
+
+  it('says it is persistent when granted, in either shape', () => {
+    expect(describeStoragePersistence(true, false)).toEqual({ warn: false, text: ' · حافظه ماندگار است' })
+    expect(describeStoragePersistence(true, true).warn).toBe(false)
+  })
+
+  it('says nothing when the browser cannot tell', () => {
+    expect(describeStoragePersistence(null, false)).toEqual({ warn: false, text: '' })
   })
 })

@@ -19,6 +19,7 @@ import {
   type NfcFaultReportSubmitResult
 } from '@/services/api'
 import { toBatchPayload } from '@/services/sync/logSheetSync'
+import { noteRoundDelivered } from '@/services/sync/deliveryOrder'
 import { getOwnPendingAttachments, syncPendingAttachments } from '@/services/sync/attachmentSync'
 import { pushPendingLogSheetProgress } from '@/services/sync/progressSync'
 import { pushPendingFormDrafts } from '@/services/sync/formDraftSync'
@@ -427,6 +428,9 @@ class SyncManager {
       progressError: undefined
     })
     if (!serverId) return
+    // From here on, an inbox or bundle read that began before this moment describes the round as
+    // still open; `deliveryOrder.ts` keeps such a read from relabelling it as reopened.
+    noteRoundDelivered(serverId)
     // The sheet now exists on the server, so its attachments finally have somewhere to go. Until
     // this stamp lands the upload queue skips them by design.
     await bindAttachmentsToServerSheet(sheet.localId, serverId)

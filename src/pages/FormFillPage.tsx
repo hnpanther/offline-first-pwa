@@ -20,6 +20,7 @@ import { useForm } from 'react-hook-form'
 import { t } from '@/i18n'
 import { DynamicClassForm } from '@/components/forms/DynamicClassForm'
 import { DiscardDraftDialog } from '@/components/forms/DiscardDraftDialog'
+import { FinalSubmitDialog } from '@/components/forms/FinalSubmitDialog'
 import { lineParameterCatalogues } from '@/services/forms/formAssetDirectory'
 import { getFormDefinition } from '@/services/storage/formDefinitions'
 import {
@@ -59,6 +60,7 @@ import { hasPlantWideScope } from '@/types/auth'
 import type { CachedFormDefinition, LocalFormSubmission, OperationalUnit } from '@/types'
 import { ReferenceDocumentList } from '@/components/common/ReferenceDocumentList'
 import { formReadOnlyNotice, withDeliveryState } from '@/utils/formReadOnlyNotice'
+import { errorMessageFa } from '@/utils/storageError'
 
 type Mode = 'new' | 'edit'
 
@@ -73,6 +75,7 @@ export function FormFillPage() {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [discardOpen, setDiscardOpen] = useState(false)
+  const [finalConfirmOpen, setFinalConfirmOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [validationAttempt, setValidationAttempt] = useState<{ recordedAt: number; final: boolean } | null>(null)
   const [lineCatalogues, setLineCatalogues] = useState<Record<string, Record<string, LineParameterRule>> | undefined>()
@@ -223,7 +226,7 @@ export function FormFillPage() {
         await noteLookupGate(def.requiredLookups)
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'خطا در بارگذاری فرم')
+      setError(errorMessageFa(err, 'خطا در بارگذاری فرم'))
     } finally {
       if (version === generation.current) setLoading(false)
     }
@@ -336,7 +339,7 @@ export function FormFillPage() {
       setInfo(t.forms.draftSaved)
       void syncManager.pushFormDraftsNow()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'خطا در ذخیره پیش‌نویس')
+      setError(errorMessageFa(err, 'خطا در ذخیره پیش‌نویس'))
     } finally {
       setBusy(false)
     }
@@ -362,27 +365,53 @@ export function FormFillPage() {
       if (outcome === 'queued') void syncManager.pushFormDraftsNow()
       navigate('/forms')
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'خطا در لغو پیش‌نویس')
+      setError(errorMessageFa(err, 'خطا در لغو پیش‌نویس'))
     } finally {
       setBusy(false)
       setDiscardOpen(false)
     }
   }
 
-  const handleFinalSubmit = async () => {
+  /**
+   * The button: checks the filing first, so a missing answer is shown at once rather than after
+   * a confirmation, and only a filing that would be accepted is asked «are you sure?».
+   */
+  const requestFinalSubmit = async () => {
     setBusy(true)
     setError(null)
     setInfo(null)
     try {
-      const values = form.getValues()
-      const recordedAt = serverNow()
-      const catalogues = definition
-        ? await lineParameterCatalogues(definition.id, fields, values)
-        : undefined
-      setLineCatalogues(catalogues)
-      const issues = findFormSubmitBlockingIssues(fields, values, recordedAt, true, catalogues)
-      setValidationAttempt(issues.length ? { recordedAt, final: true } : null)
-      if (issues.length) return
+      if ((await checkFinalSubmit()).blocked) return
+      setFinalConfirmOpen(true)
+    } catch (err) {
+      setError(errorMessageFa(err, 'خطا در ارسال نهایی'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /** Validates the answers as they stand now; `blocked` when something must be fixed first. */
+  const checkFinalSubmit = async () => {
+    const values = form.getValues()
+    const recordedAt = serverNow()
+    const catalogues = definition
+      ? await lineParameterCatalogues(definition.id, fields, values)
+      : undefined
+    setLineCatalogues(catalogues)
+    const issues = findFormSubmitBlockingIssues(fields, values, recordedAt, true, catalogues)
+    setValidationAttempt(issues.length ? { recordedAt, final: true } : null)
+    return { blocked: issues.length > 0, values, recordedAt }
+  }
+
+  /** The dialog's confirm. Validates again: the time-bound rules are judged at this moment. */
+  const handleFinalSubmit = async () => {
+    setFinalConfirmOpen(false)
+    setBusy(true)
+    setError(null)
+    setInfo(null)
+    try {
+      const { blocked, values, recordedAt } = await checkFinalSubmit()
+      if (blocked) return
       const row = await ensureDraft(values, recordedAt)
       if (!row || row.syncConflict) return
       const finalised = await markFormSubmissionLocallyFinal(row.localId, values, recordedAt)
@@ -390,7 +419,7 @@ export function FormFillPage() {
       setInfo(t.forms.submittedLocal)
       void syncManager.sync()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'خطا در ارسال نهایی')
+      setError(errorMessageFa(err, 'خطا در ارسال نهایی'))
     } finally {
       setBusy(false)
     }
@@ -506,7 +535,7 @@ export function FormFillPage() {
                   setRemote(null)
                   setInfo(t.forms.draftSaved)
                   void syncManager.pushFormDraftsNow()
-                } catch (err) { setError(err instanceof Error ? err.message : 'ذخیره ممکن نشد.') }
+                } catch (err) { setError(errorMessageFa(err, 'ذخیره ممکن نشد.')) }
                 finally { setBusy(false) }
               }}>ذخیرهٔ پاسخ‌های دستگاه به‌جای این نسخهٔ سرور</Button>}
             </>
@@ -530,7 +559,7 @@ export function FormFillPage() {
               const corrected = await correctRejectedForm(submission.localId)
               if (corrected) { setSubmission(corrected); form.reset(corrected.formData) }
             } catch (err) {
-              setError(err instanceof Error ? err.message : 'خطا در بازکردن فرم برای اصلاح')
+              setError(errorMessageFa(err, 'خطا در بازکردن فرم برای اصلاح'))
             } finally { setBusy(false) }
           }}>اصلاح پاسخ‌ها</Button>
         }>{submission.syncError || 'ارسال فرم نیاز به اصلاح دارد.'}</Alert>
@@ -612,7 +641,7 @@ export function FormFillPage() {
             variant="contained"
             startIcon={<SendIcon />}
             disabled={busy || fillBlocked}
-            onClick={() => void handleFinalSubmit()}
+            onClick={() => void requestFinalSubmit()}
           >
             {busy ? t.forms.submitting : t.forms.submitFinal}
           </Button>
@@ -627,6 +656,12 @@ export function FormFillPage() {
           {error || (issues.length > 0 ? describeFormSubmitBlockingIssues(issues) : info)}
         </Alert>
       )}
+      <FinalSubmitDialog
+        open={finalConfirmOpen}
+        busy={busy}
+        onCancel={() => setFinalConfirmOpen(false)}
+        onConfirm={() => void handleFinalSubmit()}
+      />
       <DiscardDraftDialog
         open={discardOpen}
         busy={busy}

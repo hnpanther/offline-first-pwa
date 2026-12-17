@@ -1,8 +1,10 @@
 import { Typography, Box } from '@mui/material'
 import { t } from '@/i18n'
+import { formatJalaliDateTime } from '@/utils/formatDate'
 
-const formatDate = (ts: number) =>
-  new Date(ts).toLocaleString('fa-IR', { dateStyle: 'short', timeStyle: 'short' })
+// The plant's clock, not the device's zone (issue S-16): a tablet whose zone was never set showed
+// a round's times an hour or more away from the same times on the round's own page.
+const formatDate = (ts: number) => formatJalaliDateTime(ts)
 
 interface LogSheetIdentityMetaProps {
   serverId?: string | number | null

@@ -18,7 +18,13 @@ import MyLocationIcon from '@mui/icons-material/MyLocation'
 import StorageIcon from '@mui/icons-material/Storage'
 import { isNFCSupported, startNFCScan, stopNFCScan, resolveNfcTagId } from '@/services/nfc'
 import { decoderReport, qrScanSupport, startQrScan } from '@/services/scan/qrScanner'
-import { getStorageStatus, isStoragePersisted } from '@/utils/storageQuota'
+import {
+  describeStoragePersistence,
+  getStorageStatus,
+  isStoragePersisted,
+  requestPersistentStorage
+} from '@/utils/storageQuota'
+import { isNativeApp } from '@/services/device/nativeApp'
 import { currentUndeliveredBacklog } from '@/services/sync/backlogReport'
 import { t } from '@/i18n'
 
@@ -350,6 +356,12 @@ export function DeviceCheckPage() {
     )
   }
 
+  /** `persist()` in a browser; `null` when the browser has no such API, as `isStoragePersisted`. */
+  const requestPersistentStorageOrNull = async (): Promise<boolean | null> => {
+    if (typeof navigator === 'undefined' || !navigator.storage?.persist) return isStoragePersisted()
+    return requestPersistentStorage()
+  }
+
   const runStorage = async () => {
     setStorage({ state: 'running' })
     try {
@@ -365,19 +377,21 @@ export function DeviceCheckPage() {
       // runs before a tablet is wiped or retired, and a round whose readings exist only here is
       // exactly what must not be lost with it.
       const backlog = await currentUndeliveredBacklog()
-      const persisted = await isStoragePersisted()
+      // Asked again here rather than only read: start-up asked once, and a browser that refused a
+      // tab may grant the same origin once it has been installed. It never prompts in Chrome, and
+      // when already granted it only reads the grant.
+      const native = isNativeApp()
+      const persisted = native ? await isStoragePersisted() : await requestPersistentStorageOrNull()
+      const persistence = describeStoragePersistence(persisted, native)
       const detail =
         `مصرف‌شده: ${mb(status.usage)} مگابایت از ${mb(status.quota)} مگابایت` +
         ` · ${t.dashboard.undelivered}: ${backlog.count}` +
-        (persisted === true ? ' · حافظه ماندگار است' : '')
+        (persistence.warn ? '' : persistence.text)
       // Issue P-09: a browser that has not made this origin's storage persistent may evict all of
       // it under pressure, silently — readings not yet delivered included. Not a fault today, and
       // the one data-loss path this app cannot see coming, so it is said here rather than hidden.
-      const evictable =
-        persisted === false
-          ? ' — مرورگر حافظه‌ی این برنامه را «ماندگار» نکرده است: اگر فضای دستگاه کم شود، ممکن است همه‌ی' +
-            ' داده‌های آن، از جمله راندهای ارسال‌نشده، بی‌خبر پاک شوند. برنامه را به شکل نصب‌شده اجرا کنید.'
-          : ''
+      // The packaged app is not that case (`describeStoragePersistence`).
+      const evictable = persistence.warn ? persistence.text : ''
       if (status.low) {
         setStorage({ state: 'fail', detail: `${detail} — فضا رو به اتمام است؛ ضبط پیوست رد می‌شود.${evictable}` })
       } else if (evictable) {

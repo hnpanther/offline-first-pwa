@@ -46,6 +46,8 @@ import RestoreArchivedWorkDialog from '@/components/logsheets/RestoreArchivedWor
 import { parseArchivedLogSheetViewId } from '@/services/storage/logSheetArchive'
 import { buildRestorePlan, restoreArchivedEntries } from '@/services/storage/restoreArchivedWork'
 import type { RestorePlan, RestoreRefusal } from '@/services/storage/restoreArchivedWork'
+import { errorMessageFa } from '@/utils/storageError'
+import { formatJalaliDateTime } from '@/utils/formatDate'
 
 const PAGE_SIZE = 20
 
@@ -63,8 +65,8 @@ const RESTORE_REFUSALS: Record<RestoreRefusal, string> = {
   'sheet-not-editable': t.restoreArchived.refusalNotEditable
 }
 
-const formatDate = (ts: number) =>
-  new Date(ts).toLocaleString('fa-IR', { dateStyle: 'short', timeStyle: 'short' })
+// Asia/Tehran like every other time in the app (issue S-16), never the device's zone.
+const formatDate = (ts: number) => formatJalaliDateTime(ts)
 
 interface LogSheetListPageProps {
   mode: 'active' | 'history'
@@ -188,7 +190,7 @@ export function LogSheetListPage({ mode }: LogSheetListPageProps) {
         await refreshLocal()
         navigate(`/logsheets/${local.localId}`)
       } catch (err) {
-        setActionError(err instanceof Error ? err.message : 'خطا در باز کردن کار')
+        setActionError(errorMessageFa(err, 'خطا در باز کردن کار'))
       }
     },
     [navigate, refreshLocal, canUseServer]
@@ -212,7 +214,7 @@ export function LogSheetListPage({ mode }: LogSheetListPageProps) {
         await openSheet(bundle.sheet)
       }
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : t.inbox.claimFailed)
+      setActionError(errorMessageFa(err, t.inbox.claimFailed))
     } finally {
       setClaimingId(null)
     }
@@ -253,7 +255,7 @@ export function LogSheetListPage({ mode }: LogSheetListPageProps) {
       await refreshInbox()
       await refreshLocal()
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : t.inbox.releaseFailed)
+      setActionError(errorMessageFa(err, t.inbox.releaseFailed))
     } finally {
       setReleasingId(null)
     }
@@ -282,7 +284,7 @@ export function LogSheetListPage({ mode }: LogSheetListPageProps) {
       await refreshInbox()
       await refreshLocal()
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : t.inbox.assignFailed)
+      setActionError(errorMessageFa(err, t.inbox.assignFailed))
     } finally {
       setAssigning(false)
     }
@@ -326,7 +328,7 @@ export function LogSheetListPage({ mode }: LogSheetListPageProps) {
       await refreshLocal()
       navigate(`/logsheets/${liveLocalId}`)
     } catch (err) {
-      setActionError(err instanceof Error ? err.message : t.restoreArchived.failed)
+      setActionError(errorMessageFa(err, t.restoreArchived.failed))
     } finally {
       setRestoring(false)
     }

@@ -105,6 +105,7 @@ import { getFieldsForClass } from '@/services/storage/fieldDefinitions'
 import type { FieldDefinition } from '@/types/sync'
 import { t } from '@/i18n'
 import { applyLogSheetBundle } from '@/services/sync/logSheetSync'
+import { markBeforeServerRead } from '@/services/sync/deliveryOrder'
 import { fetchLogSheetBundle } from '@/services/api'
 import { syncManager } from '@/services/sync'
 import { isEffectivelyOffline, canReachServer } from '@/utils/connectivity'
@@ -114,6 +115,7 @@ import { toIdString } from '@/utils/ids'
 import type { LogSheet, AssetClass, LogSheetEntryData, NfcFaultReport } from '@/types'
 import { FONT_MONO } from '@/theme'
 import { clockOffsetMs, serverNow } from '@/services/clock/serverClock'
+import { errorMessageFa } from '@/utils/storageError'
 
 const formatDate = formatJalaliDateTime
 
@@ -726,8 +728,9 @@ export function LogSheetFillPage() {
           (sheet.status === 'draft' || isReopenedAfterSync(sheet))
         if (canRefreshBundle) {
           try {
+            const readMark = markBeforeServerRead()
             const bundle = await fetchLogSheetBundle(sheet.serverId!)
-            sheet = await applyLogSheetBundle(bundle)
+            sheet = await applyLogSheetBundle(bundle, { readMark })
           } catch {
             // Offline / server down — use cached bundle data.
           }
@@ -747,7 +750,7 @@ export function LogSheetFillPage() {
           await persistNfcMetadata(localId, entries)
         }
       } catch (err) {
-        setLoadError(err instanceof Error ? err.message : 'خطا در بارگذاری')
+        setLoadError(errorMessageFa(err, 'خطا در بارگذاری'))
       } finally {
         setLoading(false)
       }
@@ -983,7 +986,7 @@ export function LogSheetFillPage() {
       closeDialog()
       setSavedMessage('اطلاعات ذخیره شد')
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'خطا در ذخیره')
+      setSaveError(errorMessageFa(err, 'خطا در ذخیره'))
     }
   }
 
@@ -1025,7 +1028,7 @@ export function LogSheetFillPage() {
         void syncManager.pushProgressNow().then(() => refreshSheetFormDelivery(localId))
       }
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'خطا در ذخیره')
+      setSaveError(errorMessageFa(err, 'خطا در ذخیره'))
     }
   }
 
@@ -1076,7 +1079,7 @@ export function LogSheetFillPage() {
       setSavedMessage(t.logSheet.nfcFaultSubmitted)
       if (canUseServer) void syncManager.sync()
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'خطا در ثبت گزارش خرابی NFC')
+      setSaveError(errorMessageFa(err, 'خطا در ثبت گزارش خرابی NFC'))
     } finally {
       setFaultReportSubmitting(false)
     }
@@ -1137,10 +1140,12 @@ export function LogSheetFillPage() {
           setSavedMessage('Log Sheet در صف ارسال قرار گرفت')
         }
       } else {
-        setSavedMessage('Log Sheet با موفقیت ارسال شد و در صف همگام‌سازی قرار گرفت')
+        // Offline: nothing has left the device yet (issue S-15). «ارسال شد» here told an operator
+        // the server held a round that existed only on this tablet.
+        setSavedMessage('Log Sheet ثبت شد و روی همین دستگاه در انتظار ارسال است؛ با اتصال به سرور ارسال می‌شود.')
       }
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'خطا در ارسال')
+      setSaveError(errorMessageFa(err, 'خطا در ارسال'))
     } finally {
       setSaving(false)
     }
@@ -1165,7 +1170,7 @@ export function LogSheetFillPage() {
       setConfirmRevertOpen(false)
       setSavedMessage(t.logSheet.revertToDraftSuccess)
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'خطا در بازگشت به پیش‌نویس')
+      setSaveError(errorMessageFa(err, 'خطا در بازگشت به پیش‌نویس'))
     } finally {
       setSaving(false)
     }
@@ -1222,7 +1227,7 @@ export function LogSheetFillPage() {
       setNfcFaultReports(await getNfcFaultReportsForSheet(toIdString(logSheet.serverId)))
       setSavedMessage(t.logSheet.continueReopenedSuccess)
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : t.logSheet.continueReopenedFailed)
+      setSaveError(errorMessageFa(err, t.logSheet.continueReopenedFailed))
     } finally {
       setContinuing(false)
     }
@@ -1264,7 +1269,7 @@ export function LogSheetFillPage() {
         setSavedMessage(t.logSheet.recheckAssignmentRestored)
       }
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : 'خطا در بررسی انتساب')
+      setSaveError(errorMessageFa(err, 'خطا در بررسی انتساب'))
     } finally {
       setRechecking(false)
     }

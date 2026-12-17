@@ -4,6 +4,7 @@ import { requiredFromBundles, syncRequiredLookups } from '@/services/lookups/loo
 import { pullInbox } from '@/services/sync/pullInbox'
 import { ensureSessionUserId } from '@/services/auth/sessionContext'
 import { mergeInboxIntoLocalSheets } from '@/services/sync/logSheetSync'
+import { markBeforeServerRead } from '@/services/sync/deliveryOrder'
 import { syncManager } from '@/services/sync'
 import { pullBootstrapIfStale, waitForBootstrapInFlight } from '@/services/sync/pullBootstrap'
 import { pullFillableForms } from '@/services/sync/formCatalogSync'
@@ -66,11 +67,14 @@ export async function pullAndMergeInbox(setInbox: SetInbox): Promise<void> {
 let flight: { scope: PullScope; job: Promise<void> } | undefined
 
 async function refreshBoundInbox(scope: PullScope, setInbox: SetInbox): Promise<void> {
+  // Taken before the request: a round this page delivers while the request is out is not
+  // relabelled by the older answer (`deliveryOrder.ts`).
+  const readMark = markBeforeServerRead()
   const { assigned, assignedSheets, available, teamOpen, serverTime } = await pullInbox()
   // One session-checked transaction per round rather than one for the whole inbox (issue
   // P-11): an operator's save waits for one bundle, not all of them, and a round the server
   // described incompletely is skipped instead of stopping the pull.
-  await mergeInboxIntoLocalSheets(assigned, { commit: work => commitPull(scope, work) })
+  await mergeInboxIntoLocalSheets(assigned, { commit: work => commitPull(scope, work), readMark })
   await pullBootstrapIfStale(BOOTSTRAP_STALE_MS)
   await pullFillableForms(undefined, scope)
   await pullOwnFormHistory()

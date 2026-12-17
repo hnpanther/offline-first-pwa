@@ -54,6 +54,7 @@ import {
 } from '@/utils/mediaPermissions'
 import { t } from '@/i18n'
 import type { AttachmentKind, LocalAttachment } from '@/types'
+import { errorMessageFa } from '@/utils/storageError'
 
 
 /**
@@ -492,7 +493,7 @@ export function AttachmentFieldInput({
 
       await persistImage(blob, width, height)
     } catch (err) {
-      setError(err instanceof Error ? err.message : t.attachments.captureFailed)
+      setError(errorMessageFa(err, t.attachments.captureFailed))
     } finally {
       setBusy(false)
       if (fileInputRef.current) fileInputRef.current.value = ''
@@ -506,7 +507,7 @@ export function AttachmentFieldInput({
     try {
       await persistImage(result.blob, result.width, result.height)
     } catch (err) {
-      setError(err instanceof Error ? err.message : t.attachments.captureFailed)
+      setError(errorMessageFa(err, t.attachments.captureFailed))
     } finally {
       setBusy(false)
     }
@@ -566,7 +567,7 @@ export function AttachmentFieldInput({
       })
       setError(endReasonMessage(endedBy, maxDurationMs))
     } catch (err) {
-      setError(err instanceof Error ? err.message : t.attachments.captureFailed)
+      setError(errorMessageFa(err, t.attachments.captureFailed))
     } finally {
       setRecorder(null)
       setRecordingMs(0)
@@ -617,7 +618,7 @@ export function AttachmentFieldInput({
       // for different things next.
       setError(endReasonMessage(endedBy, maxDurationMs))
     } catch (err) {
-      setError(err instanceof Error ? err.message : t.attachments.captureFailed)
+      setError(errorMessageFa(err, t.attachments.captureFailed))
     } finally {
       setVideoRecorder(null)
       setRecordingMs(0)
