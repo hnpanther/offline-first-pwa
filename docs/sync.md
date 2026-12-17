@@ -803,6 +803,17 @@ hands the round to somebody else instead, the first operator's readings stay in 
 row and, on a shared tablet, in their local archive; the new holder starts from what the round
 holds. All of this was walked live on 2026-11-17 (backend issue.md B-02).
 
+**With a photo, walked again on 2026-12-17.** A reading and a photo filled with the server cut
+off, the final submit stored as «تکمیل شده — در انتظار ارسال», the deadline passed before the
+completion time, and the server back: the reading was refused and kept, the photo arrived as a live
+file that only the kept row names, and the round showed «خطا در ارسال — مهلت تکمیل این کار گذشته
+است». The supervisor extended it; on the next inbox pull the device re-sent on its own and the
+round became `SUBMITTED` with the reading and its one photo, which the operator's dialog then
+showed. Until a reading names it, the server keeps that photo out of the bundle and never adopts it
+into somebody else's reading after a handover (backend log-sheets.md «A photo whose reading was
+kept, not stored»). One cosmetic gap seen: an open fill page did not refresh its sync label until
+it was reopened.
+
 A `serverStatus` of `EXPIRED` overrides the stamps in both directions: the server said so, and
 the device does not argue with it except through the completion time above.
 

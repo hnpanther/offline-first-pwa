@@ -8,7 +8,7 @@ A tablet can open a downloaded round, record evidence and queue delivery while t
 |---|---|
 | `main.tsx`, `App.tsx` | Initialize the local database and service worker, start the UI and define routes. New pages enter through this routing layer. |
 | `pages` | Screen orchestration. `LogSheetFillPage` opens the issued entry form, `FormFillPage` edits an ad-hoc filing, `DeviceCheckPage` exposes device diagnostics. |
-| `components/layout`, `components/common`, `components/auth` | Shared navigation (`AppLayout`), sync/offline indicators (`SyncStatusBar`, `OfflineSessionNotice`) and route/enrolment controls. Server checks still decide actual access. |
+| `components/layout`, `components/common`, `components/auth` | Shared navigation (`AppLayout`, and `BackNavigationController`, which carries out the back button's decision from `services/navigation` — [apk.md §9a](apk.md#9a-the-back-button)), sync/offline indicators (`SyncStatusBar`, `OfflineSessionNotice`) and route/enrolment controls. Server checks still decide actual access. |
 | `components/forms` | Dynamic field rendering and capture. `DynamicFormField`, `LookupFieldInput` and `AttachmentFieldInput` display the pinned definition and invoke the appropriate store or device operation. |
 | `components/logsheet`, `components/logsheets` | Round-specific controls. The singular directory holds assignment, QR scan and sheet questions. The plural directory holds `RestoreArchivedWorkDialog` for per-asset recovery. |
 | `hooks`, `store` | React subscriptions and workflow hooks such as `useAuth`, `useInboxSync` and `useFieldDefinitions`. The Zustand store holds current session/UI state. Durable drafts belong in storage. |

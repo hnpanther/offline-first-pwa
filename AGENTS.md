@@ -968,6 +968,16 @@ The other three outcomes stay supervisor territory, and `SUPERSEDED` / `EXPIRED`
 
 ## Recently hardened (do not undo)
 
+### A calculated field is shown, never sent (backend roadmap §64, 2026-12-17)
+`CalculatedFieldPreview` registers nothing with react-hook-form, so no value is ever sent under a
+calculated key; the server discards one anyway and stamps `{type:'calculated', value, state}`.
+The preview is `utils/calculation.ts` — scaled `BigInt`, never `Number` arithmetic (0.1 + 0.2
+must be 0.30) — and must agree with the server to the last digit: `calculation.test.ts` runs
+`calculation-vectors.json`, a byte-for-byte copy of the backend's, and the backend's
+`CalculationArithmeticTest` fails when the two differ. Change both copies together. A calculated
+field never counts in `evaluateEntryCompletion` and never blocks `findFormSubmitBlockingIssues` /
+the round's blocking issues — counting it would leave a round that can never read as complete.
+
 ### A server read taken before a delivery must not merge over it (issue S-08, 2026-12-17)
 A reader of the server — the inbox pull, `fetchAndApplyBundle`, the fill page's open-refresh —
 takes `markBeforeServerRead()` **before** it sends the request and passes it to the merge as
@@ -1813,3 +1823,23 @@ therefore continues after the **newer** of the two last records, and `appendOcca
 kind and id whatever the page repeats. At one instant a round comes before a filing, so a tie picks
 the round. Keep the order in one place (`compareOccasions`), equal to the server's
 `AssetCardService.Occasion.NEWEST_FIRST`.
+
+### Back closes the top MUI overlay with Escape, and the APK asks the page (2026-12-17)
+
+`@capacitor/app` is not installed, so before `MainActivity` registered its own
+`OnBackPressedCallback` every press of Android's back button finished the activity. The callback
+asks `window.__mfdcsHandleBack()` and leaves the app on anything but `"handled"`. Keep that
+default: a page that has not loaded must never leave the button dead.
+
+Overlays are closed by dispatching Escape on the last open `.MuiModal-root` that is neither
+`MuiModal-hidden` nor `aria-hidden`, never by calling a component's setter. That way a dialog that
+withholds `onClose` while saving, or sets `disableEscapeKeyDown`, keeps its own rule. A new overlay
+that is not an MUI `Modal` is invisible to back.
+
+An asset form's «unsaved» is `utils/unsavedAnswers.ts`, a comparison with the stored answers, not
+`formState.isDirty`. Controllers that register their own defaults after `reset()` make `isDirty`
+true on a form nobody touched, which was measured live: every untouched asset form asked before
+closing. In the browser the guard entry copies React Router's state (`idx` included), so a pop
+onto it is a same-location move the router ignores. Hold `useNavigate` in a ref: it changes on
+every route, and an effect depending on it would rebuild `BackHistoryGuard` and lose count of its
+own pending pops. Rules: [docs/apk.md §9a](docs/apk.md#9a-the-back-button).

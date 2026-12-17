@@ -1047,6 +1047,61 @@ install banner appeared to operators who had installed the APK a minute earlier;
 
 ---
 
+## 9a. The back button
+
+Until 2026-12-17 every press of Android's back button closed the app — from a dialog, from the
+menu, from a half-filled form. `@capacitor/app` is not installed, and without it nothing in
+Capacitor listens for back, so `BridgeActivity` did the activity default and finished.
+
+The behaviour now, in the app and in the browser alike:
+
+| Where the operator is | Back |
+|---|---|
+| A dialog, the menu, a picker or any other MUI overlay is open | Closes the top one |
+| A page holds typed input that is not saved | Asks «تغییرات ذخیره‌نشده» ("unsaved changes"): «ماندن در صفحه» ("stay") or «خروج بدون ذخیره» ("leave without saving") |
+| An inner page | The previous page; opened directly, with nothing behind it, its parent (`parentPath`) |
+| Home (`/`) or the sign-in page | Leaves the app |
+
+**One decision, two ways in.** `services/navigation/backNavigation.ts` decides (`decideBack`) and
+`components/layout/BackNavigationController.tsx` carries it out.
+
+- **The app.** `MainActivity` registers an `OnBackPressedCallback` and asks the page through
+  `window.__mfdcsHandleBack()`. Only the answer `"handled"` keeps the app open; `"exit"`, a page
+  that has not loaded and a script error all fall through to Android's own back, which on
+  Android 12 and later moves the task to the background rather than destroying it. **A change to
+  `MainActivity` needs a new APK** (§10, «I changed something native»).
+- **A browser.** Back is history, and the page hears it only afterwards. While something needs
+  intercepting, `services/navigation/backHistoryGuard.ts` keeps one extra entry on top of history
+  at the same URL; back pops that entry, and the page decides. When nothing needs it any more the
+  entry is taken off again, so a dialog closed by its own button does not cost the operator an
+  extra press. A browser opened directly on an inner page gets the home page put underneath it
+  once, so back reaches home rather than closing the PWA. On the home page back is the browser's
+  own — a browser tab cannot close itself.
+
+**Overlays are closed with Escape.** The controller dispatches an Escape keydown on the topmost
+open `.MuiModal-root`, which is exactly what a keyboard does. So each dialog's own rule still
+holds: one that withholds `onClose` while it is saving stays open, and one with
+`disableEscapeKeyDown` is not dismissed by back either.
+
+**What counts as unsaved.**
+
+- A field form (`FormFillPage`): input typed since the last save. That is the moment the
+  editor's recovery row is written, and it is cleared by a save. A recovered input counts as
+  unsaved. «خروج بدون ذخیره» leaves the recovery row in place, so the next opening still offers
+  it back. The warning says the input *may* be lost for that reason.
+- The round's questions (`SheetQuestionsCard`): answers not yet saved by the card's button.
+- An asset's reading form (`AssetFillDialog`): back, Escape and a tap outside used to discard
+  typed values silently. They now ask «مقادیر ذخیره نشده‌اند» ("values not saved") when the
+  values on the form differ from the stored ones (`utils/unsavedAnswers.ts`). This is not
+  react-hook-form's `isDirty`, which reads an untouched form as dirty once its controls register
+  their own defaults. «انصراف» stays a deliberate discard and does not ask.
+
+**What it does not do.** Only back is guarded. A tap on a menu item or a link while a page has
+unsaved input navigates without asking: the app uses `BrowserRouter`, which has no navigation
+blocker, and the field form's recovery row already covers that case.
+
+---
+
 ## 10. What to rebuild, when
 
 The question this file exists for.

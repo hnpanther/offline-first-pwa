@@ -34,6 +34,7 @@ import EditIcon from '@mui/icons-material/Edit'
 import { useState, useEffect, useCallback, useRef, useMemo, type FormEvent, type MouseEvent } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
+import { hasUnsavedAnswers } from '@/utils/unsavedAnswers'
 import { v4 as uuidv4 } from 'uuid'
 import {
   getLogSheet,
@@ -216,8 +217,19 @@ function AssetFillDialog({
     handleSubmit,
     reset,
     watch,
+    getValues,
     formState: { errors, isSubmitting }
   } = useForm<Record<string, unknown>>({ defaultValues: {} })
+
+  // Back, Escape and a tap outside close this form — and closing discards what was typed. So
+  // with typed values they ask first. «انصراف» stays a deliberate discard and does not ask.
+  // Compared with the stored answers, not `isDirty` — see utils/unsavedAnswers.ts.
+  const [askDiscard, setAskDiscard] = useState(false)
+  const requestClose = () => {
+    if (!readOnly && hasUnsavedAnswers(getValues(), entry?.formData)) setAskDiscard(true)
+    else onClose()
+  }
+  useEffect(() => { if (!open) setAskDiscard(false) }, [open])
 
   // Deliberately keyed on the asset's identity, not on the `entry` object. `entry` is replaced
   // on every save, so depending on it would re-fetch the field definitions mid-round and reset
@@ -268,7 +280,19 @@ function AssetFillDialog({
   }
 
   return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" scroll="paper">
+    <Dialog open={open} onClose={isSubmitting ? undefined : requestClose} fullWidth maxWidth="sm" scroll="paper">
+      <Dialog open={askDiscard} onClose={() => setAskDiscard(false)} dir="rtl" maxWidth="xs" fullWidth>
+        <DialogTitle>مقادیر ذخیره نشده‌اند</DialogTitle>
+        <DialogContent>
+          <Typography variant="body2">
+            مقادیری که برای این تجهیز وارد کرده‌اید هنوز ذخیره نشده است. اگر فرم را ببندید، این مقادیر از بین می‌رود.
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button color="error" onClick={() => { setAskDiscard(false); onClose() }}>بستن بدون ذخیره</Button>
+          <Button variant="contained" autoFocus onClick={() => setAskDiscard(false)}>ادامهٔ ویرایش</Button>
+        </DialogActions>
+      </Dialog>
       {entry && (
         <>
           <DialogTitle

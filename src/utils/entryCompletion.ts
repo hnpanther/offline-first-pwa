@@ -21,7 +21,9 @@ export function evaluateEntryCompletion(
   entry: LogSheetEntryData,
   fieldDefs: FieldDefinition[]
 ): EntryCompletionState {
-  const activeDefs = fieldDefs.filter(d => !d.deleted)
+  // A calculated field (backend roadmap §64) is nothing the operator fills, so it never counts
+  // toward «x / y پر شده» — or a round would never read as complete on the tablet.
+  const activeDefs = fieldDefs.filter(d => !d.deleted && d.dataType !== 'calculated')
   const totalCount = activeDefs.length
 
   if (totalCount === 0) {

@@ -39,6 +39,8 @@ import { LocationFieldInput } from './LocationFieldInput'
 import { LookupFieldInput } from './LookupFieldInput'
 import { AssetFieldInput } from './AssetFieldInput'
 import { LineGroupInput } from './LineGroupInput'
+import { CalculatedFieldPreview } from './CalculatedFieldPreview'
+import { calculationDisplay, isCalculatedDataType, isCalculatedValue } from '@/utils/calculation'
 import { isLookupDataType, isLookupMulti, lookupChoices, lookupDisplayValue } from '@/utils/lookupValue'
 import { previousReadingText, showsPreviousReading } from '@/utils/previousReading'
 import { assetDisplay, isAssetBlank, isAssetDataType, searchesWholePlant } from '@/utils/assetValue'
@@ -141,6 +143,10 @@ function formatReadOnlyValue(def: FieldDefinition, val: unknown): { value: strin
   if (def.dataType === 'lines') {
     const count = Array.isArray(val) ? val.length : 0
     return { value: count === 0 ? '—' : `${count} ردیف` }
+  }
+
+  if (isCalculatedDataType(def.dataType)) {
+    return { value: isCalculatedValue(val) ? calculationDisplay(val) : '—', unit: def.unit }
   }
 
   const options = normalizeFieldOptions(def.validation?.options)
@@ -652,6 +658,24 @@ export function DynamicClassForm({
             )
           }
 
+          // Backend roadmap §64: the server's stored value, or — before the round reached the
+          // server — the preview from this record's own answers.
+          if (isCalculatedDataType(def.dataType)) {
+            return (
+              <FieldHelp key={def.key} id={def.key} helpText={def.helpText}>
+              <Box sx={{ py: 1.25, px: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}>
+                <CalculatedFieldPreview
+                  def={def}
+                  siblings={sorted}
+                  control={control}
+                  storedValue={rawValue}
+                  readOnlyValues={readOnlyValues}
+                />
+              </Box>
+              </FieldHelp>
+            )
+          }
+
           // A line group is a list of row objects. The generic formatter would print that list
           // as `[object Object]`. The same table used while filling shows each parameter.
           if (def.dataType === 'lines') {
@@ -775,6 +799,15 @@ export function DynamicClassForm({
         const rules = buildValidationRules(def)
         const error = getError(errors, fieldName)
         const gate = gatePlans.get(def.key)
+
+        // Backend roadmap §64: shown, never typed — no Controller, so nothing is sent for it.
+        if (isCalculatedDataType(def.dataType)) {
+          return (
+            <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
+              <CalculatedFieldPreview def={def} siblings={sorted} control={control} fieldPrefix={fieldPrefix} />
+            </FieldHelp>
+          )
+        }
 
         // A reference-list choice holds an object too — `{ code, label }` — and searches the
         // device's own copy of its list, or takes a code when the list is not here.

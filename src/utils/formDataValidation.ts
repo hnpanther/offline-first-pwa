@@ -162,7 +162,8 @@ export function findSubmitBlockingIssues(
     if (defs.length === 0) continue
 
     for (const def of defs) {
-      if (def.deleted) continue
+      // A calculated field is the server's to compute (backend roadmap §64): never blocking here.
+      if (def.deleted || def.dataType === 'calculated') continue
       const value = entry.formData?.[def.key]
       if (def.required && isFieldValueBlank(value, def.dataType)) {
         issues.push({

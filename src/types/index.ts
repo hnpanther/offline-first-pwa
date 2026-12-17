@@ -78,6 +78,8 @@ export type FormFieldType =
   | 'lookupmulti'
   | 'asset'
   | 'lines'
+  // Backend roadmap §64 — rendered by CalculatedFieldPreview, never by DynamicFormField.
+  | 'calculated'
 
 export interface FormFieldOption {
   value: string

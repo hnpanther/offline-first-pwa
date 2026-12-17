@@ -6,6 +6,7 @@ import { prefixer } from 'stylis'
 import rtlPlugin from 'stylis-plugin-rtl'
 import { theme } from '@/theme'
 import { AppLayout } from '@/components/layout/AppLayout'
+import { BackNavigationController } from '@/components/layout/BackNavigationController'
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute'
 import { PermissionRoute } from '@/components/auth/PermissionRoute'
 import { canFillForms, canManageNfcSerial, hasPlantWideScope } from '@/types/auth'
@@ -42,6 +43,7 @@ export function App() {
       <ThemeProvider theme={theme}>
         <CssBaseline />
         <BrowserRouter>
+          <BackNavigationController />
           <AuthBootstrap>
             <Routes>
               <Route path="/login" element={<LoginPage />} />

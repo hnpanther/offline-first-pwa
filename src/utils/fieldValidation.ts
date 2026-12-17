@@ -442,6 +442,14 @@ export function evaluateFieldSeverity(
   const effective = thresholds ?? undefined
   if (isChoiceType(dataType)) return evaluateOptionSeverity(value, effective)
   if (dataType === 'number') return evaluateNumericSeverity(value, effective)
+  // Backend roadmap §64: the stamped number, judged on the same bands as a number. An
+  // unavailable value has no number and is never a breach — missing is not zero.
+  if (dataType === 'calculated') {
+    const stamped = value as { type?: unknown; state?: unknown; value?: unknown } | null
+    return stamped && typeof stamped === 'object' && stamped.type === 'calculated' && stamped.state === 'OK'
+      ? evaluateNumericSeverity(stamped.value, effective)
+      : 'ok'
+  }
   return 'ok'
 }
 

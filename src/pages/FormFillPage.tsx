@@ -17,6 +17,7 @@ import SendIcon from '@mui/icons-material/Send'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard'
 import { t } from '@/i18n'
 import { DynamicClassForm } from '@/components/forms/DynamicClassForm'
 import { DiscardDraftDialog } from '@/components/forms/DiscardDraftDialog'
@@ -145,13 +146,21 @@ export function FormFillPage() {
     recoveryBase.current = saved.serverUpdatedAt
     recoveryDigest.current = formEditorBaseDigest(saved)
   }
+  // Input typed since the last save — the same moments the recovery row is written and cleared.
+  // `isDirty` would not do: a save does not reset the form, so it would stay true after saving.
+  const [unsaved, setUnsaved] = useState(false)
+  useUnsavedChangesGuard(unsaved && !readOnly)
   useEffect(() => {
     const watch = form.watch((values, change) => {
-      if (change.name) remember(values, unitRef.current)
+      if (change.name) {
+        remember(values, unitRef.current)
+        setUnsaved(true)
+      }
     })
     return () => watch.unsubscribe()
   }, [form])
   async function clearRecovery() {
+    setUnsaved(false)
     if (recoveryKey.current) await db.syncMeta.delete(recoveryKey.current)
   }
 
@@ -166,6 +175,7 @@ export function FormFillPage() {
       if (version !== generation.current) return
       const restoredUnit = stored && choices.some(choice => choice.id === stored.unit) ? stored.unit : unit
       form.reset(stored?.values ?? values)
+      setUnsaved(!!stored)
       setReporterUnitId(restoredUnit)
       unitRef.current = restoredUnit
       recoveryKey.current = key

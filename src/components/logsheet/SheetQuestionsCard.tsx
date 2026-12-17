@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { useForm } from 'react-hook-form'
+import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard'
 import {
   Alert,
   Box,
@@ -113,6 +114,9 @@ export function SheetQuestionsCard({
     reset(recovered ?? values, { keepDefaultValues: !!recovered })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [JSON.stringify(values), draftCache, readOnly])
+
+  // The back button asks before leaving answers that the button below has not saved.
+  useUnsavedChangesGuard(!readOnly && isDirty)
 
   useEffect(() => {
     if (!draftCache || readOnly) return

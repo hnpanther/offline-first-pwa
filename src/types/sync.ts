@@ -75,6 +75,10 @@ export type FieldDataType =
   // One repeating group on an ad-hoc form. The value is an ordered list of row objects.
   // A class parameter and a log-sheet question are never this type.
   | 'lines'
+  // Backend roadmap §64: a value the SERVER computes from number fields of the same owner and
+  // constants (`validation.calculation`). Never typed and never sent; the tablet shows a live
+  // preview (utils/calculation.ts) and, after sync, the stored `{ type, value, state, … }`.
+  | 'calculated'
 
 export interface LineColumn {
   key: string
@@ -137,6 +141,17 @@ export interface FieldStateCondition {
   danger?: FieldValidationRange
   warningOptions?: string[]
   dangerOptions?: string[]
+}
+
+/** One operand of a formula: a number field of the same owner, or a constant decimal string. */
+export type CalculationOperand = { field: string } | { const: string } | string
+
+/** `validation.calculation` — see backend `CalculationSpec`. */
+export interface CalculationFormula {
+  v?: number
+  op: 'sum' | 'subtract' | 'multiply' | 'divide' | 'min' | 'max'
+  scale?: number
+  operands: CalculationOperand[]
 }
 
 export interface FieldValidation {
@@ -250,6 +265,11 @@ export interface FieldValidation {
    * on the server, so it survives an edit of the field.
    */
   entryRange?: FieldValidationRange
+  /**
+   * A calculated field's formula (backend roadmap §64) — frozen with the definition. Read by
+   * utils/calculation.ts for the preview only; the server computes the stored value.
+   */
+  calculation?: CalculationFormula
   /**
    * Only whole numbers may be entered (backend roadmap §40). Stored only when true; only a
    * literal `true` turns it on. Refused at entry like `entryRange`, and the keypad drops the

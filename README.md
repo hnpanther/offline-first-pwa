@@ -86,6 +86,12 @@ The backend has the same arrangement — see its `README.md`, `AGENTS.md` and `d
   on an air-gapped Android handheld it answers every frame with «no code here» rather than
   failing. A `NONE` round needs no scan at all: the operator opens the asset and
   records the reading
+- **The back button behaves like an Android app's** — in the APK and in the browser alike: an open
+  dialog or menu closes first; a page with typed input that is not saved asks «تغییرات ذخیره‌نشده»
+  ("unsaved changes") before leaving, and an asset's reading form asks «مقادیر ذخیره نشده‌اند»
+  ("values not saved") before discarding (its «انصراف» button stays a deliberate discard); an inner
+  page goes back, to its parent when it was opened directly; only the home page closes the app.
+  See [docs/apk.md §9a](docs/apk.md#9a-the-back-button)
 - **Log sheet inbox (kartabl)** — assigned work, pickup pool, supervisor team view
 - **Selective reference data** — only per-log-sheet bundles (~open assigned work), not full plant master data
 - **Automatic pre-provisioning** — assigned bundles (entries + assets + hierarchy slice) stored on inbox sync
@@ -104,6 +110,13 @@ The backend has the same arrangement — see its `README.md`, `AGENTS.md` and `d
   when, and a hash of what the signature covers (the same form, the whole round, or nothing). When
   a covered answer changes after signing, the field says «امضا پیش از تغییر … گرفته شده» so the
   operator can sign again
+- **Calculated field** (backend roadmap §64, 2026-12-17) — a read-only box with a live preview of
+  a formula over number fields of the same asset, round or form and constants (`p_out − p_in`,
+  `A × 0.38 × 1.73`), with the reason when it cannot be computed («ورودی ناقص», «تقسیم بر صفر»…).
+  Computed by `utils/calculation.ts` with the server's exact arithmetic (scaled `BigInt`, never a
+  float, a missing input never zero) — both run the same `calculation-vectors.json`. Nothing is
+  sent for it: the server computes and stores the value, which the form shows after sync. It does
+  not count toward «پر شده» and never blocks a submit
 - **The asset card** (backend V57–V58, V67) — above every asset form: criticality, operational status,
   live alarms, live maintenance needs, the asset's condition and its last accepted rounds and — since
   backend V67 — form filings that recorded readings on it (a «فرم» column, chosen with «همه / لاگ‌شیت /

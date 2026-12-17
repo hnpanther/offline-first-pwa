@@ -82,3 +82,15 @@ describe('the completion badge of an asset that owns its field list', () => {
       .toMatchObject({ totalCount: 3, requiredCount: 3, isComplete: false })
   })
 })
+
+describe('evaluateEntryCompletion — a calculated field (backend roadmap §64)', () => {
+  it('is never counted: the operator does not fill it', () => {
+    const defs = [
+      { key: 'p_out', label: 'p_out', dataType: 'number', required: false, order: 1 },
+      { key: 'dp', label: 'dp', dataType: 'calculated', required: false, order: 2 }
+    ] as never
+    const state = evaluateEntryCompletion({ formData: { p_out: '5' } } as never, defs)
+    expect(state.totalCount).toBe(1)
+    expect(state.filledCount).toBe(1)
+  })
+})
