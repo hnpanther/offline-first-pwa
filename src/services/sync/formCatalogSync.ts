@@ -4,6 +4,7 @@ import { replaceFormDefinitions } from '@/services/storage/formDefinitions'
 import { mapFormFieldSnapshots, mapRequiredLookups } from '@/services/forms/mapFormFields'
 import { toIdString } from '@/utils/ids'
 import { mapReferenceDocuments } from '@/utils/referenceDocuments'
+import { approvalPolicyOf } from '@/utils/formVerification'
 import type { CachedFormDefinition } from '@/types'
 
 /**
@@ -26,6 +27,8 @@ export async function pullFillableForms(signal?: AbortSignal, expected?: PullSco
       requiredLookups: mapRequiredLookups(dto.requiredLookups),
       referenceDocuments: mapReferenceDocuments(dto.referenceDocuments),
       layout: dto.layout ?? undefined,
+      approvalPolicy: approvalPolicyOf(dto.approvalPolicy),
+      verificationNumberField: dto.verificationNumberField || undefined,
       fetchedAt: Date.now()
     }))
     await commitPull(scope, () => replaceFormDefinitions(forms))

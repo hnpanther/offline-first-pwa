@@ -491,6 +491,11 @@ export function FormFillPage() {
         source={definition ? { kind: 'form', formId: definition.id } : null}
         heading="مستندات فرم"
       />
+      {!readOnly && definition?.approvalPolicy === 'REQUIRED' && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          {t.forms.approvalRequiredNotice}
+        </Alert>
+      )}
       {!lookupsReady && (
         <Alert severity="warning" sx={{ mb: 2 }}>
           {t.forms.offlineNotReady}

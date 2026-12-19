@@ -28,7 +28,8 @@ import { t } from '@/i18n'
 import { useAuth } from '@/hooks/useAuth'
 import { wipeInventory } from '@/services/sync/backlogReport'
 import { SignOutDialog, totalUnsent, type UnsentAtSignOut } from '@/components/layout/SignOutDialog'
-import { canFillForms, canManageNfcSerial, hasPlantWideScope } from '@/types/auth'
+import { canFillForms, canManageNfcSerial, canVerifyForms, hasPlantWideScope } from '@/types/auth'
+import VerifiedUserIcon from '@mui/icons-material/VerifiedUser'
 
 const DRAWER_WIDTH = 240
 
@@ -74,6 +75,7 @@ export function Sidebar({ open, onClose }: SidebarProps) {
   const showSettings = hasPlantWideScope(authSession)
   const showAdmin = showNfcInspect || showSettings
   const showForms = canFillForms(authSession)
+  const showVerify = canVerifyForms(authSession)
 
   const isLogSheetRoute = location.pathname.startsWith('/logsheets')
   const isFormsRoute = location.pathname.startsWith('/forms')
@@ -234,6 +236,23 @@ export function Sidebar({ open, onClose }: SidebarProps) {
               </List>
             </Collapse>
           </>
+        )}
+
+        {/* استعلام فرم / مجوز — online only (backend V74) */}
+        {showVerify && (
+          <ListItemButton
+            selected={isSelected('/verify')}
+            onClick={() => handleNav('/verify')}
+            sx={groupItemSx(isSelected('/verify'))}
+          >
+            <ListItemIcon sx={{ minWidth: 40 }}>
+              <VerifiedUserIcon color={isSelected('/verify') ? 'inherit' : 'action'} />
+            </ListItemIcon>
+            <ListItemText
+              primary={t.nav.formVerify}
+              primaryTypographyProps={{ fontSize: '0.95rem', fontWeight: isSelected('/verify') ? 600 : 400 }}
+            />
+          </ListItemButton>
         )}
 
         {showAdmin && (

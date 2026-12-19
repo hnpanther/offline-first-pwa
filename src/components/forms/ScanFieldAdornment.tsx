@@ -12,8 +12,13 @@ import { useNFC } from '@/hooks/useNFC'
 
 interface ScanFieldAdornmentProps {
   config: ScanFieldConfig
-  /** Receives the trimmed payload, and writes it into the field the operator would have typed. */
-  onValue: (value: string) => void
+  /**
+   * Receives the trimmed payload, and writes it into the field the operator would have typed.
+   * `source` is the reader that produced it; a form field ignores it, the number lookup sends it
+   * to the server as the lookup's method. A camera read reports the family the dialog was opened
+   * for, `QR` when it accepts both, because the decoder does not say which symbology it found.
+   */
+  onValue: (value: string, source: 'NFC' | 'QR' | 'BARCODE') => void
   /** Surfaced beside the input rather than thrown, so a failed read does not lose the form. */
   onError: (message: string | null) => void
 }
@@ -60,14 +65,14 @@ export function ScanFieldAdornment({ config, onValue, onError }: ScanFieldAdornm
     }
   }, [])
 
-  const take = (payload: string | null | undefined) => {
+  const take = (payload: string | null | undefined, source: 'NFC' | 'QR' | 'BARCODE') => {
     const value = scannedFieldValue(payload)
     if (!value) {
       onError('چیزی خوانده نشد؛ دوباره تلاش کنید.')
       return
     }
     onError(null)
-    onValue(value)
+    onValue(value, source)
   }
 
   const offersNfc = config.sources.includes('NFC') && nfcSupported
@@ -96,7 +101,7 @@ export function ScanFieldAdornment({ config, onValue, onError }: ScanFieldAdornm
       stopScan()
       // Record 1's payload, decoded exactly as the asset path decodes it — one reader of a
       // tag, so a tag cannot mean two things depending on which control asked.
-      take(resolveNfcTagId(tag))
+      take(resolveNfcTagId(tag), 'NFC')
     })
     void startScan()
   }
@@ -150,7 +155,7 @@ export function ScanFieldAdornment({ config, onValue, onError }: ScanFieldAdornm
         title={cameraLabel}
         onDetected={value => {
           setQrOpen(false)
-          take(value)
+          take(value, wantsQr ? 'QR' : 'BARCODE')
         }}
         onClose={() => setQrOpen(false)}
       />

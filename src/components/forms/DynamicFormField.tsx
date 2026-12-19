@@ -208,7 +208,7 @@ function NumericFieldInput({
                 (see fieldValidation.ts) because the decimal keyboard has no minus key, so a
                 negative reading would otherwise be unrecordable. */}
             {scan && (
-              <ScanFieldAdornment config={scan} onValue={f.onChange} onError={onScanError} />
+              <ScanFieldAdornment config={scan} onValue={value => f.onChange(value)} onError={onScanError} />
             )}
             <IconButton
               aria-label="تغییر علامت عدد"
@@ -392,7 +392,7 @@ function DynamicFormFieldBody({
                           <InputAdornment position="end">
                             <ScanFieldAdornment
                               config={scan}
-                              onValue={f.onChange}
+                              onValue={value => f.onChange(value)}
                               onError={setScanError}
                             />
                           </InputAdornment>

@@ -9,6 +9,7 @@ import { resolveRetentionWindows } from './deviceRetention'
 import { db } from '@/services/storage/db'
 import { formHistoryMustKeepLocal } from '@/utils/formHistory'
 import { toIdString } from '@/utils/ids'
+import { approvalPolicyOf } from '@/utils/formVerification'
 import { coerceFormSubmissionServerStatus, type LocalFormSubmission } from '@/types'
 
 type Titles = Map<string, { title?: string; code?: string }>
@@ -111,6 +112,8 @@ function mergeRow(
       status: isDraft ? 'draft' : 'submitted',
       syncStatus: 'synced',
       serverUpdatedAt: dto.updatedAt,
+      approvalPolicy: isDraft ? undefined : approvalPolicyOf(dto.approvalPolicy) ?? existing.approvalPolicy,
+      verificationNumber: isDraft ? undefined : dto.verificationNumber ?? existing.verificationNumber,
       lastSavedByName: dto.lastSavedByName === undefined ? existing.lastSavedByName : dto.lastSavedByName ?? undefined,
       reporterUnitId: toIdString(dto.reporterUnitId),
       subjectUnitId: toIdString(dto.subjectUnitId),
@@ -143,6 +146,8 @@ function mergeRow(
     subjectUnitId: toIdString(dto.subjectUnitId),
     status: isDraft ? 'draft' : 'submitted',
     serverStatus,
+    approvalPolicy: isDraft ? undefined : approvalPolicyOf(dto.approvalPolicy),
+    verificationNumber: isDraft ? undefined : dto.verificationNumber ?? undefined,
     formData: dto.formData ?? {},
     fieldDefinitionsSnapshot: fields,
     layoutSnapshot: dto.layoutSnapshot ?? undefined,

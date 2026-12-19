@@ -113,6 +113,20 @@ export const PERM_LOG_SHEET_PROGRESS = 'POST:/api/log-sheets/progress'
 
 /** List fillable ad-hoc forms (carrier 3). */
 export const PERM_FORMS_LIST = 'GET:/api/forms'
+/** Looking an approved filing up by its number (backend V74). */
+export const PERM_FORM_VERIFY = 'POST:/api/form-verifications'
+/** Recording that a looked-up filing was used (backend V74). */
+export const PERM_FORM_VERIFY_USE = 'POST:/api/form-verifications/uses'
+
+/** May open «استعلام فرم / مجوز». */
+export function canVerifyForms(session: AuthSession | null): boolean {
+  return hasPermission(session, PERM_FORM_VERIFY)
+}
+
+/** May record «استفاده شد» on a valid answer. */
+export function canRecordFormUse(session: AuthSession | null): boolean {
+  return hasPermission(session, PERM_FORM_VERIFY_USE)
+}
 
 /** Draft upsert for ad-hoc forms. */
 export const PERM_FORMS_DRAFT = 'POST:/api/forms/drafts'

@@ -27,6 +27,7 @@ import { pullOwnFormHistory } from '@/services/sync/formHistorySync'
 import { isActiveFormSubmission, isHistoryFormSubmission } from '@/utils/formHistory'
 import { persianFormDescription, persianFormTitle } from '@/utils/persianFormTitle'
 import { canReachServer } from '@/utils/connectivity'
+import { isAwaitingApproval } from '@/utils/formVerification'
 import { syncManager } from '@/services/sync'
 import { hasPlantWideScope } from '@/types/auth'
 import type { CachedFormDefinition, LocalFormSubmission } from '@/types'
@@ -34,6 +35,7 @@ import { DiscardDraftDialog } from '@/components/forms/DiscardDraftDialog'
 
 function statusChip(row: LocalFormSubmission): { label: string; color: 'default' | 'warning' | 'success' | 'error' | 'primary' } {
   if (row.serverStatus === 'APPROVED') return { label: t.forms.statusApproved, color: 'success' }
+  if (isAwaitingApproval(row)) return { label: t.forms.statusAwaitingApproval, color: 'warning' }
   if (row.serverStatus === 'VOIDED') return { label: t.forms.statusVoided, color: 'default' }
   if (row.status === 'draft') return { label: t.forms.statusDraft, color: 'warning' }
   if (row.syncStatus === 'synced') return { label: t.forms.statusSubmitted, color: 'success' }

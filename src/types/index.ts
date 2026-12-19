@@ -989,8 +989,19 @@ export interface CachedFormDefinition {
   referenceDocuments?: ReferenceDocument[]
   /** Read-only instructions among the fields. Absent when this form has none. */
   layout?: Array<{ type?: string | null; key?: string | null; id?: number | string | null; body?: string | null }>
+  /**
+   * `NONE`, `OPTIONAL` or `REQUIRED` (backend V74). `REQUIRED`: a submitted filing waits for a
+   * supervisor's approval before it counts, and the form says so before the operator sends it.
+   * Absent on a catalogue pulled before V74, read as `OPTIONAL`.
+   */
+  approvalPolicy?: FormApprovalPolicy
+  /** The text field whose answer is the filing's lookup number (V74); the server checks it at submit. */
+  verificationNumberField?: string
   fetchedAt: number
 }
+
+/** Whether a form's filings need a supervisor's approval (backend V74). */
+export type FormApprovalPolicy = 'NONE' | 'OPTIONAL' | 'REQUIRED'
 
 /**
  * Local draft / final form submission — fourth outbound-owned table on a shared tablet.
@@ -1017,6 +1028,13 @@ export interface LocalFormSubmission {
   /** Local workflow: draft until the operator finalises; then submitted awaiting sync. */
   status: 'draft' | 'submitted'
   serverStatus?: FormSubmissionServerStatus
+  /**
+   * The policy the server froze at final submit (V74). A `SUBMITTED` filing with `REQUIRED` is
+   * «در انتظار تأیید»: delivered, but not yet accepted.
+   */
+  approvalPolicy?: FormApprovalPolicy
+  /** The number the filing is looked up by (V74), as the server stored it. */
+  verificationNumber?: string
   formData: Record<string, unknown>
   /** Frozen on first local draft create / first server draft answer. */
   fieldDefinitionsSnapshot: FieldDefinition[]

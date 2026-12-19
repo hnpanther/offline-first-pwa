@@ -9,7 +9,7 @@ import { AppLayout } from '@/components/layout/AppLayout'
 import { BackNavigationController } from '@/components/layout/BackNavigationController'
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute'
 import { PermissionRoute } from '@/components/auth/PermissionRoute'
-import { canFillForms, canManageNfcSerial, hasPlantWideScope } from '@/types/auth'
+import { canFillForms, canManageNfcSerial, canVerifyForms, hasPlantWideScope } from '@/types/auth'
 import { Dashboard } from '@/pages/Dashboard'
 import { SettingsPage } from '@/pages/SettingsPage'
 import { LogSheetListPage } from '@/pages/LogSheetListPage'
@@ -17,6 +17,7 @@ import { LogSheetFillPage } from '@/pages/LogSheetFillPage'
 import { FormListPage } from '@/pages/FormListPage'
 import { FormFillPage } from '@/pages/FormFillPage'
 import { NfcInspectPage } from '@/pages/NfcInspectPage'
+import { FormVerifyPage } from '@/pages/FormVerifyPage'
 import { DeviceCheckPage } from '@/pages/DeviceCheckPage'
 import { LoginPage } from '@/pages/LoginPage'
 import { useAuthInit } from '@/hooks/useAuth'
@@ -95,6 +96,7 @@ export function App() {
                     }
                   />
                 </Route>
+                <Route path="verify" element={<PermissionRoute allow={canVerifyForms}><FormVerifyPage /></PermissionRoute>} />
                 <Route path="nfc-inspect" element={<PermissionRoute allow={canManageNfcSerial}><NfcInspectPage /></PermissionRoute>} />
                 {/* Device-only: it reads this tablet's own capabilities and talks to no
                     server, so it is gated on the same admin reach as the inspector beside

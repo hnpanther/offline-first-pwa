@@ -1846,3 +1846,43 @@ closing. In the browser the guard entry copies React Router's state (`idx` inclu
 onto it is a same-location move the router ignores. Hold `useNavigate` in a ref: it changes on
 every route, and an effect depending on it would rebuild `BackHistoryGuard` and lose count of its
 own pending pops. Rules: [docs/apk.md §9a](docs/apk.md#9a-the-back-button).
+
+### An approved form's number is looked up online only, and nothing of it is stored (backend V74, 2026-12-19)
+
+`FormVerifyPage` writes nothing to IndexedDB and has no offline fallback, on purpose: «is this
+permit valid now» has no cached answer, because a supervisor may have revoked it a minute ago. Do
+not add the lookup to the sync queue or keep its result past the page. «ثبت» is offered by
+`canRecordUse` only for a `VALID` answer with the filing id the server returns only then, while
+`canReachServer`, and for five minutes after the answer *arrived on this device* — measured on the
+device clock against its own arrival time, never against the server's `checkedAt`, which a wrong
+tablet clock would distort. The server re-judges the filing when the use arrives.
+
+One press of «ثبت» keeps one `clientActionId` across its retries (a lost answer retried is one
+use); changing the action or the note starts a new one. `ScanFieldAdornment.onValue` now receives
+the reader as a second argument; existing callers pass `value => f.onChange(value)` so the extra
+argument never reaches a react-hook-form handler. Like `FormFillPage`, the page hands
+`lastScannedTag` to `offerTagToField`, or an NFC read by the scan button would never reach it.
+
+A form's `approvalPolicy` and a filing's `approvalPolicy` / `verificationNumber` are additive
+properties on existing Dexie rows (`formDefinitions`, `formSubmissions`), not indexed, so no
+schema version was added; a row pulled before V74 simply lacks them and reads as `OPTIONAL`.
+
+### A stage's values and photographs live in page state only (backend V75, 2026-12-19)
+
+A stage is recorded online, so `FormVerifyPage` keeps what is being entered in React state and a
+photograph is uploaded the moment it is taken (`StageFieldInput` → `uploadStageFile`, id minted on
+the device so a retried upload is one row); the thumbnail is an object URL of the compressed blob.
+Do not move either into Dexie or the media queue: an unsent stage has no meaning once the
+connection is gone, and the server removes an unclaimed photograph with its nightly sweep.
+
+Two rules decide what survives. A **fresh lookup of the same filing that still offers the stage
+being entered keeps the draft** (`sameFilingStillOffers`): filling a stage with photographs can
+outlast the five-minute freshness, and the server lets a use claim photographs from any of the
+person's own lookups of that filing within half an hour. Anything else — another filing, a stage no
+longer offered — starts the stage afresh. After a use is recorded the next stages come from the
+**server's answer** (`UseResult.stages`), never from a client-side replay of `once` / `requires`:
+the tablet sees only the latest twenty uses and cannot judge them. A date-and-time value is sent as
+`DateTimeFieldInput` stores it (`{type:'datetime', epochMs}`); `DateTimeFieldInput` adds its own
+asterisk to a required label, so `StageFieldInput` passes it the plain label (a double «* *» was
+found in the live check).
+

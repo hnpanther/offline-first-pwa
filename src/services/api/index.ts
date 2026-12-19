@@ -987,6 +987,10 @@ export async function submitNfcFaultReportsBatch(
 // ===========================================================================
 
 export interface FormDefinitionDto {
+  /** Backend V74, additive: whether a filing needs a supervisor's approval. */
+  approvalPolicy?: string
+  /** Backend V74, additive: the text field holding the lookup number. */
+  verificationNumberField?: string | null
   schemaVersionId?: number | string
   id: number | string
   code: string
@@ -1034,6 +1038,12 @@ export interface FormSubmissionDto {
   submittedAt?: number
   syncedAt?: number
   deviceTimeAt?: number
+  /** Backend V74, additive: the policy frozen at final submit; absent on a draft. */
+  approvalPolicy?: 'NONE' | 'OPTIONAL' | 'REQUIRED'
+  /** Backend V74, additive: the filing's lookup number, when its form has one. */
+  verificationNumber?: string
+  verificationValidFrom?: number
+  verificationValidUntil?: number
 }
 
 export interface FormDraftRequest {

@@ -101,6 +101,28 @@ The backend has the same arrangement — see its `README.md`, `AGENTS.md` and `d
 - **Live progress reporting** — an open round tells the server what it has recorded as the operator walks it, so a supervisor sees «N از M دارایی» without waiting for the final submit, and a reassigned round arrives with the previous operator's readings in it (see below)
 - **History & archives** — completed work plus per-user snapshots on shared tablets, with a per-asset restore back into a sheet that was reassigned and came back; the round's own answers («پرسش‌های این کار») are archived and restorable the same way
 - **Shared tablet isolation** — per-user inbox and outbound sync queue on shared devices (`sessionContext.ts`)
+- **A form that needs approval, and an approved filing looked up by number** (backend V74). The
+  catalogue carries `approvalPolicy`; a form that requires approval says «این فرم پس از ارسال باید
+  توسط سرپرست واحد تأیید شود…» above its fields, and its history shows «در انتظار تأیید» until the
+  server answers `APPROVED`. «استعلام فرم / مجوز» (`/verify`, `FormVerifyPage`) looks a number up
+  — typed, or scanned through the same `ScanFieldAdornment` as a form field (QR, barcode, NFC as
+  the form allows; a scan looks up at once and reports its reader as the method) — and shows the
+  server's verdict: «معتبر», «هنوز معتبر نشده», «منقضی شده», «در انتظار تأیید», «در حال اصلاح»,
+  «ابطال شده», «یافت نشد», or the forms to choose between. «ثبت» records a use only for a `VALID`
+  answer received less than five minutes ago while the server is reachable; one press keeps one
+  `clientActionId` across its retries. Online only by design: the question is whether a permit is
+  valid **now**, which only the server knows (`utils/formVerification.ts`; the contract is the
+  backend's `docs/forms.md`). The form list holds only the forms this person may look numbers up
+  in, and picks the one form when there is only one.
+- **Stages after a lookup** (backend V75). What «ثبت» records is one of the form's stages —
+  «شروع کار», «تست گاز مجدد», «پایان کار» — with its own fields (`StageFieldInput`): a date and time
+  that starts at «now» with an «اکنون» button, short or long text, a number, yes/no, a choice, and
+  photographs taken with the camera, compressed and uploaded at once (`uploadStageFile`), never
+  queued. Only the stages the server allows now are offered; each one held back is listed with its
+  reason, and a recorded use's answer carries the next ones. Required fields are named before
+  anything is sent. A closing stage ends the permit: later lookups answer «بسته شده». A fresh lookup
+  of the same filing keeps what was being entered, and an answer held while the connection dropped
+  says so at once.
 - **Dynamic forms** — field definitions pulled from the server; warning/danger numeric ranges. An optional `helpText` on a field or a line column is shown beside the control as plain text (line breaks kept); it is not the unit line and it is not uploaded as an answer. A number or choice keeps the previous accepted reading behind a small info mark under the field, from `previousReadings` on the bundle. On a finished round that same mark also shows the frozen band. A number with a rate-of-change limit (backend V40, an asset's own since V41) shows it in the same mark, while filling too: «حداکثر تغییر مجاز نسبت به قرائت قبلی: …» ("the largest change allowed from the previous reading") — the server judges the jump. It is display only and is not uploaded. A description of the equipment itself, when one exists, belongs in the asset header rather than on that line
 - **Searchable choice lists** — a `select` / `multiselect` with more than eight options becomes a
   search box (Persian-aware: «ي/ی», «ك/ک», ZWNJ, Persian/Arabic digits — the same table of cases the
@@ -688,6 +710,7 @@ Helpers in `src/types/auth.ts`: `hasPlantWideScope()`, `canManageNfcSerial()`, `
 | `/forms/history` | Same gate — سوابق فرم‌ها (submitted / approved / voided) |
 | `/forms/new/:formId` | Same gate — start a draft |
 | `/forms/:localId` | Same gate — continue a draft or open a filing |
+| `/verify` | `canVerifyForms` — `POST:/api/form-verifications` (backend V74). «استعلام فرم / مجوز»: an approved filing looked up by number, typed or scanned. **Online only**; nothing is stored |
 | `/nfc-inspect` | Gated on `POST:/api/asset-entries/{id}/nfc-serial` (`PermissionRoute` + sidebar) — online-only NFC tag inspector |
 | `/settings` | Gated on `CAP:SCOPE_PLANT_WIDE` (`PermissionRoute` + sidebar) — server URL, sync interval, screen orientation, and a read-only **Server policy** card listing the switches the server owns: chip-serial scan check, manual NFC tag entry, and image annotation |
 
@@ -1990,6 +2013,10 @@ Backend: `backend-offline-first`, default port **8081**.
 | GET | `/api/forms` | Fillable ad-hoc forms for this user |
 | POST | `/api/forms/drafts` | Upsert an open form draft |
 | POST | `/api/forms/submit` | Final submit after that form's media, signature included, is uploaded |
+| GET | `/api/form-verifications/profiles` | Forms this user may look numbers up in, with the readers each accepts (backend V74) |
+| POST | `/api/form-verifications` | Look a number up: `{number, method, formId?}` → a verdict, and the whitelisted contents when valid. `no-store`, `429` past 30 a minute |
+| POST | `/api/form-verifications/uses` | Record a stage on a valid answer: `{submissionId, checkId, action, note, clientActionId, values}` (`values` by field key, backend V75), judged again by the server under a lock; the answer carries the stages as they now stand |
+| POST | `/api/form-verifications/files` | Upload one stage photograph before the use (multipart `id`, `checkId`, `stage`, `fieldKey`, `file`; backend V75). `DELETE /api/attachments/{id}` removes one no use has claimed |
 | GET | `/api/form-submissions/changes` | This user's filings, a page at a time, for سوابق فرم‌ها (the old full array at `/api/form-submissions` was removed on 2026-12-17) |
 
 ### Inbox bundle shape (`LogSheetBundleDto`)

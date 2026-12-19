@@ -307,6 +307,11 @@ linked document. Do not copy it here.*
 >
 > The «What is true today» table below is the state **before** that change and is kept as the record
 > of what was decided.
+>
+> **2026-12-19**: the backend roadmap §72 records the complete answer — what the floor and B-17
+> already catch on both deliveries, why a browser cannot detect a small change made after a
+> restart, and the APK's native counters (`elapsedRealtime`, `BOOT_COUNT`, `AUTO_TIME`,
+> `ACTION_TIME_CHANGED`) with a `clockState` per reading that would close it.
 
 Every deadline and retention decision on the device is taken against the **device's** clock. The
 server already sends its own time, and the client stores it and uses it for nothing. On a plant

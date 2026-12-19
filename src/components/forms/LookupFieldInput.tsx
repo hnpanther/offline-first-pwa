@@ -295,7 +295,7 @@ export function LookupFieldInput({
           endAdornment: (
             <>
               {(params as { InputProps?: { endAdornment?: unknown } }).InputProps?.endAdornment as never}
-              {scan ? <ScanFieldAdornment config={scan} onValue={setInput} onError={setProblem} /> : null}
+              {scan ? <ScanFieldAdornment config={scan} onValue={value => setInput(value)} onError={setProblem} /> : null}
             </>
           )
         }}

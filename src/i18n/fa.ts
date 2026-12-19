@@ -16,7 +16,8 @@ const fa = {
     formActive: 'فرم‌های باز',
     formHistory: 'سوابق فرم‌ها',
     nfcInspect: 'بازرسی تگ NFC',
-    deviceCheck: 'بررسی سخت‌افزار دستگاه'
+    deviceCheck: 'بررسی سخت‌افزار دستگاه',
+    formVerify: 'استعلام فرم / مجوز'
   },
   forms: {
     title: 'فرم‌های میدانی',
@@ -26,6 +27,8 @@ const fa = {
     historyTitle: 'سوابق فرم‌ها',
     historyEmpty: 'فرم ارسال‌شده، تأییدشده یا باطل‌شده‌ای در سوابق نیست.',
     statusApproved: 'تأیید شده',
+    statusAwaitingApproval: 'در انتظار تأیید',
+    approvalRequiredNotice: 'این فرم پس از ارسال باید توسط سرپرست واحد تأیید شود و تا آن زمان معتبر نیست.',
     statusVoided: 'باطل شده',
     emptyCatalog: 'فرمی برای پر کردن در دسترس نیست.',
     emptyDrafts: 'پیش‌نویس ذخیره‌شده‌ای ندارید.',
