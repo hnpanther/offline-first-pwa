@@ -991,6 +991,10 @@ export interface FormDefinitionDto {
   approvalPolicy?: string
   /** Backend V74, additive: the text field holding the lookup number. */
   verificationNumberField?: string | null
+  /** `false`: filed from the panel only (backend V76). Absent from an older server: `true`. */
+  tabletFiling?: boolean | null
+  /** `true`: a lookup form, started and finally submitted only while the server can be reached (V76). */
+  onlineOnly?: boolean | null
   schemaVersionId?: number | string
   id: number | string
   code: string

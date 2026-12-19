@@ -57,6 +57,8 @@ import {
 import { useNFC } from '@/hooks/useNFC'
 import { offerTagToField, releaseFieldTagClaim } from '@/services/scan/nfcFieldCapture'
 import { useAppStore } from '@/store'
+import { canReachServer } from '@/utils/connectivity'
+import { formFilingGate } from '@/utils/formVerification'
 import { hasPlantWideScope } from '@/types/auth'
 import type { CachedFormDefinition, LocalFormSubmission, OperationalUnit } from '@/types'
 import { ReferenceDocumentList } from '@/components/common/ReferenceDocumentList'
@@ -90,6 +92,9 @@ export function FormFillPage() {
   const [fillBlocked, setFillBlocked] = useState(false)
 
   const readOnly = submission?.status === 'submitted' || fillBlocked
+  const isOnline = useAppStore(s => s.isOnline)
+  const serverReachable = useAppStore(s => s.serverReachable)
+  const filingGate = formFilingGate(definition, canReachServer(isOnline, serverReachable))
   const readOnlyNotice = formReadOnlyNotice(submission)
   // A form has no round asset list. The field claims the next tag, but nothing else on this
   // page was watching the reader, so the button spun after a successful read. The round page
@@ -226,6 +231,15 @@ export function FormFillPage() {
         if (version !== generation.current) return
         if (!def) {
           setError(t.forms.emptyCatalog)
+          return
+        }
+        // Where this form is filed (backend V76): a panel-only form starts no filing here, and a
+        // lookup form starts only while the server can be reached. Judged once, at opening, so a
+        // connection dropping mid-fill never locks what is being typed.
+        const store = useAppStore.getState()
+        const gate = formFilingGate(def, canReachServer(store.isOnline, store.serverReachable))
+        if (!gate.mayStart) {
+          setError(gate.reason)
           return
         }
         setDefinition(def)
@@ -416,6 +430,11 @@ export function FormFillPage() {
   /** The dialog's confirm. Validates again: the time-bound rules are judged at this moment. */
   const handleFinalSubmit = async () => {
     setFinalConfirmOpen(false)
+    if (!filingGate.mayFinalSubmit) {
+      // The connection dropped while the dialog was open: nothing is queued, the draft stays.
+      setError(filingGate.reason)
+      return
+    }
     setBusy(true)
     setError(null)
     setInfo(null)
@@ -491,6 +510,11 @@ export function FormFillPage() {
         source={definition ? { kind: 'form', formId: definition.id } : null}
         heading="مستندات فرم"
       />
+      {!readOnly && filingGate.reason && (
+        <Alert severity="warning" sx={{ mb: 2 }} data-testid="form-filing-gate">
+          {filingGate.reason}
+        </Alert>
+      )}
       {!readOnly && definition?.approvalPolicy === 'REQUIRED' && (
         <Alert severity="info" sx={{ mb: 2 }}>
           {t.forms.approvalRequiredNotice}
@@ -655,7 +679,7 @@ export function FormFillPage() {
           <Button
             variant="contained"
             startIcon={<SendIcon />}
-            disabled={busy || fillBlocked}
+            disabled={busy || fillBlocked || !filingGate.mayFinalSubmit}
             onClick={() => void requestFinalSubmit()}
           >
             {busy ? t.forms.submitting : t.forms.submitFinal}

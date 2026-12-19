@@ -29,6 +29,8 @@ export async function pullFillableForms(signal?: AbortSignal, expected?: PullSco
       layout: dto.layout ?? undefined,
       approvalPolicy: approvalPolicyOf(dto.approvalPolicy),
       verificationNumberField: dto.verificationNumberField || undefined,
+      tabletFiling: dto.tabletFiling === false ? false : undefined,
+      onlineOnly: dto.onlineOnly === true ? true : undefined,
       fetchedAt: Date.now()
     }))
     await commitPull(scope, () => replaceFormDefinitions(forms))

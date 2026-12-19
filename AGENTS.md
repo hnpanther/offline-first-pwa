@@ -1886,3 +1886,22 @@ the tablet sees only the latest twenty uses and cannot judge them. A date-and-ti
 asterisk to a required label, so `StageFieldInput` passes it the plain label (a double «* *» was
 found in the live check).
 
+The richer stage types (2026-12-20) keep the same rule: a reference-list or asset search goes to
+the server through the lookup (`searchStageListItems` / `searchStageAssets`) and its rows live in
+component state only — never `lookupStore` or the offline asset directory, whose leases and
+revisions belong to rounds and forms. A signature, video or sound is uploaded when it is made, like
+a photograph. `stageValuesPayload` sends codes and `{assetId}` and never a label: the server takes
+the label from its list and register and refuses a choice that is not active now, so a label typed
+or kept on the device could only ever be wrong.
+
+### Where a form is filed (backend V76, 2026-12-20)
+
+`formFilingGate(form, online)` is the one place that decides whether the tablet may start a filing
+and press «ارسال نهایی». `tabletFiling: false` («فقط پنل») hides «فرم جدید» but keeps the form in the
+catalogue: removing it would make a draft already on the device unopenable. `onlineOnly` (every
+form with a lookup) disables both offline. The start is judged once when the page opens — a
+connection that drops mid-fill must not lock the draft being typed — and the final submit is judged
+again in the confirm handler, so a dialog left open while the connection dropped queues nothing.
+The server is still the boundary: a refused new filing comes back `VALIDATION_ERROR` and stays on
+the device as failed, never deleted.
+

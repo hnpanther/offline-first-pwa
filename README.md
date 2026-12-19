@@ -122,7 +122,17 @@ The backend has the same arrangement — see its `README.md`, `AGENTS.md` and `d
   reason, and a recorded use's answer carries the next ones. Required fields are named before
   anything is sent. A closing stage ends the permit: later lookups answer «بسته شده». A fresh lookup
   of the same filing keeps what was being entered, and an answer held while the connection dropped
-  says so at once.
+  says so at once. Since 2026-12-20 a stage field may also be a reference-list choice (one, or up to
+  twenty people), an asset, a signature pad, a video or a sound recording
+  (`StageRichFieldInputs.tsx`): the list and the asset register are searched on the server through
+  the lookup and never stored; a signature, video or sound is uploaded the moment it is made; the
+  tablet sends codes and ids, and the server stamps every label.
+- **Where a form is filed** (backend V76). A form marked «فقط پنل» stays in the list, so a draft on
+  the device still opens, but shows «فقط از پنل ثبت می‌شود» and no «فرم جدید»; the server refuses a
+  new filing from the tablet (kept on the device as failed) and still accepts a draft it already
+  holds. A form looked up by number is **online-only**: «فرم جدید» and «ارسال نهایی» are offered only
+  while the server can be reached, with a banner saying why; an open draft is still saved on the
+  device, and nothing is queued (`formFilingGate` in `utils/formVerification.ts`).
 - **Dynamic forms** — field definitions pulled from the server; warning/danger numeric ranges. An optional `helpText` on a field or a line column is shown beside the control as plain text (line breaks kept); it is not the unit line and it is not uploaded as an answer. A number or choice keeps the previous accepted reading behind a small info mark under the field, from `previousReadings` on the bundle. On a finished round that same mark also shows the frozen band. A number with a rate-of-change limit (backend V40, an asset's own since V41) shows it in the same mark, while filling too: «حداکثر تغییر مجاز نسبت به قرائت قبلی: …» ("the largest change allowed from the previous reading") — the server judges the jump. It is display only and is not uploaded. A description of the equipment itself, when one exists, belongs in the asset header rather than on that line
 - **Searchable choice lists** — a `select` / `multiselect` with more than eight options becomes a
   search box (Persian-aware: «ي/ی», «ك/ک», ZWNJ, Persian/Arabic digits — the same table of cases the
@@ -2016,7 +2026,9 @@ Backend: `backend-offline-first`, default port **8081**.
 | GET | `/api/form-verifications/profiles` | Forms this user may look numbers up in, with the readers each accepts (backend V74) |
 | POST | `/api/form-verifications` | Look a number up: `{number, method, formId?}` → a verdict, and the whitelisted contents when valid. `no-store`, `429` past 30 a minute |
 | POST | `/api/form-verifications/uses` | Record a stage on a valid answer: `{submissionId, checkId, action, note, clientActionId, values}` (`values` by field key, backend V75), judged again by the server under a lock; the answer carries the stages as they now stand |
-| POST | `/api/form-verifications/files` | Upload one stage photograph before the use (multipart `id`, `checkId`, `stage`, `fieldKey`, `file`; backend V75). `DELETE /api/attachments/{id}` removes one no use has claimed |
+| POST | `/api/form-verifications/files` | Upload one stage file before the use — a photograph, and since 2026-12-20 a signature, a video or a sound (multipart `id`, `checkId`, `stage`, `fieldKey`, `file`; backend V75). `DELETE /api/attachments/{id}` removes one no use has claimed |
+| GET | `/api/form-verifications/checks/{checkId}/list-items` | Search the reference list a stage field names, through this lookup (`stage`, `fieldKey`, `q`; 2026-12-20). `no-store` |
+| GET | `/api/form-verifications/checks/{checkId}/assets` | Search assets across the plant for a stage's asset field, through this lookup (2026-12-20). `no-store` |
 | GET | `/api/form-submissions/changes` | This user's filings, a page at a time, for سوابق فرم‌ها (the old full array at `/api/form-submissions` was removed on 2026-12-17) |
 
 ### Inbox bundle shape (`LogSheetBundleDto`)

@@ -21,11 +21,24 @@ import { DateTimeFieldInput } from '@/components/forms/DateTimeFieldInput'
 import { compressImage } from '@/utils/mediaCapture'
 import { ApiError } from '@/services/api/client'
 import { uploadStageFile, type StageFieldDto } from '@/services/api/formVerification'
-import { MAX_STAGE_PHOTOS, type StagePhoto } from '@/utils/formVerification'
+import {
+  MAX_STAGE_PHOTOS,
+  type StageAssetChoice,
+  type StageChoice,
+  type StagePhoto
+} from '@/utils/formVerification'
+import {
+  StageAssetInput,
+  StageLookupInput,
+  StageMediaInput,
+  StageSignatureInput
+} from '@/components/forms/StageRichFieldInputs'
 
 /**
  * One field of a stage recorded after a lookup (backend V75): a time, a short or long text, a
- * number, yes/no, a choice from a list, or photographs.
+ * number, yes/no, a choice from a list, or photographs — and, since 2026-12-20, the form's richer
+ * types: a reference-list choice, an asset, a signature, a video or a sound recording
+ * (`StageRichFieldInputs`).
  *
  * <h3>Photographs go to the server at once, and are never queued</h3>
  *
@@ -83,6 +96,28 @@ export function StageFieldInput({
       return (
         <StagePhotos field={field} label={label} stage={stage} checkId={checkId}
           photos={Array.isArray(value) ? (value as StagePhoto[]) : []} onChange={onChange} disabled={disabled} />
+      )
+    case 'lookup':
+    case 'lookupmulti':
+      return (
+        <StageLookupInput field={field} label={label} stage={stage} checkId={checkId} disabled={disabled}
+          value={Array.isArray(value) ? (value as StageChoice[]) : []} onChange={onChange} />
+      )
+    case 'asset':
+      return (
+        <StageAssetInput field={field} label={label} stage={stage} checkId={checkId} disabled={disabled}
+          value={value && typeof value === 'object' ? (value as StageAssetChoice) : null} onChange={onChange} />
+      )
+    case 'signature':
+      return (
+        <StageSignatureInput field={field} label={label} stage={stage} checkId={checkId} disabled={disabled}
+          value={Array.isArray(value) ? (value as StagePhoto[]) : []} onChange={onChange} />
+      )
+    case 'video':
+    case 'audio':
+      return (
+        <StageMediaInput field={field} label={label} stage={stage} checkId={checkId} disabled={disabled}
+          value={Array.isArray(value) ? (value as StagePhoto[]) : []} onChange={onChange} />
       )
     default:
       return (

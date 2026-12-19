@@ -27,6 +27,7 @@ import { pullOwnFormHistory } from '@/services/sync/formHistorySync'
 import { isActiveFormSubmission, isHistoryFormSubmission } from '@/utils/formHistory'
 import { persianFormDescription, persianFormTitle } from '@/utils/persianFormTitle'
 import { canReachServer } from '@/utils/connectivity'
+import { formFilingGate } from '@/utils/formVerification'
 import { isAwaitingApproval } from '@/utils/formVerification'
 import { syncManager } from '@/services/sync'
 import { hasPlantWideScope } from '@/types/auth'
@@ -145,6 +146,7 @@ export function FormListPage({ mode = 'active' }: { mode?: 'active' | 'history' 
                   <Stack spacing={1}>
                     {forms.map(form => {
                       const description = persianFormDescription(form.description)
+                      const gate = formFilingGate(form, canUseServer)
                       return (
                         <Card key={form.id} variant="outlined">
                           <CardContent sx={{ display: 'flex', alignItems: 'center', gap: 2, py: 1.5, '&:last-child': { pb: 1.5 } }}>
@@ -158,11 +160,17 @@ export function FormListPage({ mode = 'active' }: { mode?: 'active' | 'history' 
                                   {description}
                                 </Typography>
                               )}
+                              {!gate.mayStart && (
+                                <Typography variant="caption" color="text.secondary" component="div">
+                                  {gate.panelOnly ? 'فقط از پنل ثبت می‌شود' : 'فقط با اتصال به سرور'}
+                                </Typography>
+                              )}
                             </Box>
                             <Button
                               variant="contained"
                               size="small"
                               startIcon={<AddIcon />}
+                              disabled={!gate.mayStart}
                               onClick={() => navigate(`/forms/new/${form.id}`)}
                             >
                               {t.forms.newDraft}

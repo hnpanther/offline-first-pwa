@@ -997,6 +997,13 @@ export interface CachedFormDefinition {
   approvalPolicy?: FormApprovalPolicy
   /** The text field whose answer is the filing's lookup number (V74); the server checks it at submit. */
   verificationNumberField?: string
+  /**
+   * `false`: filed from the panel only (backend V76). The form stays in the catalogue so a draft
+   * already on the device opens, but no new filing starts here. Absent: allowed.
+   */
+  tabletFiling?: boolean
+  /** A lookup form (V76): started and finally submitted only while the server can be reached. */
+  onlineOnly?: boolean
   fetchedAt: number
 }
 

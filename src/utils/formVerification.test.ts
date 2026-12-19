@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  formFilingGate,
   initialStageDraft,
   missingStageFields,
   stageValuesPayload,
@@ -103,5 +104,52 @@ describe('stages recorded after a lookup (backend V75)', () => {
 
   it('words a closed filing', () => {
     expect(verdictText('CLOSED').label).toBe('بسته شده')
+  })
+})
+
+describe('where a form is filed (backend V76)', () => {
+  it('a panel-only form starts nothing here, whatever the connection', () => {
+    expect(formFilingGate({ tabletFiling: false }, true)).toMatchObject({ panelOnly: true, mayStart: false, mayFinalSubmit: true })
+    expect(formFilingGate({ tabletFiling: false }, false)).toMatchObject({ mayStart: false, mayFinalSubmit: false })
+  })
+
+  it('a lookup form starts and submits only online, and says why', () => {
+    expect(formFilingGate({ onlineOnly: true }, true)).toMatchObject({ mayStart: true, mayFinalSubmit: true, reason: null })
+    const offline = formFilingGate({ onlineOnly: true }, false)
+    expect(offline).toMatchObject({ mayStart: false, mayFinalSubmit: false })
+    expect(offline.reason).toContain('پیش‌نویس روی دستگاه ذخیره می‌ماند')
+  })
+
+  it('an ordinary form, or a catalogue from an older server, is unchanged', () => {
+    expect(formFilingGate({}, false)).toMatchObject({ mayStart: true, mayFinalSubmit: true, reason: null })
+    expect(formFilingGate(null, false).mayStart).toBe(true)
+  })
+})
+
+describe('stage fields of the form\'s own types (2026-12-20)', () => {
+  const stage = {
+    label: 'شروع کار', available: true, once: true, closes: false,
+    fields: [
+      { key: 'f1', label: 'پرسنل', type: 'lookupmulti' as const, required: true, list: 'crew' },
+      { key: 'f2', label: 'تجهیز', type: 'asset' as const, required: false },
+      { key: 'f3', label: 'امضا', type: 'signature' as const, required: true },
+      { key: 'f4', label: 'فیلم', type: 'video' as const, required: false }
+    ]
+  }
+
+  it('starts empty and names what is missing', () => {
+    const draft = initialStageDraft(stage, 0)
+    expect(missingStageFields(stage, draft)).toEqual(['پرسنل', 'امضا'])
+  })
+
+  it('sends codes and ids, never a label', () => {
+    const draft = {
+      f1: [{ code: 'P-1', label: 'علی' }, { code: 'P-2', label: 'سارا' }],
+      f2: { assetId: 42, code: 'PMP-1', label: 'پمپ' },
+      f3: [{ id: 'sig-1', previewUrl: 'blob:x' }],
+      f4: []
+    }
+    expect(missingStageFields(stage, draft)).toEqual([])
+    expect(stageValuesPayload(stage, draft)).toEqual({ f1: ['P-1', 'P-2'], f2: { assetId: 42 }, f3: ['sig-1'] })
   })
 })

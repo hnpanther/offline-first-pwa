@@ -120,14 +120,42 @@ export function newClientActionId(): string {
 
 /** At most this many photographs per stage photo field (`VerificationStage.MAX_PHOTOS_PER_FIELD`). */
 export const MAX_STAGE_PHOTOS = 3
+/** At most this many people in a «چند انتخاب از فهرست مرجع» field (`MAX_LOOKUP_CHOICES`). */
+export const MAX_STAGE_CHOICES = 20
 
-/** A stage photograph on the device: its server id once uploaded, and a local preview. */
+/** Whether a stage field holds files uploaded before the use (`VerificationStage.isFileType`). */
+export function isStageFileType(type: string | undefined): boolean {
+  return type === 'image' || type === 'video' || type === 'audio' || type === 'signature'
+}
+
+/** How many files a stage field takes: three photographs, one of anything else (`maxFiles`). */
+export function maxStageFiles(type: string | undefined): number {
+  return type === 'image' ? MAX_STAGE_PHOTOS : 1
+}
+
+/** A stage file on the device: its server id once uploaded, and a local preview. */
 export interface StagePhoto {
   id: string
   previewUrl: string
 }
 
-/** What the person has entered for one stage, by field key. A photo field holds {@link StagePhoto}s. */
+/** A reference-list choice as the stage form holds it; only the code is sent. */
+export interface StageChoice {
+  code: string
+  label: string
+}
+
+/** An asset as the stage form holds it; only the id is sent. */
+export interface StageAssetChoice {
+  assetId: number | string
+  code: string
+  label?: string
+}
+
+/**
+ * What the person has entered for one stage, by field key. A file field holds {@link StagePhoto}s,
+ * a reference-list field {@link StageChoice}s, an asset field one {@link StageAssetChoice}.
+ */
 export type StageDraft = Record<string, unknown>
 
 /**
@@ -139,14 +167,17 @@ export function initialStageDraft(stage: StageViewDto | null | undefined, now: n
   const draft: StageDraft = {}
   for (const field of stage?.fields ?? []) {
     if (field.type === 'datetime') draft[field.key] = { type: 'datetime', epochMs: now }
-    if (field.type === 'image') draft[field.key] = []
+    if (isStageFileType(field.type) || field.type === 'lookup' || field.type === 'lookupmulti') draft[field.key] = []
   }
   return draft
 }
 
 function isEmpty(field: StageFieldDto, value: unknown): boolean {
   if (value == null) return true
-  if (field.type === 'image') return !Array.isArray(value) || value.length === 0
+  if (isStageFileType(field.type) || field.type === 'lookup' || field.type === 'lookupmulti') {
+    return !Array.isArray(value) || value.length === 0
+  }
+  if (field.type === 'asset') return typeof value !== 'object' || (value as StageAssetChoice).assetId == null
   if (field.type === 'checkbox') return typeof value !== 'boolean'
   if (typeof value === 'string') return value.trim() === ''
   return false
@@ -159,16 +190,56 @@ export function missingStageFields(stage: StageViewDto | null | undefined, draft
 
 /**
  * The values a use sends, in the shape the server normalises: a date and time as
- * `{type:'datetime', epochMs}`, a photo field as the uploaded ids, empty fields left out.
+ * `{type:'datetime', epochMs}`, a file field as the uploaded ids, a reference-list field as the
+ * chosen codes, an asset as `{assetId}` — never a label, which the server takes from its own
+ * list and register — and empty fields left out.
  */
 export function stageValuesPayload(stage: StageViewDto | null | undefined, draft: StageDraft): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const field of stage?.fields ?? []) {
     const value = draft[field.key]
     if (isEmpty(field, value)) continue
-    if (field.type === 'image') out[field.key] = (value as StagePhoto[]).map(p => p.id)
+    if (isStageFileType(field.type)) out[field.key] = (value as StagePhoto[]).map(p => p.id)
+    else if (field.type === 'lookup' || field.type === 'lookupmulti') {
+      out[field.key] = (value as StageChoice[]).map(c => c.code)
+    } else if (field.type === 'asset') out[field.key] = { assetId: (value as StageAssetChoice).assetId }
     else if (typeof value === 'string') out[field.key] = value.trim()
     else out[field.key] = value
   }
   return out
 }
+
+// ------------------------------------------------------------------ where a form is filed (backend V76)
+
+/**
+ * What the tablet may do with a form now. `panelOnly`: no new filing starts here, and the server
+ * refuses one — a draft already on the device stays and opens, and is delivered only if the server
+ * already holds it. `onlineOnly` (a lookup form): a new filing starts, and a final submit is
+ * pressed, only while the server can be reached; a draft is still saved on the device offline.
+ * The server is the boundary for both; this only decides what the screen offers.
+ */
+export function formFilingGate(
+  form: { tabletFiling?: boolean; onlineOnly?: boolean } | null | undefined,
+  online: boolean
+): { panelOnly: boolean; mayStart: boolean; mayFinalSubmit: boolean; reason: string | null } {
+  const panelOnly = form?.tabletFiling === false
+  const needsServer = form?.onlineOnly === true
+  if (panelOnly) {
+    return {
+      panelOnly,
+      mayStart: false,
+      mayFinalSubmit: online,
+      reason: 'این فرم فقط از پنل ثبت می‌شود. پیش‌نویسی که پیش‌تر به سرور رسیده باشد هنوز ارسال می‌شود؛ پیش‌نویسی که نرسیده روی همین دستگاه می‌ماند.'
+    }
+  }
+  if (needsServer && !online) {
+    return {
+      panelOnly,
+      mayStart: false,
+      mayFinalSubmit: false,
+      reason: 'این فرم فقط با اتصال به سرور شروع و ارسال می‌شود، چون شماره و اعتبار آن را سرور همان لحظه بررسی می‌کند. پیش‌نویس روی دستگاه ذخیره می‌ماند.'
+    }
+  }
+  return { panelOnly, mayStart: true, mayFinalSubmit: true, reason: null }
+}
+

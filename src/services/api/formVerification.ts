@@ -29,12 +29,27 @@ export interface VerificationUseDto {
   note?: string | null
   /** The stage's answers as text, in field order (V75). */
   values?: VerificationAnswerDto[]
-  /** The photographs the use claimed; the tablet only counts them. */
+  /** The photographs and drawn signatures the use claimed; the tablet only counts them. */
   photoIds?: string[]
+  /** Every file the use claimed, with its kind (2026-12-20); the panel plays them. */
+  files?: Array<{ id: string; fieldKey: string; kind: 'IMAGE' | 'VIDEO' | 'AUDIO' }>
 }
 
-/** The closed set of stage field types (`VerificationStage.FIELD_TYPES`). */
-export type StageFieldType = 'datetime' | 'text' | 'textarea' | 'number' | 'checkbox' | 'select' | 'image'
+/** The closed set of stage field types (`VerificationStage.FIELD_TYPES`, widened 2026-12-20). */
+export type StageFieldType =
+  | 'datetime'
+  | 'text'
+  | 'textarea'
+  | 'number'
+  | 'checkbox'
+  | 'select'
+  | 'lookup'
+  | 'lookupmulti'
+  | 'asset'
+  | 'image'
+  | 'video'
+  | 'audio'
+  | 'signature'
 
 export interface StageFieldDto {
   key: string
@@ -42,6 +57,23 @@ export interface StageFieldDto {
   type: StageFieldType
   required: boolean
   options?: string[]
+  /** The reference list's code, for `lookup` / `lookupmulti`. */
+  list?: string
+}
+
+/** A reference-list item a stage field may choose (`StageListItem`). */
+export interface StageListItemDto {
+  code: string
+  label: string
+  detail?: string
+}
+
+/** An asset a stage field may name (`StageAsset`). */
+export interface StageAssetDto {
+  assetId: number | string
+  code: string
+  label?: string
+  tag?: string
 }
 
 /** A stage of the form as this filing stands (V75): whether it may be recorded now, and why not. */
@@ -63,6 +95,7 @@ export interface StageFileDto {
   sizeBytes?: number
   width?: number
   height?: number
+  kind?: 'IMAGE' | 'VIDEO' | 'AUDIO'
 }
 
 export interface VerificationLookupResult {
@@ -134,7 +167,16 @@ export function recordFormUse(
  * The id is minted here, so a retried upload returns the same stored row.
  */
 export function uploadStageFile(
-  input: { id: string; checkId: number | string; stage: string; fieldKey: string; blob: Blob; width?: number; height?: number },
+  input: {
+    id: string
+    checkId: number | string
+    stage: string
+    fieldKey: string
+    blob: Blob
+    width?: number
+    height?: number
+    fileName?: string
+  },
   signal?: AbortSignal
 ): Promise<StageFileDto> {
   const form = new FormData()
@@ -144,6 +186,32 @@ export function uploadStageFile(
   form.append('fieldKey', input.fieldKey)
   if (input.width) form.append('width', String(input.width))
   if (input.height) form.append('height', String(input.height))
-  form.append('file', input.blob, 'stage-photo.jpg')
+  form.append('file', input.blob, input.fileName ?? 'stage-photo.jpg')
   return apiClient.multipart<StageFileDto>('/api/form-verifications/files', form, signal)
+}
+
+function stageQuery(input: { stage: string; fieldKey: string; q: string }): string {
+  const params = new URLSearchParams({ stage: input.stage, fieldKey: input.fieldKey, q: input.q })
+  return params.toString()
+}
+
+/**
+ * Searches the reference list a stage field names, through this lookup (2026-12-20). Online: the
+ * list never reaches the tablet's storage for a stage, and a retired item is never offered.
+ */
+export function searchStageListItems(
+  input: { checkId: number | string; stage: string; fieldKey: string; q: string },
+  signal?: AbortSignal
+): Promise<StageListItemDto[]> {
+  return apiClient.get<StageListItemDto[]>(
+    `/api/form-verifications/checks/${encodeURIComponent(String(input.checkId))}/list-items?${stageQuery(input)}`, signal)
+}
+
+/** Searches assets across the plant for a stage's asset field, through this lookup (2026-12-20). */
+export function searchStageAssets(
+  input: { checkId: number | string; stage: string; fieldKey: string; q: string },
+  signal?: AbortSignal
+): Promise<StageAssetDto[]> {
+  return apiClient.get<StageAssetDto[]>(
+    `/api/form-verifications/checks/${encodeURIComponent(String(input.checkId))}/assets?${stageQuery(input)}`, signal)
 }

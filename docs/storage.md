@@ -45,7 +45,7 @@ Refetched by `pullBootstrap` (and form catalog pull); safe to lose because the n
 | `logSheetTemplates` | `id, scopeType, scopeId` | Templates |
 | `fieldDefinitions` | `id, classId, order` | Form schemas (per-class fallback) |
 | `operationalUnits` | `id, code, parentId` | Org chart |
-| `formDefinitions` | `id, code` | Fillable ad-hoc form catalog (carrier 3) — live fields for a *new* draft. Since backend V74 a row may also carry `approvalPolicy` and `verificationNumberField` (plain properties, no index, no version step). **`title` is not indexed** — `getAllFormDefinitions` sorts in memory; `orderBy('title')` throws and empties `/forms` while `get(id)` deep-links still work |
+| `formDefinitions` | `id, code` | Fillable ad-hoc form catalog (carrier 3) — live fields for a *new* draft. Since backend V74 a row may also carry `approvalPolicy` and `verificationNumberField`, and since V76 `tabletFiling` (only when `false`) and `onlineOnly` (only when `true`) — plain properties, no index, no version step. **`title` is not indexed** — `getAllFormDefinitions` sorts in memory; `orderBy('title')` throws and empties `/forms` while `get(id)` deep-links still work |
 
 **`assetEntries` indexes both `nfcTagId` and `nfcSerial`** because a scan resolves on either
 one, and it has to resolve instantly while the operator holds a phone against a pipe. The fill
