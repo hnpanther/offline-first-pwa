@@ -30,8 +30,8 @@ ones that concern this repository's half:
 
 - **D-07.** No CA private key on the PWA host. Only nginx's own `key.pem` remains, owned by uid
   101 with mode `0400`. See [Certificates](#certificates).
-- **D-11.** The systemd and WinSW configs below include `security-headers.conf` in every
-  `location` that sets its own `add_header`.
+- **D-11.** A site installed with systemd or WinSW before 2026-12-22 takes the configuration below again:
+  it now includes `security-headers.conf`, also in every `location` that sets its own `add_header`.
 - **D-10.** QR and barcode scanning is retested through nginx, in a fresh browser profile.
 - **D-04.** nginx and the backend share a host, or 8081 admits only the nginx host.
 - **Each release.** The update notice appears through the live nginx, and one round goes offline
@@ -330,6 +330,17 @@ sudo apt install nginx
 sudo systemctl enable --now nginx
 ```
 
+**The security headers come from one file**, the same one the Docker image serves. Copy it from this
+repository first; without it `nginx -t` fails and says so:
+
+```bash
+sudo install -D -m 644 docker/nginx/snippets/security-headers.conf /etc/nginx/snippets/security-headers.conf
+```
+
+It carries the Content-Security-Policy, `nosniff`, `X-Frame-Options`, `Referrer-Policy` and
+`Permissions-Policy`. Copy it again when a release changes it. Its last line looks for an HSTS file that
+only the image makes; where none exists it does nothing, so there is no HSTS here unless you add it.
+
 Site file — `server` blocks only. `sites-available/*` is included from **inside** the main
 `http { … }` block, so `worker_processes`, `events` and `http` cannot appear there; nginx refuses
 to load a file that contains them.
@@ -351,6 +362,10 @@ server {
 
     root  /var/www/offline-first-pwa/dist;
     index index.html;
+
+    # CSP and the other security headers. A location with an add_header of its own inherits
+    # none of these, so it includes the file again.
+    include /etc/nginx/snippets/security-headers.conf;
 
     # ── First load and every service-worker update go over plant Wi-Fi ──────────────────
     #
@@ -383,6 +398,7 @@ server {
     # same while its content changes, and a cached copy of it freezes the whole fleet on
     # the previous build.
     location /assets/ {
+        include /etc/nginx/snippets/security-headers.conf;
         add_header Cache-Control "public, max-age=31536000, immutable";
     }
 
@@ -402,7 +418,16 @@ server {
     # The service worker and its manifest must never be served from cache, or a tablet keeps
     # running the previous build for as long as its cached copy is considered fresh — and the
     # symptom is a device that is simply out of date, with nothing failing.
-    location ~* (sw\.js|workbox-.*\.js|manifest\.webmanifest)$ {
+    location ~* (sw\.js|workbox-.*\.js)$ {
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Cache-Control "no-cache";
+    }
+
+    # Not in nginx's mime.types, and the headers above say `nosniff`.
+    location = /manifest.webmanifest {
+        types { }
+        default_type application/manifest+json;
+        include /etc/nginx/snippets/security-headers.conf;
         add_header Cache-Control "no-cache";
     }
 }
@@ -412,6 +437,13 @@ server {
 sudo ln -sf /etc/nginx/sites-available/offline-pwa /etc/nginx/sites-enabled/offline-pwa
 sudo nginx -t          # must pass
 sudo systemctl reload nginx
+```
+
+Then look at what a browser gets. Every one of the three must show the policy, because a `location` with
+an `add_header` of its own silently drops the inherited ones:
+
+```bash
+for p in / /sw.js /manifest.webmanifest; do curl -skI "https://192.168.1.4$p" | grep -i content-security-policy; done
 ```
 
 **`nginx -t` before every reload.** A reload with a broken config leaves the previous one running,
@@ -570,6 +602,10 @@ running, so the change appears to have done nothing — and you go looking in th
 
 ### The whole `nginx.conf`
 
+Copy `docker/nginx/snippets/security-headers.conf` from this repository to
+`D:\MyApp\nginx\conf\snippets\` first, and delete its last line (`include /etc/nginx/conf.d/…`): that
+path is the Docker image's.
+
 There are no `sites-available` / `sites-enabled` directories on Windows, so the top-level
 directives are required — this **is** the main file, and `server { }` must sit inside `http { }`
 or nginx reports `"server" directive is not allowed here`.
@@ -606,6 +642,10 @@ http {
         root  D:/MyApp/nginx/html/offline-first-pwa/dist;
         index index.html;
 
+        # CSP and the other security headers. A location with an add_header of its own inherits
+        # none of these, so it includes the file again.
+        include D:/MyApp/nginx/conf/snippets/security-headers.conf;
+
         # ── First load and every service-worker update go over plant Wi-Fi ──────────────────
         #
         # The precache is ~1.3 MB, almost all of it JavaScript, and it is fetched in full on a
@@ -634,6 +674,7 @@ http {
         # same while its content changes, and a cached copy of it freezes the whole fleet on
         # the previous build.
         location /assets/ {
+            include D:/MyApp/nginx/conf/snippets/security-headers.conf;
             add_header Cache-Control "public, max-age=31536000, immutable";
         }
 
@@ -649,7 +690,16 @@ http {
             proxy_send_timeout 300s;
         }
 
-        location ~* (sw\.js|workbox-.*\.js|manifest\.webmanifest)$ {
+        location ~* (sw\.js|workbox-.*\.js)$ {
+            include D:/MyApp/nginx/conf/snippets/security-headers.conf;
+            add_header Cache-Control "no-cache";
+        }
+
+        # Not in nginx's mime.types, and the headers above say `nosniff`.
+        location = /manifest.webmanifest {
+            types { }
+            default_type application/manifest+json;
+            include D:/MyApp/nginx/conf/snippets/security-headers.conf;
             add_header Cache-Control "no-cache";
         }
     }

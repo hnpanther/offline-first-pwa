@@ -105,7 +105,7 @@ content.
 | Store | Key | Holds |
 |---|---|---|
 | `settings` | `key` | `AppSettings` — server URL, sync interval, NFC mode, screen orientation, and the server-owned values bootstrap mirrors here (`attachmentLimits`, the scan and annotation policies, and since backend V24 the optional `deviceRetention` — absent until a server sends it, which is what keeps the purge on the shipped constants; no Dexie version change, it is a field of the one settings row) |
-| `syncMeta` | `key` | Last-sync timestamps per resource; `lastBacklogReport` (backend V25) — the last «ارسال‌نشده» count sent to the server and the session it went to, so an unchanged number is not resent every pass; `serverClock` (roadmap §7) — the measured `server − device` offset, its round trip, when it was measured and the server time last seen; `sessionLastContactAt` (backend V28) — server time of the last authenticated answer, which the offline-session ceiling counts from, cleared at sign-out; `deviceStatusCheckedAt` (backend V28) — device time of the signed-in device-status check, which spaces them 30 minutes apart; `form-editor:*` — unsaved editor input, see below |
+| `syncMeta` | `key` | Last-sync timestamps per resource; `lastBacklogReport` (backend V25) — the last «ارسال‌نشده» count sent to the server and the session it went to, so an unchanged number is not resent every pass; `serverClock` (roadmap §7) — the measured `server − device` offset, its round trip, when it was measured and the server time last seen; `sessionLastContactAt` (backend V28) — server time of the last authenticated answer, which the offline-session ceiling counts from, cleared at sign-out; `deviceStatusCheckedAt` (backend V28) — device time of the signed-in device-status check, which spaces them 30 minutes apart; `dataAgeLedger` and `dataPurgeReports` (backend V77) — since when each item has been untouched, and the removed undelivered work the panel has not been told of ([sync.md](sync.md#data-age-ceiling)); no Dexie version change; `form-editor:*` — unsaved editor input, see below |
 
 **Editor recovery rows (`form-editor:*` in `syncMeta`).** Unsaved input survives a reload, a
 waiting service worker or a killed tab (backend issue R-03). There are three key shapes:
@@ -118,7 +118,8 @@ waiting service worker or a killed tab (backend issue R-03). There are three key
 
 `purgeOrphanEditorRecovery` (`services/storage/editorRecovery.ts`) runs after the retention
 purges in each sync pass, and when the device comes online. It decides and deletes in one
-transaction. A row whose parent still exists is kept at any age (issue P-12). These rows are not
+transaction. A row whose parent still exists is kept at any age (issue P-12), and while the age ceiling
+is on it leaves the `"new"` rows to that ceiling, which warns before it deletes. These rows are not
 cleared at sign-out: each is bound to its owner and site. They count as unsynced work in the
 version-mismatch guard and as `editors` in the pre-wipe inventory.
 
@@ -301,6 +302,7 @@ wiping a user's database on an unrelated error would be far worse than failing l
 | "Clear site data" | ❌ | ❌ | ❌ | ❌ | ❌ |
 | PWA uninstalled | ❌ | ❌ | ❌ | ❌ | ❌ |
 | **Offline-session lock** (backend V28) | ✅ | ❌ — as logout | ✅ | ✅ | ✅ |
+| **Age ceiling** switched on by the server (backend V77), for what nobody touched for N days | ✅ | — own lease | ❌ — **unsent work too, after a warning** | ❌ | ✅ |
 | **Wipe ordered by the server** (backend V28) | ❌ | ❌ | ❌ — **unsent rounds too** | ❌ | ✅ server address only |
 
 **Logout does not clear local work**, and that is deliberate on a shared tablet: an operator

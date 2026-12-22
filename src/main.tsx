@@ -7,6 +7,7 @@ import { openDatabase, DatabaseVersionMismatchError } from '@/services/storage/d
 import { getSettings, saveSettings } from '@/services/storage'
 import { loadServerClock } from '@/services/clock/serverClockStore'
 import { loadSessionContact } from '@/services/auth/offlineSession'
+import { applyDataAgeCeiling, startDataAgeCeiling } from '@/services/sync/dataAgeCeiling'
 import {
   WIPE_BROADCAST_CHANNEL,
   confirmPendingWipe,
@@ -109,6 +110,7 @@ try {
  *  2. The database opens — or the app stops on a version it must not open through.
  *  3. The server clock and the last server contact are read into memory before the first render,
  *     because deadlines are decided synchronously during rendering (PWA roadmap §7).
+ *  4. The data-age ceiling removes what is past it (backend V77). It needs the clock of step 3.
  */
 async function start(): Promise<void> {
   const wipe = await resumeDeviceWipe()
@@ -139,6 +141,11 @@ async function start(): Promise<void> {
 
   await loadServerClock().catch(() => undefined)
   await loadSessionContact().catch(() => undefined)
+
+  // The age ceiling (backend V77): before the first render, with no network and no session, so
+  // what has to go is gone before anybody can open it. Off unless an administrator switched it on.
+  await applyDataAgeCeiling({ atStart: true })
+  startDataAgeCeiling()
 
   // Persistent storage is requested once the database exists. Now that captured photos and audio
   // live in IndexedDB this origin is a plausible eviction target, and eviction would take the

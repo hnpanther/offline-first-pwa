@@ -23,6 +23,7 @@ import CloudOffIcon from '@mui/icons-material/CloudOff'
 import { hasPlantWideScope } from '@/types/auth'
 import { canReachServer } from '@/utils/connectivity'
 import { formatJalaliDateTime } from '@/utils/formatDate'
+import { DataAgeNotice } from '@/components/common/DataAgeNotice'
 import { t } from '@/i18n'
 
 function StatCard({
@@ -129,6 +130,8 @@ export function Dashboard() {
           variant="filled"
         />
       </Box>
+
+      <DataAgeNotice />
 
       {/*
         Stat cards. Plain CSS grid rather than MUI's <Grid container>: that one

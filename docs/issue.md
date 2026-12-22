@@ -43,7 +43,7 @@ marked `Fixed` with the commit, not deleted.
 | [D-08](#d-08--modules-and-packages-the-site-never-uses-low) | Low | Deployment | nginx modules and packages the site never uses | **Fixed in 1.0.2** |
 | [D-09](#d-09--nginx-logs-are-lost-whenever-the-container-is-re-created-medium) | Medium | Deployment | nginx logs are lost whenever the container is re-created | **Fixed in 1.0.3** |
 | [D-10](#d-10--the-csp-may-block-the-qr-and-barcode-decoder-in-the-browser-high-unverified) | **High** | Deployment / Bug | The CSP had no `'wasm-unsafe-eval'`: QR and barcode scanning failed in the browser delivery | **Confirmed 2026-11-19; fixed in the next image (1.0.4)** — the retest is an **administrator check** ([administrator checklist](deployment.md#administrator-checklist)) |
-| [D-11](#d-11--systemd-and-winsw-nginx-send-no-security-headers-medium) | Medium | Deployment | systemd / WinSW nginx configs send no security headers (no CSP) | **Administrator check** ([administrator checklist](deployment.md#administrator-checklist)) — include `security-headers.conf` |
+| [D-11](#d-11--systemd-and-winsw-nginx-send-no-security-headers-medium) | Medium | Deployment | systemd / WinSW nginx configs send no security headers (no CSP) | **Fixed in the documents (2026-12-22)** — the systemd and WinSW configs include `security-headers.conf`; an installed site must take the new config ([administrator checklist](deployment.md#administrator-checklist)) |
 
 **Status on 2026-11-17.** `mfdcs-pwa:1.0.2` is built and verified (`docker/DEPLOY.md` § "Verified
 on 2026-11-17"). It closes D-01, D-02, D-03, D-06 and D-08. **No application code changed** — the
@@ -286,11 +286,8 @@ failed row and an expired draft alike, under the server's settings and under the
 declines to keep a refusal, and which the device records as `serverKeepRefusedAt`. The count on
 `DeviceCheckPage` was built with V25 («ارسال‌نشده» in the storage check). **Not built**: dismissing
 one round by hand — such a round now leaves the tablet only by being delivered. How it may ever
-leave otherwise is **backend roadmap §42, undecided**: clearing by hand, or a hard ceiling set in the
-panel that removes even the only copy after N days. The data is sensitive and a tablet leaving the
-organisation must not carry it permanently, so the recommendation there is the ceiling (off by
-default, and running offline at app start, which no purge does today), with clearing by hand as
-its complement. Tests: `cleanupRetention.test.ts` («rounds that are never purged» — six new cases),
+leave otherwise was backend roadmap §42: **the hard ceiling set in the panel is built since backend V77**
+(2026-12-22, off by default — [sync.md](sync.md#data-age-ceiling)); clearing by hand is not. Tests: `cleanupRetention.test.ts` («rounds that are never purged» — six new cases),
 `retentionRoundTrip.test.ts`, `submitBatchFailures.test.ts` («kept: false»),
 `handoverWithEvidence.test.ts`.
 
@@ -613,6 +610,11 @@ in the Docker image. A site installed with systemd or WinSW serves the PWA with 
 
 *Fix.* Include the same `security-headers.conf` (with D-10's keyword) in those configs, re-included
 in every location that sets its own `add_header`, exactly as the Docker template does.
+
+*Fixed 2026-12-22.* Both configs in `docs/deployment.md`, and the two in the README, include the file at
+server level and in each such location, and serve the manifest with its own type. The Linux one was run
+in nginx 1.30.8 as printed: the policy was on `/`, an asset, `sw.js`, the manifest and an `/api` answer.
+The Windows one was not run.
 
 *The APK, for the record.* It needs no CSP to work: its files load from inside the package, never
 through nginx, and React escapes what the server returns. A `<meta>` CSP in `index.html` would be

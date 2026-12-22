@@ -327,6 +327,11 @@ const fa = {
     unsyncedPurgeNever: 'غیرفعال — هرگز',
     unsyncedPurgeLegacy: 'فعال — پس از ۷ روز (پیش‌نویس منقضی: ۲۴ ساعت)',
     retentionNotReceived: 'هنوز از سرور دریافت نشده؛ قاعده‌ی پیش‌فرض همین نسخه از برنامه',
+    // Backend V77 — the hard age ceiling. Shown, never edited here.
+    maxDataAge: 'سقف عمر دیتا روی این دستگاه',
+    maxDataAgeHint:
+      'هر راند، فرم و فایلی که این مدت دست نخورده باشد از این دستگاه پاک می‌شود، حتی اگر هنوز به سرور نرسیده باشد. از سه روز قبل هشدار داده می‌شود. مدیر آن را روی سرور تنظیم می‌کند.',
+    maxDataAgeAfter: (days: number) => `فعال — پس از ${days} روز`,
     // Backend V28 — the offline-session ceiling. Shown, never edited here.
     offlineSessionLimit: 'قفل برنامه پس از مدت طولانی بدون اتصال به سرور',
     offlineSessionLimitHint:
@@ -377,6 +382,14 @@ const fa = {
     ownStatsHint: 'این آمار فقط مربوط به کارهای خود شماست.',
     quickCollect: 'جمع‌آوری داده',
     drafts: 'پیش‌نویس'
+  },
+  // Backend V77 — the age ceiling, on the login page and the dashboard. «این تبلت» on purpose: the
+  // work may be another operator's.
+  dataAge: {
+    expiring: (count: number, days: number) =>
+      `${count.toLocaleString('fa-IR')} مورد ارسال‌نشده ${days > 1 ? `تا ${days.toLocaleString('fa-IR')} روز دیگر` : 'تا کمتر از یک روز دیگر'} از این تبلت پاک می‌شود. برای ارسال، تبلت را به شبکه وصل کنید و کاربری که آن را ثبت کرده وارد شود.`,
+    removed: (count: number) =>
+      `${count.toLocaleString('fa-IR')} مورد ارسال‌نشده که مدت آن گذشته بود از این تبلت پاک شد. فهرست آن در نخستین اتصال به سرور گزارش می‌شود.`
   },
   attachments: {
     takePhoto: 'گرفتن عکس',

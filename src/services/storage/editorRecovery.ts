@@ -1,5 +1,6 @@
 import { db } from './db'
 import { parseArchivedLogSheetViewId } from './logSheetArchive'
+import { resolveMaxDataAgeDays } from '@/services/sync/deviceRetention'
 
 /**
  * Housekeeping for unsaved editor input kept in `syncMeta` (backend issue R-03).
@@ -67,7 +68,8 @@ export function parseEditorRecoveryKey(key: string): EditorRecoveryKey | null {
  * - a round row whose `logSheets` row is gone;
  * - a saved filing's row whose `formSubmissions` row is gone;
  * - an unsaved new filing's row older than {@link NEW_FORM_RECOVERY_MAX_AGE_MS}. A row
- *   written before `savedAt` existed is stamped now and ages from here.
+ *   written before `savedAt` existed is stamped now and ages from here. While the age ceiling is
+ *   on, that row is the ceiling's instead (`services/sync/dataAgeCeiling.ts`).
  *
  * A row whose parent still exists is kept whatever its age: the operator can still open it.
  * An unrecognised key is kept. Never throws into a sync pass.
@@ -76,6 +78,8 @@ export function parseEditorRecoveryKey(key: string): EditorRecoveryKey | null {
  */
 export async function purgeOrphanEditorRecovery(now = Date.now()): Promise<number> {
   try {
+    const settings = (await db.settings.get('app')) as { deviceRetention?: unknown } | undefined
+    const ceilingOn = resolveMaxDataAgeDays(settings?.deviceRetention) != null
     return await db.transaction('rw', db.syncMeta, db.logSheets, db.formSubmissions, async () => {
       const rows = await db.syncMeta.where('key').startsWith(EDITOR_RECOVERY_PREFIX).toArray()
       let removed = 0
@@ -90,6 +94,9 @@ export async function purgeOrphanEditorRecovery(now = Date.now()): Promise<numbe
           orphan = (await db.logSheets.where('localId').equals(parsed.sheetLocalId).count()) === 0
         } else if (parsed.mode === 'edit') {
           orphan = (await db.formSubmissions.where('localId').equals(parsed.id).count()) === 0
+        } else if (ceilingOn) {
+          // The age ceiling (backend V77) removes it, after a warning and with a report.
+          continue
         } else {
           const value = row.value as { savedAt?: unknown } | null | undefined
           const savedAt = typeof value?.savedAt === 'number' ? value.savedAt : undefined

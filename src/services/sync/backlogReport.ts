@@ -14,7 +14,7 @@ import { db } from '@/services/storage/db'
 import { getAllLogSheets } from '@/services/storage'
 import { getAuthSession } from '@/services/auth'
 import { reportSyncBacklog } from '@/services/api'
-import { computeUndeliveredBacklog, latestEditMarker, isRefusalHeldByServer, type UndeliveredBacklog } from '@/services/sync/undelivered'
+import { computeUndeliveredBacklog, holdsUndeliveredAnswers, holdsUndeliveredReadings, type UndeliveredBacklog } from '@/services/sync/undelivered'
 import type { LogSheet } from '@/types'
 import { serverNow } from '@/services/clock/serverClock'
 import { localWorkVersion } from '@/services/storage/localWorkVersion'
@@ -97,24 +97,18 @@ async function lastReport(): Promise<StoredReport | null> {
 export async function wipeInventory() {
   return db.transaction('r', [db.logSheets, db.logSheetUserArchives, db.formSubmissions, db.attachments, db.nfcFaultReports, db.syncMeta], async () => {
     const liveActions = new Set<string>()
-    const atRisk = (sheet: LogSheet) => {
-      if (sheet.status === 'submitted') return sheet.syncStatus !== 'synced' && !isRefusalHeldByServer(sheet)
-      const marker = latestEditMarker(sheet)
-      return marker != null && marker > (sheet.lateProgressKeptMarker ?? -1)
-    }
     let rounds = 0
     let archives = 0
     await db.logSheets.each(sheet => {
-      if (atRisk(sheet)) {
+      if (holdsUndeliveredReadings(sheet)) {
         rounds++
         if (sheet.clientActionId) liveActions.add(sheet.clientActionId)
       }
     })
     await db.logSheetUserArchives.each(({ sheet }) => {
-      if (atRisk(sheet) && !(sheet.clientActionId && liveActions.has(sheet.clientActionId))) archives++
+      if (holdsUndeliveredReadings(sheet) && !(sheet.clientActionId && liveActions.has(sheet.clientActionId))) archives++
     })
-    const forms = await db.formSubmissions.filter(row => !!row.pendingDiscard || !!row.syncConflict ||
-      (row.status === 'draft' ? !row.serverId || row.draftSyncStatus !== 'synced' : row.syncStatus !== 'synced')).count()
+    const forms = await db.formSubmissions.filter(row => !!row.pendingDiscard || holdsUndeliveredAnswers(row)).count()
     const files = await db.attachments.filter(row => !!row.pendingDelete || row.syncStatus !== 'synced').count()
     const nfc = await db.nfcFaultReports.where('syncStatus').notEqual('synced').count()
     const editors = await db.syncMeta.where('key').startsWith('form-editor:').count()

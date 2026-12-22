@@ -59,6 +59,7 @@ import { clearLocalEditMarkers } from '@/utils/logSheetLocalData'
 import { purgeLocalLogSheets } from '@/services/sync/cleanupLogSheets'
 import { cleanupLocalFormSubmissions } from '@/services/sync/cleanupFormSubmissions'
 import { purgeOrphanEditorRecovery } from '@/services/storage/editorRecovery'
+import { applyDataAgeCeiling, sendDataPurgeReports } from '@/services/sync/dataAgeCeiling'
 import { reportUndeliveredBacklogIfChanged } from '@/services/sync/backlogReport'
 import {
   payloadBytes,
@@ -249,6 +250,7 @@ class SyncManager {
       // synced on an earlier pass can still be waiting on its photos.
       await this.syncAttachments()
       await this.refreshPendingCount()
+      await this.applyDataAge()
       await this.reportBacklog()
       return
     }
@@ -297,6 +299,7 @@ class SyncManager {
       )
       await this.reportBacklog(survivors)
       await this.syncAttachments()
+      await this.applyDataAge()
     } catch (err) {
       await this.emitTransientFailure(
         err instanceof Error ? err.message : 'خطا در ارتباط با سرور',
@@ -679,6 +682,15 @@ class SyncManager {
     } catch (err) {
       console.warn('Backlog report failed', err)
     }
+  }
+
+  /**
+   * The age ceiling (backend V77), after this pass has tried to deliver everything, then the report
+   * of what the ceiling has removed. Neither throws.
+   */
+  private async applyDataAge(): Promise<void> {
+    await applyDataAgeCeiling()
+    await sendDataPurgeReports(this.abortController?.signal)
   }
 
   // ---------------------------------------------------------------------------------------------

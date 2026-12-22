@@ -1901,6 +1901,12 @@ stays on this device»).
 A tablet that has never talked to a server with this setting keeps the old constants:
 24 hours synced, **7 days** failed, **24 hours** expired draft.
 
+**The one exception to every «never» above is the hard age ceiling** (backend V77, off unless an
+administrator switches it on in the panel). Then anything nobody has touched for that many days leaves
+the tablet, undelivered work included. It runs when the app opens, offline and without a sign-in; the
+dashboard and the sign-in page announce undelivered work from three days before, never less than a day;
+the panel is told afterwards. See [docs/sync.md](docs/sync.md#data-age-ceiling).
+
 **What this means for operators:** a completed log sheet stays visible under **History**
 on the device for roughly one day after it syncs (by default). A round that never reached
 the server — rejected, or left as a draft past its deadline — **stays on the tablet** by
@@ -2292,7 +2298,9 @@ Windows there are no `sites-available`/`sites-enabled` directories at all, so ev
 
 #### Linux — `/etc/nginx/sites-available/offline-pwa`
 
-Only `server` blocks. The surrounding `http { … }` is already there.
+Only `server` blocks. The surrounding `http { … }` is already there. Copy
+`docker/nginx/snippets/security-headers.conf` to `/etc/nginx/snippets/` first (on Windows to
+`D:\MyApp\nginx\conf\snippets\`, without its last line): it carries the Content-Security-Policy.
 
 ```nginx
 server {
@@ -2312,6 +2320,10 @@ server {
     root  /var/www/html/offline-first-pwa/dist;
     index index.html;
 
+    # CSP and the other security headers. A location with an add_header of its own inherits
+    # none of these, so it includes the file again.
+    include /etc/nginx/snippets/security-headers.conf;
+
     location / {
         try_files $uri $uri/ /index.html;
     }
@@ -2328,6 +2340,7 @@ server {
     # The service worker and its manifest must never be served from cache, or a tablet keeps
     # running the previous build for as long as its cached copy is considered fresh.
     location ~* (sw\.js|workbox-.*\.js)$ {
+        include /etc/nginx/snippets/security-headers.conf;
         add_header Cache-Control "no-cache";
     }
 }
@@ -2366,6 +2379,10 @@ http {
         root  D:/MyApp/nginx/html/offline-first-pwa/dist;
         index index.html;
 
+        # CSP and the other security headers. A location with an add_header of its own inherits
+        # none of these, so it includes the file again.
+        include D:/MyApp/nginx/conf/snippets/security-headers.conf;
+
         location / {
             try_files $uri $uri/ /index.html;
         }
@@ -2380,6 +2397,7 @@ http {
         }
 
         location ~* (sw\.js|workbox-.*\.js)$ {
+            include D:/MyApp/nginx/conf/snippets/security-headers.conf;
             add_header Cache-Control "no-cache";
         }
     }

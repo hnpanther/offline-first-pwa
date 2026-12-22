@@ -195,7 +195,7 @@ export interface OfflineSessionPolicy {
   tokenGraceMinutes?: number
 }
 
-/** The three server settings the local purge reads. Hours, as the panel shows them. */
+/** The server settings the local purges read, in the units the panel shows. */
 export interface DeviceRetentionPolicy {
   /** A round the server accepted stays this long as history. 1–720. */
   syncedRetentionHours: number
@@ -206,6 +206,14 @@ export interface DeviceRetentionPolicy {
   unsyncedPurgeEnabled: boolean
   /** Used only when `unsyncedPurgeEnabled` is on. 72–8760. */
   unsyncedRetentionHours: number
+  /**
+   * Backend V77 — whether everything untouched for `maxDataAgeDays` leaves this device, work the
+   * server never received included (`services/sync/dataAgeCeiling.ts`). Absent on a policy stored
+   * before V77, which reads as off.
+   */
+  maxDataAgeEnabled?: boolean
+  /** Used only when `maxDataAgeEnabled` is on. 7–365. */
+  maxDataAgeDays?: number
 }
 
 export interface AttachmentLimits {

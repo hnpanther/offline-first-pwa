@@ -30,7 +30,8 @@ import { syncManager } from '@/services/sync'
 import { useScreenOrientation } from '@/hooks/useScreenOrientation'
 import {
   DEFAULT_SYNCED_RETENTION_HOURS,
-  normalizeDeviceRetention
+  normalizeDeviceRetention,
+  resolveMaxDataAgeDays
 } from '@/services/sync/deviceRetention'
 import { normalizeOfflineSessionLimit } from '@/services/auth/offlineSession'
 import { currentServerClock } from '@/services/clock/serverClock'
@@ -58,6 +59,7 @@ export function SettingsPage() {
   const limits = settings.attachmentLimits ?? DEFAULT_SETTINGS.attachmentLimits
   // `undefined` until a server has sent one — the purge then runs on the shipped constants.
   const retention = normalizeDeviceRetention(settings.deviceRetention)
+  const maxDataAgeDays = resolveMaxDataAgeDays(settings.deviceRetention)
   // Backend V28 — shown as this device runs it: absent means it never locks.
   const offlineLimit = normalizeOfflineSessionLimit(settings.offlineSessionLimit)
   const measuredClock = currentServerClock()
@@ -348,6 +350,20 @@ export function SettingsPage() {
                     </Typography>
                   )}
                 </Box>
+              </Box>
+              {/* Backend V77. An older server sends nothing, which this device runs as «off». */}
+              <Box sx={{ display: 'contents' }}>
+                <Box component="dt">
+                  <Typography variant="body2" color="text.secondary">
+                    {t.settings.maxDataAge}
+                  </Typography>
+                  <Typography variant="caption" color="text.disabled" component="div">
+                    {t.settings.maxDataAgeHint}
+                  </Typography>
+                </Box>
+                <Typography component="dd" variant="body2" fontWeight={700} sx={{ m: 0, textAlign: 'start' }}>
+                  {maxDataAgeDays != null ? t.settings.maxDataAgeAfter(maxDataAgeDays) : t.settings.policyOff}
+                </Typography>
               </Box>
               <Box sx={{ display: 'contents' }}>
                 <Box component="dt">

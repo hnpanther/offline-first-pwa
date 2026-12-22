@@ -1141,7 +1141,7 @@ exists because of that one fact:
 - log sheets filled but not yet synced
 - form drafts and queued finals, and signature blobs still only on the device
 - photographs, voice notes and video still in the upload queue
-- `logSheetUserArchives`, which is exempt from every retention rule and is the **only copy in
+- `logSheetUserArchives`, which no retention rule but the optional age ceiling (backend V77) touches, and is the **only copy in
   existence** of work belonging to an operator whose round was reassigned
 - locally-filed NFC fault reports, lookup lists, and every signed-in session
 

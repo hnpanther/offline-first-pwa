@@ -4,6 +4,7 @@ import {
   DEFAULT_UNSYNCED_RETENTION_HOURS,
   LEGACY_RETENTION_WINDOWS,
   normalizeDeviceRetention,
+  resolveMaxDataAgeDays,
   resolveRetentionWindows
 } from '@/services/sync/deviceRetention'
 
@@ -18,6 +19,9 @@ import {
 
 const HOUR = 60 * 60 * 1000
 
+/** Backend V77: what a block without the two fields reads as. */
+const CEILING_OFF = { maxDataAgeEnabled: false, maxDataAgeDays: 30 }
+
 describe('normalizeDeviceRetention — what arrives on bootstrap', () => {
   it('returns nothing when the server sent no block, so the device keeps what it has', () => {
     expect(normalizeDeviceRetention(undefined)).toBeUndefined()
@@ -31,16 +35,16 @@ describe('normalizeDeviceRetention — what arrives on bootstrap', () => {
         unsyncedPurgeEnabled: true,
         unsyncedRetentionHours: 336
       })
-    ).toEqual({ syncedRetentionHours: 48, unsyncedPurgeEnabled: true, unsyncedRetentionHours: 336 })
+    ).toEqual({ ...CEILING_OFF, syncedRetentionHours: 48, unsyncedPurgeEnabled: true, unsyncedRetentionHours: 336 })
   })
 
   it('accepts the exact bounds', () => {
     expect(
       normalizeDeviceRetention({ syncedRetentionHours: 1, unsyncedPurgeEnabled: true, unsyncedRetentionHours: 72 })
-    ).toEqual({ syncedRetentionHours: 1, unsyncedPurgeEnabled: true, unsyncedRetentionHours: 72 })
+    ).toEqual({ ...CEILING_OFF, syncedRetentionHours: 1, unsyncedPurgeEnabled: true, unsyncedRetentionHours: 72 })
     expect(
       normalizeDeviceRetention({ syncedRetentionHours: 720, unsyncedPurgeEnabled: true, unsyncedRetentionHours: 8760 })
-    ).toEqual({ syncedRetentionHours: 720, unsyncedPurgeEnabled: true, unsyncedRetentionHours: 8760 })
+    ).toEqual({ ...CEILING_OFF, syncedRetentionHours: 720, unsyncedPurgeEnabled: true, unsyncedRetentionHours: 8760 })
   })
 
   it('clamps a value above the ceiling down to it', () => {
@@ -93,6 +97,7 @@ describe('normalizeDeviceRetention — what arrives on bootstrap', () => {
     // legacy constants here would purge undelivered rounds after a week on a garbled payload.
     for (const garbled of ['24', 7, true, [24, true, 168]]) {
       expect(normalizeDeviceRetention(garbled), JSON.stringify(garbled)).toEqual({
+        ...CEILING_OFF,
         syncedRetentionHours: 24,
         unsyncedPurgeEnabled: false,
         unsyncedRetentionHours: 168
@@ -107,13 +112,13 @@ describe('normalizeDeviceRetention — what arrives on bootstrap', () => {
         unsyncedPurgeEnabled: true,
         unsyncedRetentionHours: 96
       })
-    ).toEqual({ syncedRetentionHours: 24, unsyncedPurgeEnabled: true, unsyncedRetentionHours: 96 })
+    ).toEqual({ ...CEILING_OFF, syncedRetentionHours: 24, unsyncedPurgeEnabled: true, unsyncedRetentionHours: 96 })
   })
 
   it('rounds a fractional hour rather than carrying it', () => {
     expect(
       normalizeDeviceRetention({ syncedRetentionHours: 36.6, unsyncedPurgeEnabled: false, unsyncedRetentionHours: 100.4 })
-    ).toEqual({ syncedRetentionHours: 37, unsyncedPurgeEnabled: false, unsyncedRetentionHours: 100 })
+    ).toEqual({ ...CEILING_OFF, syncedRetentionHours: 37, unsyncedPurgeEnabled: false, unsyncedRetentionHours: 100 })
   })
 })
 
@@ -161,5 +166,22 @@ describe('resolveRetentionWindows — what the purge runs on', () => {
       failedMs: null,
       expiredDraftMs: null
     })
+  })
+})
+
+describe('resolveMaxDataAgeDays — the hard ceiling (backend V77)', () => {
+  const on = (maxDataAgeDays: unknown) => resolveMaxDataAgeDays({ maxDataAgeEnabled: true, maxDataAgeDays })
+
+  it('is off unless the server said exactly true', () => {
+    for (const stored of [undefined, null, {}, 'on', { maxDataAgeDays: 30 }, { maxDataAgeEnabled: 'true' },
+      { maxDataAgeEnabled: 1, maxDataAgeDays: 7 }]) {
+      expect(resolveMaxDataAgeDays(stored), JSON.stringify(stored)).toBeNull()
+    }
+  })
+
+  it('stays between a week and a year, and an unreadable number is the default', () => {
+    expect([on(7), on(30), on(365)]).toEqual([7, 30, 365])
+    expect([on(1), on(9999)]).toEqual([7, 365])
+    expect([on(0), on(-5), on('14'), on(null), on(NaN), on(undefined)]).toEqual([30, 30, 30, 30, 30, 30])
   })
 })

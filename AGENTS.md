@@ -533,12 +533,21 @@ The numbers below are the server's defaults — check the panel before quoting t
 | Active draft | never | — |
 | Submitted + pending sync | never (waits for a server outcome) | — |
 | Synced, then reopened by a supervisor (`isReopenedAfterSync`) | never while `dueAt` is still ahead; the ordinary rules resume once it passes | — |
-| `logSheetUserArchives` | **never** — not touched by cleanup at all | — |
+| `logSheetUserArchives` | **never** — not touched by this cleanup at all | — |
 | `attachments` (bytes) | **7d after upload** (`ATTACHMENT_RETENTION_MS`, in `storage/attachments.ts`); the row survives and the file re-fetches on demand | `uploadedAt` → `createdAt` |
 | `attachments` (rows) | dropped with their sheet — but **only the synced ones** (`deleteSyncedAttachmentsForLogSheet`); anything still queued keeps its own `logSheetServerId` and is still delivered | — |
 | Form submission, open draft or pending/syncing final | **never** (`cleanupLocalFormSubmissions`) | — |
 | Form submission, synced `SUBMITTED` / `APPROVED` / synced `VOIDED` | the same synced window as a delivered round | `syncedAt` → `submittedAt` → `updatedAt` → `createdAt` |
 | Form submission, failed final | **never** unless `unsyncedPurgeEnabled`; then the unsynced window | `submittedAt` → `updatedAt` → `createdAt` |
+
+**All of these «never»s end where the age ceiling begins** (backend V77, `dataAgeCeiling.ts`, off by
+default): it is the only purge that takes undelivered work, and the only one that runs before the first
+render. Five things in it that a tidy-up would break: age comes from the **ledger**, never from
+`createdAt`/`updatedAt` (a wrong clock would delete last week's round); `updatedAt` and `syncError` stay
+out of the marker (a refused round retried daily would live for ever); an undelivered item goes no sooner
+than 24 h after it was first announced; the pass has **no `await` between its read and its write**
+(Dexie's `PrematureCommitError`); and the report to the panel names the work, never a reading. **A new
+store of operator work must be added to `collectItems`**, or it outlives the ceiling silently.
 
 Three traps in the §41 code, each of which a tidy-up would reintroduce:
 **(a)** `deviceRetention` is optional with **no default in `DEFAULT_SETTINGS`** — its absence is

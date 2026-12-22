@@ -21,6 +21,7 @@ import type { DeviceGate } from '@/services/device/deviceAuth'
 import type { Reachability } from '@/services/api/serverProbe'
 import { t } from '@/i18n'
 import { postLoginPath } from '@/utils/loginRedirect'
+import { DataAgeNotice } from '@/components/common/DataAgeNotice'
 import { checkForWipeOrder, confirmPendingWipe, takeWipedNotice } from '@/services/device/deviceWipe'
 import { signOutNoticeForLock, type OfflineLockReason } from '@/services/auth/offlineSession'
 import type { SignOutNotice } from '@/store'
@@ -245,6 +246,7 @@ export function LoginPage() {
           </Box>
 
           {sessionNotice && <Alert severity="warning" sx={{ py: 0.25 }}>{sessionNotice}</Alert>}
+          <DataAgeNotice />
           {error && <Alert severity="error" sx={{ py: 0.25 }}>{error}</Alert>}
           {deviceApproved && <Alert severity="success" sx={{ py: 0.25 }}>{t.device.approved}</Alert>}
 

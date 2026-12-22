@@ -858,8 +858,8 @@ believed (the floor stops it at the last server time seen, not at the truth).
 
 ## Wipe on revoke (backend V28)
 
-**The one place this app deletes readings that exist nowhere else — on purpose, and never on its own
-decision.** An administrator who revokes this device on `/devices` may also order it to delete
+**One of the two places this app deletes readings that exist nowhere else — on purpose, and never on
+its own decision** (the other is the [age ceiling](#data-age-ceiling)). An administrator who revokes this device on `/devices` may also order it to delete
 everything the app holds, on a page that showed how many rounds the tablet last reported it had not
 delivered. `services/device/deviceWipe.ts` is the device half.
 
@@ -1094,7 +1094,9 @@ bootstrap as `deviceRetention`, stored in `settings.deviceRetention`, and turned
 | Start-up with a session, and sign-in — **online or not** | reference lists whose lease ended (`expireLookups`) — the only expiry that runs offline |
 | Opening a lookup field | that one list, if its lease ended |
 
-**So offline, and without a session, nothing about rounds or files is ever deleted by time.** A
+**So offline, and without a session, nothing about rounds or files is ever deleted by time** — unless
+the server switched on the [hard age ceiling](#data-age-ceiling), which runs at app start and ends
+every «never» in these tables. A
 window that passed while the tablet was offline is acted on at its next sync. The settings arrive
 on bootstrap — always at sign-in; otherwise when the app opens, comes back online or pulls the inbox,
 and only if the last bootstrap is an hour old (there is no timer of its own) — and an offline tablet
@@ -1165,6 +1167,67 @@ it into the live round. Until the owner comes back, it stays.
 | Clearing the app's data, uninstalling, a factory reset | everything, the key included | nothing |
 | A database from a **newer** build (a rollback) | if it holds anything unsent: nothing — the app refuses to start and says why; otherwise the whole database is deleted and recreated, which loses only what the server already has (synced rounds, reference data) and the settings row | the device key (its own database) |
 
+<a id="data-age-ceiling"></a>
+
+### The hard age ceiling (backend V77, roadmap §42)
+
+`services/sync/dataAgeCeiling.ts`. **The other purges never delete the only copy of anything; this one
+does, on purpose**, when an administrator switched it on: `deviceRetention.maxDataAgeEnabled` (exactly
+`true`) and `maxDataAgeDays` (7–365). Absent, unreadable or off, it deletes nothing.
+
+**When it runs.** In `main.tsx`, after the server clock is loaded and **before the first render** — no
+network, no session. Then every hour (`startDataAgeCeiling`), and at the end of every sync pass, after
+that pass has tried to deliver. An error is logged and changes nothing: it can neither stop the app nor
+a sync.
+
+**What ages, and goes, as one item**
+
+| Item | Holds |
+|---|---|
+| a round | its row, the files its owner captured, its unsaved editor input |
+| a file of somebody else, or whose round is gone | itself — the new holder's work must not keep it alive |
+| an archived copy (`logSheetUserArchives`) | itself |
+| a form draft or filing | its row, files, unsaved edits |
+| an NFC fault report | itself |
+| input of a form never saved once (`form-editor:… "new"`) | itself |
+
+**How age is counted.** Not from the stamps on the rows: they are this device's clock at the time, and a
+tablet that believed it was 2001 would lose last week's round today. `syncMeta['dataAgeLedger']` keeps,
+per item, a `marker` of its latest activity and `seenAt`, the corrected time (`serverNow()`) this device
+first saw that marker. New activity gives a new marker and a new count. `updatedAt` and `syncError` are
+not in the marker, because a sync that changes nothing must not keep an item alive. No ledger, an
+unreadable one, a first run: the count starts now.
+
+**When an item goes**
+
+1. `seenAt + N days`. For open work **the server holds** (an untouched round, a draft filing saved
+   there), the later of that and the last server contact: it would only be downloaded again.
+2. Shortening N adds three days (`graceUntil`) before the new value can delete anything.
+3. **At risk** — deleting it would lose something: `holdsUndeliveredReadings` / `holdsUndeliveredAnswers`
+   (`undelivered.ts`, shared with the pre-wipe inventory), an unsent file, unsaved input. Such an item is
+   announced from three days before, and goes no sooner than 24 hours after `warnedAt`, the first
+   announcement. New activity withdraws the announcement.
+4. A row being sent right now is skipped, except at app start, where «syncing» means a killed app.
+
+A stamp in the future (a clock that ran fast and was corrected) is read as now, so the correction gives
+time back. `serverNow()` never runs below the last server time seen, so setting the clock back gains
+little.
+
+**One transaction** holds the read, the decision, the deletion and the note of what was deleted. The
+decision has no `await` in it: one that asks the database nothing lets IndexedDB commit early, and Dexie
+then refuses the pass (`PrematureCommitError`, found by the tests).
+
+**Telling people.** `DataAgeNotice` on the dashboard and on the login page, from `store.dataAgeNotice`.
+Undelivered items removed wait in `syncMeta['dataPurgeReports']` (at most 500, newest kept) and go to
+`POST /api/sync/purges` at the end of a sync pass, 100 at a time; a row is forgotten only after the
+server has answered, and its `clientId` makes a second delivery harmless. After a failure it waits ten
+minutes. Each row says what the work was and whose. **Never put a reading in it.**
+
+**What stays**: equipment names, templates, form definitions, settings. And a tablet never opened again
+keeps everything, because nothing runs on it.
+
+Tests: `dataAgeCeiling.test.ts`, `deviceRetention.test.ts`.
+
 ### Who may delete operator work (backend roadmap §62)
 
 The tables above say *when* each store empties. This one lists every code path that deletes a row
@@ -1174,6 +1237,7 @@ belongs here, with its condition, or it is a finding.
 | Store | Path | Deletes only when |
 |---|---|---|
 | `logSheets` | `purgeLocalLogSheets` (`cleanupLogSheets.ts`) | `isEligibleForLocalPurge` holds, re-checked inside the transaction: never an active draft, a round waiting to sync, a reopened round inside its deadline, or a round the server does not hold (P-05) |
+| `logSheets`, `logSheetUserArchives`, `formSubmissions`, `attachments`, `nfcFaultReports`, `form-editor:*` | `applyDataAgeCeiling` (`dataAgeCeiling.ts`) | an administrator switched the ceiling on, nobody touched the item for N days, and — when it is undelivered — it was announced at least 24 hours before. **The one deletion by age that takes undelivered work**, and the only one that reports it |
 | `logSheets`, every store | `deviceWipe` | the server ordered a wipe of this device (V28); confirmed with the device key |
 | every store | `openDatabase` reset | the database is from a newer build **and** `countUnsyncedWork()` is 0 |
 | `logSheetUserArchives` | restore, or the delivery of the round it shadows | the archived work was restored or reached the server (archives are kept otherwise, by design) |
@@ -1185,12 +1249,12 @@ belongs here, with its condition, or it is a finding.
 | `formSubmissions` | `purgeLocalFormSubmissions` | `isEligibleForFormLocalPurge`, re-checked in the transaction, and none of its files is unsynced or waiting for a delete |
 | `attachments` | `remintTakenAttachment` | inside one transaction with the copy under a new id and the answer rewritten to name it (P-06) |
 | `syncMeta` `form-editor:*` (unsaved keystrokes) | the editors' `clearRecovery` / `forget` | the values were just saved into the round or the filing, the draft was discarded, or the operator closed the entry dialog without saving |
-| `syncMeta` `form-editor:*` | `purgeOrphanEditorRecovery` (`editorRecovery.ts`) | the round or filing it belongs to is gone — or, for a filing never saved even once, its last keystroke is older than 30 days (`NEW_FORM_RECOVERY_MAX_AGE_MS`, P-12). **That is the one deletion by age of input that never reached any store**, deliberate and documented in P-12 |
+| `syncMeta` `form-editor:*` | `purgeOrphanEditorRecovery` (`editorRecovery.ts`) | the round or filing it belongs to is gone — or, for a filing never saved even once, its last keystroke is older than 30 days (`NEW_FORM_RECOVERY_MAX_AGE_MS`, P-12). Deliberate and documented in P-12. While the age ceiling is on it leaves these to the ceiling, which warns first |
 | reference lists, the inbox snapshot, the session | sign-out, the lock, lease expiry | always — these hold no operator work |
 
 There is no other delete. Three unguarded deletes with no caller — `deleteLogSheet` /
 `removeLogSheet`, `deleteFormSubmission` and `deleteAttachmentsForLogSheet` — were removed on
-2026-12-12 (issue S-02); clearing a round by hand is backend roadmap §42, still undecided.
+2026-12-12 (issue S-02); clearing a round by hand is backend roadmap §42, not built.
 
 ### What the server deletes (backend roadmap §62, the server half — 2026-12-17)
 
@@ -1238,10 +1302,8 @@ had passed. `isEligibleForLocalPurge` now asks `isUndeliveredRound` first — th
 operator's correction, an `ERROR`, an `EXPIRED` an older server did not keep, a refusal answered
 `kept: false`, a draft with unkept edits. Such a round leaves the tablet only by being delivered —
 or by a **wipe an administrator ordered** (backend V28, «Wipe on revoke» above). Clearing one by hand,
-or a ceiling that removes even the only copy after N days, is **backend roadmap §42 — weighed there,
-undecided**. Note for whoever builds either: this purge runs only online with a session
-(`useSyncManager`, and after a sync pass), so a time limit means nothing on a tablet opened offline
-until it also runs at app start.
+is not built (backend roadmap §42). A ceiling that removes even the only copy after N days is, since
+backend V77 — separately, in the next section.
 
 Four rules, all in `deviceRetention.ts`, that make sure a value nobody chose never deletes work:
 

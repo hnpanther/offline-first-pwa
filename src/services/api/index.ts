@@ -586,6 +586,9 @@ export interface BootstrapResponse {
     syncedRetentionHours?: unknown
     unsyncedPurgeEnabled?: unknown
     unsyncedRetentionHours?: unknown
+    /** Backend V77. Absent from an older server, which means off. */
+    maxDataAgeEnabled?: unknown
+    maxDataAgeDays?: unknown
   }
   /**
    * How long a signed-in session may keep working without any answer from the server (backend
@@ -932,6 +935,29 @@ export async function reportSyncBacklog(
   signal?: AbortSignal
 ): Promise<void> {
   await apiClient.post<unknown>('/api/sync/backlog', report, signal)
+}
+
+/** One piece of undelivered work this device removed under the age ceiling (backend V77). */
+export interface DataPurgeItem {
+  /** Minted here, so a report sent twice is stored once. */
+  clientId: string
+  kind: 'ROUND' | 'ARCHIVE' | 'FORM' | 'FILE' | 'NFC_FAULT' | 'EDITOR'
+  logSheetId?: number
+  formSubmissionId?: number
+  title?: string
+  /** Undelivered photographs, sounds and videos that went with it. */
+  fileCount: number
+  ownerUserId?: number
+  lastActivityAt?: number
+  purgedAt: number
+}
+
+/** At most 100 items a request. */
+export async function reportDataPurges(
+  report: { items: DataPurgeItem[]; appVersion?: string },
+  signal?: AbortSignal
+): Promise<void> {
+  await apiClient.post<unknown>('/api/sync/purges', report, signal)
 }
 
 export async function pushLogSheetProgressBatch(

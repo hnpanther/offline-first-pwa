@@ -28,10 +28,12 @@ const HOUR_MS = 60 * 60 * 1000
 /** The server's bounds (`AppSettingsService`). Kept in step by hand; both ends clamp. */
 export const SYNCED_RETENTION_HOURS_BOUNDS = { min: 1, max: 720 } as const
 export const UNSYNCED_RETENTION_HOURS_BOUNDS = { min: 72, max: 8_760 } as const
+export const MAX_DATA_AGE_DAYS_BOUNDS = { min: 7, max: 365 } as const
 
 /** The server's defaults, used for a single field that arrived unreadable. */
 export const DEFAULT_SYNCED_RETENTION_HOURS = 24
 export const DEFAULT_UNSYNCED_RETENTION_HOURS = 168
+export const DEFAULT_MAX_DATA_AGE_DAYS = 30
 
 /** How long each kind of local round may stay. `null` means never purged automatically. */
 export interface RetentionWindows {
@@ -55,7 +57,7 @@ export const LEGACY_RETENTION_WINDOWS: Readonly<RetentionWindows> = Object.freez
   expiredDraftMs: 24 * HOUR_MS
 })
 
-function clampHours(
+function clampWhole(
   value: unknown,
   bounds: { readonly min: number; readonly max: number },
   fallback: number
@@ -82,19 +84,31 @@ export function normalizeDeviceRetention(raw: unknown): DeviceRetentionPolicy | 
   if (raw === undefined || raw === null) return undefined
   const block = isPlainObject(raw) ? raw : {}
   return {
-    syncedRetentionHours: clampHours(
+    syncedRetentionHours: clampWhole(
       block.syncedRetentionHours,
       SYNCED_RETENTION_HOURS_BOUNDS,
       DEFAULT_SYNCED_RETENTION_HOURS
     ),
     // Exactly `true`, never truthy: "false", 1 or a missing field must not switch a purge on.
     unsyncedPurgeEnabled: block.unsyncedPurgeEnabled === true,
-    unsyncedRetentionHours: clampHours(
+    unsyncedRetentionHours: clampWhole(
       block.unsyncedRetentionHours,
       UNSYNCED_RETENTION_HOURS_BOUNDS,
       DEFAULT_UNSYNCED_RETENTION_HOURS
-    )
+    ),
+    // Backend V77, the same two rules: exactly `true`, and an unreadable number is the default.
+    maxDataAgeEnabled: block.maxDataAgeEnabled === true,
+    maxDataAgeDays: clampWhole(block.maxDataAgeDays, MAX_DATA_AGE_DAYS_BOUNDS, DEFAULT_MAX_DATA_AGE_DAYS)
   }
+}
+
+/**
+ * Days after which untouched work leaves this device whatever its state (backend V77), or `null`
+ * when the ceiling is off, unreadable or was never received.
+ */
+export function resolveMaxDataAgeDays(stored: unknown): number | null {
+  const policy = normalizeDeviceRetention(stored)
+  return policy?.maxDataAgeEnabled ? (policy.maxDataAgeDays ?? DEFAULT_MAX_DATA_AGE_DAYS) : null
 }
 
 /**

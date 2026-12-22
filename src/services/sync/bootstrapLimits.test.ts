@@ -349,7 +349,10 @@ describe('the store follows the server, not just IndexedDB', () => {
  * the purge of rounds that never reached the server unless the server said exactly `true`.
  */
 describe('device retention over bootstrap', () => {
-  const RETENTION = { syncedRetentionHours: 48, unsyncedPurgeEnabled: false, unsyncedRetentionHours: 168 }
+  const RETENTION = {
+    syncedRetentionHours: 48, unsyncedPurgeEnabled: false, unsyncedRetentionHours: 168,
+    maxDataAgeEnabled: true, maxDataAgeDays: 14
+  }
 
   beforeEach(() => {
     useAppStore.getState().setSettings({ ...DEFAULT_SETTINGS })
@@ -443,7 +446,10 @@ describe('device retention over bootstrap', () => {
     expect((await getSettings()).deviceRetention).toEqual({
       syncedRetentionHours: 720,
       unsyncedPurgeEnabled: true,
-      unsyncedRetentionHours: 72
+      unsyncedRetentionHours: 72,
+      // Absent from that block, as from a server older than V77: off.
+      maxDataAgeEnabled: false,
+      maxDataAgeDays: 30
     })
   })
 

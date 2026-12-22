@@ -8,6 +8,16 @@ import { DEFAULT_SETTINGS } from '@/services/storage/db'
 /** Why the app signed the operator out on its own (backend V28) — see `signOutNotice`. */
 export type SignOutNotice = 'offlineLockedLimit' | 'offlineLockedClock' | 'offlineLockedToken' | 'deviceRevoked'
 
+/** What the login page and the dashboard say about the data-age ceiling (backend V77). */
+export interface DataAgeNotice {
+  /** Undelivered items inside the warning window. */
+  expiring: number
+  /** Server time of the first of those deletions. */
+  firstDeletionAt: number | null
+  /** Undelivered items already removed, until the panel has been told. */
+  removed: number
+}
+
 // ---------------------------------------------------------------------------
 // NFC slice
 // ---------------------------------------------------------------------------
@@ -138,6 +148,12 @@ interface InboxSlice {
 interface SettingsSlice {
   settings: AppSettings
   settingsLoaded: boolean
+  /**
+   * Undelivered work the age ceiling is about to remove or has removed (backend V77), as its last
+   * pass left it. Set before the first render, because the login page shows it without a session.
+   */
+  dataAgeNotice: DataAgeNotice | null
+  setDataAgeNotice: (v: DataAgeNotice | null) => void
   setSettings: (s: AppSettings) => void
   setSettingsLoaded: (v: boolean) => void
 }
@@ -201,6 +217,8 @@ export const useAppStore = create<AppStore>()(
     setSessionUserId: (id) => set({ sessionUserId: id }),
     setSessionEnded: (v) => set({ sessionEnded: v }),
     setSignOutNotice: (v) => set({ signOutNotice: v }),
+    dataAgeNotice: null,
+    setDataAgeNotice: (v) => set({ dataAgeNotice: v }),
     setSessionBindingPending: (v) => set({ sessionBindingPending: v }),
 
     // Inbox

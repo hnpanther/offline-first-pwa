@@ -30,7 +30,7 @@ server is the problem.
 
 | Fact | Where |
 |---|---|
-| The **systemd and WinSW** nginx configs set **no security headers at all**: every `add_header` in them is `Cache-Control`. The **Docker** deployment does set them, built and verified on 2026-10-21 (CSP with `connect-src 'self'`, `nosniff`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`). The service worker installs under that CSP and the app opens offline | [deployment.md](deployment.md), [docker/DEPLOY.md §7](../docker/DEPLOY.md) |
+| The **Docker** deployment sets the security headers, and since 2026-12-22 the documented **systemd and WinSW** configs include the same file; a site installed earlier must take the new config. Docker's were built and verified on 2026-10-21 (CSP with `connect-src 'self'`, `nosniff`, `X-Frame-Options`, `Referrer-Policy`, `Permissions-Policy`). The service worker installs under that CSP and the app opens offline | [deployment.md](deployment.md), [docker/DEPLOY.md §7](../docker/DEPLOY.md) |
 | `dist/index.html` carries **no `integrity` attributes** — Vite does not emit SRI by default | verified against a real build |
 | The service worker uses prompt mode and activates after the last client closes, or when the operator taps «به‌روزرسانی» ("update") on a page without an editor (issue P-14) | `vite.config.ts`, `components/common/AppUpdateNotice.tsx` |
 | Therefore a deploy reaches a browser tablet **the next time it is reopened, or when its operator accepts the update** — not by itself mid-shift | [deployment.md § Publishing a new build](deployment.md#publishing-a-new-build) |
@@ -57,9 +57,7 @@ already reached**: on the nginx host, on the backend, or from a third machine.
    stops an injected script exfiltrating readings to a second destination — the browser refuses
    the request. It does nothing against a rooted device (§3), which controls the browser itself,
    but it is the cheapest real control here. **Built for the Docker deployment**
-   (`docker/nginx/snippets/security-headers.conf`); still open for the systemd and WinSW configs,
-   which can include the same snippet.
-   Add `X-Content-Type-Options: nosniff` and `X-Frame-Options: DENY` in the same pass.
+   (`docker/nginx/snippets/security-headers.conf`); and, since 2026-12-22, included by the documented systemd and WinSW configs.
    **HSTS** was excluded here pending its own decision — with a private CA and IP-based URLs it buys
    little and can strand a site that has to fall back. **Decided and built for the Docker
    deployment in `mfdcs-pwa:1.0.2`** (2026-11-17, after the security unit's review):
@@ -67,7 +65,7 @@ already reached**: on the nginx host, on the backend, or from a third machine.
    does nothing for an IP address or for the APK; what it costs is that an expired certificate
    becomes a hard stop for browser tablets (`docker/DEPLOY.md` § "HSTS"). The same release added a
    per-address rate limit on sign-in and an AEAD-only TLS 1.2 cipher list. **Still open for the
-   systemd and WinSW configs** in `docs/deployment.md`, which have none of the three.
+   systemd and WinSW configs** in `docs/deployment.md`, which have none of these three.
 2. **File integrity monitoring on the nginx host.** Hash the `dist/` tree at build time, store the
    manifest, re-hash on a timer on the host and alert on drift. This is the honest version of
    "can the backend check the files are intact" — the backend can *hold* the expected hashes;

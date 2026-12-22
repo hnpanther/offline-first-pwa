@@ -18,7 +18,7 @@
  *   edited since.
  */
 
-import type { LogSheet } from '@/types'
+import type { LocalFormSubmission, LogSheet } from '@/types'
 import {
   isArchivedSessionSnapshot,
   isInvalidLocalLogSheet,
@@ -66,6 +66,25 @@ export function isRefusalHeldByServer(
   if (sheet.serverKeptAt != null) return true
   if (sheet.serverKeepRefusedAt != null) return false
   return sheet.lastSubmitOutcome != null && KEPT_BY_SERVER_OUTCOMES.has(sheet.lastSubmitOutcome)
+}
+
+/**
+ * Whether deleting this round would lose readings: its completion is not delivered and not kept, or
+ * it has local edits no accepted push has carried. Wider than {@link isUndeliveredRound}, which
+ * leaves out work still on its way. Read by the pre-wipe inventory and the data-age ceiling.
+ */
+export function holdsUndeliveredReadings(sheet: LogSheet): boolean {
+  if (sheet.status === 'submitted') return sheet.syncStatus !== 'synced' && !isRefusalHeldByServer(sheet)
+  const marker = latestEditMarker(sheet)
+  return marker != null && marker > (sheet.lateProgressKeptMarker ?? -1)
+}
+
+/** The same question for a form filing. */
+export function holdsUndeliveredAnswers(row: LocalFormSubmission): boolean {
+  if (row.syncConflict) return true
+  return row.status === 'draft'
+    ? !row.serverId || row.draftSyncStatus !== 'synced'
+    : row.syncStatus !== 'synced'
 }
 
 export function isUndeliveredRound(sheet: LogSheet, now = serverNow()): boolean {
