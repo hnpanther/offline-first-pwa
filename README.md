@@ -251,7 +251,7 @@ $env:PATH = "C:\Program Files\nodejs;$env:PATH"
 | QR / barcode decoding | `zxing-wasm` 3.1.6 (`zxing-cpp` as WebAssembly) — one decoder for both deliveries, reading QR and nine linear symbologies. `zxing_reader.wasm` is 925 KB and **must stay in the workbox `globPatterns`**, or scanning dies as soon as a tablet is offline. The platform `BarcodeDetector` is deliberately unused |
 | Routing | React Router v6 |
 | Font | Vazirmatn (self-hosted) |
-| i18n | Custom module `src/i18n/` + `fa.ts` (`i18next` is listed in `package.json` but not used in app code) |
+| i18n | Custom module `src/i18n/` + `fa.ts` |
 | Dev HTTPS | mkcert (`certs/`) or `@vitejs/plugin-basic-ssl` fallback |
 
 ---
@@ -776,12 +776,12 @@ Range **10 s – 1 hour**, clamped on the way to storage rather than trusted: `m
 `<input type="number">` are a hint the browser may ignore, and an emptied box yields
 `Number('') === 0` — a zero-delay sync loop against the server.
 
-> **A saved interval takes effect on the next app start, not immediately.** `useSyncManager` reads
-> it once when `AppLayout` mounts and builds the timer from it; saving Settings writes IndexedDB and
-> does not rebuild the running timer. Nothing on the screen says so, so an admin changes the number,
-> sees "saved", and reasonably assumes it is live. Either restart the app or accept the delay. The
-> fix — re-calling `syncManager.start(...)` after a save — is a few lines and has not been made.
+> **A saved interval takes effect at once** (2026-12-22). `useSyncManager` reads it when `AppLayout`
+> mounts; saving Settings calls `syncManager.changeInterval(...)`, which moves the running timer and
+> never starts a loop that was stopped.
 
+| Setting (continued) | Behaviour |
+|---|---|
 | **Screen orientation** (`screenOrientation`, admin-only) | `auto` (default), `portrait` or `landscape`. Stored **on the device** and never synced — it depends on how that particular tablet is mounted, so a shared account must not drag one device's choice onto another. Re-applied on every launch, because an orientation lock does not survive the app closing. Locking generally works only in the **installed** PWA on Android; where the browser cannot lock (desktop, iOS Safari) the app simply rotates freely and the Settings screen says so once. |
 
 > There is no operator-name or location field any more. The signed-in user's own name is used wherever a name is needed (log-sheet operator label, NFC fault-report reporter) — on a shared tablet a device-wide typed name attributed everyone's work to whoever the admin entered once.

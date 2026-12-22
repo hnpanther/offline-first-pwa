@@ -553,3 +553,37 @@ describe('the staleness check is on the server clock', () => {
     resetServerClockForTests()
   })
 })
+
+describe('several callers at sign-in', () => {
+  it('shares the request already in flight with everyone who only needs a fresh-enough copy', async () => {
+    let answer: (value: unknown) => void = () => {}
+    fetchBootstrap.mockReturnValue(new Promise(resolve => { answer = resolve }))
+
+    const forced = pullBootstrapIfStale(0)
+    await vi.waitFor(() => expect(fetchBootstrap).toHaveBeenCalledTimes(1))
+    const joined = [pullBootstrapIfStale(3_600_000), pullBootstrapIfStale(3_600_000)]
+    await new Promise(resolve => setTimeout(resolve, 20))
+    answer(bootstrapPayload({ attachmentLimits: LIMITS }))
+
+    expect((await forced).success).toBe(true)
+    for (const result of await Promise.all(joined)) expect(result.success).toBe(true)
+    expect(fetchBootstrap).toHaveBeenCalledTimes(1)
+    expect((await getSettings()).attachmentLimits).toEqual(LIMITS)
+  })
+
+  it('never joins a request another session started', async () => {
+    let answerOld: (value: unknown) => void = () => {}
+    fetchBootstrap.mockReturnValueOnce(new Promise(resolve => { answerOld = resolve }))
+    fetchBootstrap.mockResolvedValue(bootstrapPayload())
+    await db.syncMeta.put({ key: 'authSession', value: { accessToken: 'a', expiresAt: 1 } })
+    const old = pullBootstrapIfStale(0)
+    await vi.waitFor(() => expect(fetchBootstrap).toHaveBeenCalledTimes(1))
+
+    await db.syncMeta.put({ key: 'authSession', value: { accessToken: 'b', expiresAt: 1 } })
+    expect((await pullBootstrapIfStale(3_600_000)).success).toBe(true)
+    expect(fetchBootstrap).toHaveBeenCalledTimes(2)
+
+    answerOld(bootstrapPayload())
+    expect((await old).success).toBe(false)
+  })
+})

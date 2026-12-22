@@ -1302,3 +1302,53 @@ definition changed mid-draft all have a test. Two low gaps, not yet issues of th
 IndexedDB write for lack of space shows the browser's own message, which nothing words as «فضای
 دستگاه پر است»; and a manual sign-out does not say how much is still unsent (nothing is lost — it
 is sent at that operator's next sign-in). *Both closed on 2026-12-17: S-09 and S-10.*
+
+## December 22 review
+
+A production-readiness pass over both repositories. The server half, with the access, load and replay
+results, is in the
+[backend register](../../backend-offline-first/docs/issue.md#december-22-review).
+
+### S-17 — the dashboard called a tablet without a server «آنلاین» (Medium, fixed 2026-12-22)
+
+**Found live with the server stopped.** The chip read only the device's network, and «آخرین همگام‌سازی»
+("last sync") moved after a purely local clean-up at start, so an operator saw a sync of a minute ago on a
+tablet that had reached nothing. The chip now has three states — online, server unreachable, offline — and
+the time is the last answer the server gave, with its date. «ارسال‌شده امروز» ("sent today") counted rounds still
+waiting on the device; it now says «ثبت نهایی امروز» ("final submissions today").
+
+### S-18 — the final-submit question said nothing about empty assets (Medium, fixed 2026-12-22)
+
+A round with untouched assets was submitted with the same question as a full one. The dialog now counts
+them, and says when the server is out of reach that the round stays on this device. It informs and never
+blocks: a round may be submitted with gaps. Pinned by `fillPageHints.test.ts`.
+
+### S-19 — five bootstrap requests within a second of sign-in (Low, fixed 2026-12-22)
+
+Sign-in, the inbox and the hourly check each asked before the first answer was stored. A
+caller that needs only a fresh-enough copy now joins the pull its own session has in flight; a forced pull
+still sends its own, and a pull of another session is never joined. Pinned by `bootstrapLimits.test.ts`.
+
+### S-20 — a saved sync interval waited for the next start (Low, fixed 2026-12-22)
+
+Settings said «ذخیره شد» ("saved") and the old timer kept running. `syncManager.changeInterval` moves it at
+once. Pinned by `syncIntervalChange.test.ts`.
+
+**Also**
+
+- «Log Sheet» in the middle of Persian sentences is «لاگ شیت» everywhere, as the server's panel writes it.
+- The side menu no longer shows a horizontal scroll bar.
+- `i18next` and `react-i18next` were installed and never imported; removed.
+- Every variable of the image and the compose file is explained with its default in `docker/.env.example`,
+  and memory, processor and process limits can be set there. `dockerEnvExample.test.ts` keeps it so.
+
+### Verification on 2026-12-22
+
+- `npx tsc`, ESLint without a warning, 1,928 Vitest cases and the production build pass.
+- Browser, the production build behind a proxy that can stop answering: a round and a filing completed with
+  the server unreachable survived a reload and arrived once by themselves; with the site's web server
+  stopped too, the installed app opened from its cache in 97 ms with its own font.
+- Six screens at 800×1180, 1180×800 and 375×812: first paint 0.11–0.20 s, nothing wider than the screen, no
+  console error.
+- `npm audit` reports advisories in development tools only; none of them is in the build.
+- **Not covered:** the APK, a real Android tablet, NFC and the camera.

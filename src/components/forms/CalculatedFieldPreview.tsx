@@ -32,7 +32,7 @@ export function CalculatedFieldPreview({
 }: {
   def: FieldDefinition
   siblings: FieldDefinition[]
-  control?: Control<any>
+  control?: Control
   fieldPrefix?: string
   /** The value stored under this key, when reading a record. */
   storedValue?: unknown

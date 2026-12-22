@@ -21,6 +21,8 @@ import { computeDashboardStats } from '@/utils/dashboardStats'
 import { computeUndeliveredBacklog } from '@/services/sync/undelivered'
 import CloudOffIcon from '@mui/icons-material/CloudOff'
 import { hasPlantWideScope } from '@/types/auth'
+import { canReachServer } from '@/utils/connectivity'
+import { formatJalaliDateTime } from '@/utils/formatDate'
 import { t } from '@/i18n'
 
 function StatCard({
@@ -84,7 +86,12 @@ export function Dashboard() {
   const sessionUserId = useAppStore(s => s.sessionUserId)
   const pendingCount = useAppStore(s => s.pendingCount)
   const failedCount = useAppStore(s => s.failedCount)
-  const lastSyncAt = useAppStore(s => s.lastSyncAt)
+  const serverReachable = useAppStore(s => s.serverReachable)
+  // When the server last answered with this user's work — persisted with the inbox snapshot. Not
+  // the store's `lastSyncAt`: that one also moves after a purely local clean-up at app start, so
+  // the card used to show a «last sync» of a minute ago on a tablet with no server (issue S-17).
+  const lastServerSyncAt = useAppStore(s => s.inboxLastSyncAt)
+  const connected = canReachServer(isOnline, serverReachable)
   const { logs: logSheets } = useLogSheets()
   const manualSync = useManualSync()
 
@@ -98,11 +105,6 @@ export function Dashboard() {
   // a plant-wide user). Not the store's `failedCount`, which is only the last pass's result and
   // drops to zero on the next pass even while refused rounds sit on the device.
   const undeliveredCount = computeUndeliveredBacklog(logSheets).count
-
-  const formatTime = (ts: number | null) => {
-    if (!ts) return '—'
-    return new Date(ts).toLocaleTimeString('fa-IR', { timeZone: 'Asia/Tehran' })
-  }
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
@@ -121,8 +123,8 @@ export function Dashboard() {
           )}
         </Box>
         <Chip
-          label={isOnline ? t.sync.online : t.sync.offline}
-          color={isOnline ? 'success' : 'default'}
+          label={connected ? t.sync.online : isOnline ? t.sync.serverUnreachable : t.sync.offline}
+          color={connected ? 'success' : isOnline ? 'warning' : 'default'}
           size="small"
           variant="filled"
         />
@@ -230,7 +232,7 @@ export function Dashboard() {
                 {t.sync.lastSync}
               </Typography>
               <Typography variant="body2" fontWeight={500}>
-                {formatTime(lastSyncAt)}
+                {formatJalaliDateTime(lastServerSyncAt)}
               </Typography>
             </Box>
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

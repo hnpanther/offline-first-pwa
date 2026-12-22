@@ -337,7 +337,7 @@ export function Sidebar({ open, onClose }: SidebarProps) {
         ModalProps={{ keepMounted: true }}
         sx={{
           display: { xs: 'block', md: 'none' },
-          '& .MuiDrawer-paper': { width: DRAWER_WIDTH }
+          '& .MuiDrawer-paper': { width: DRAWER_WIDTH, overflowX: 'hidden' }
         }}
       >
         {drawerContent}
@@ -350,6 +350,7 @@ export function Sidebar({ open, onClose }: SidebarProps) {
           display: { xs: 'none', md: 'block' },
           '& .MuiDrawer-paper': {
             width: DRAWER_WIDTH,
+            overflowX: 'hidden',
             boxSizing: 'border-box',
             borderRight: '1px solid rgba(0,0,0,0.12)',
             borderLeft: 'none'

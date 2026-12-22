@@ -1,4 +1,4 @@
-import { commitPull, readPullScope } from './pullScope'
+import { commitPull, readPullScope, sameScope, type PullScope } from './pullScope'
 /**
  * Lightweight bootstrap pull — operational units and user context only.
  * Plant hierarchy and assets arrive per log-sheet bundle, never as a full dump.
@@ -51,18 +51,26 @@ function normalizeOperationalUnits(
 }
 
 export async function pullBootstrap(signal?: AbortSignal): Promise<PullResult> {
-  const job = pullBootstrapBody(signal)
-  bootstrapInflight.add(job)
+  let settled: (scope: PullScope) => void = () => {}
+  const scope = new Promise<PullScope>(resolve => { settled = resolve })
+  const job = pullBootstrapBody(signal, settled)
+  bootstrapInflight.set(job, scope)
   try {
     return await job
   } finally {
+    // A pull that failed before it knew its session must not leave a joiner waiting.
+    settled({})
     bootstrapInflight.delete(job)
   }
 }
 
-async function pullBootstrapBody(signal?: AbortSignal): Promise<PullResult> {
+async function pullBootstrapBody(
+  signal: AbortSignal | undefined,
+  announceScope: (scope: PullScope) => void
+): Promise<PullResult> {
   try {
     const scope = await readPullScope()
+    announceScope(scope)
     const data = await fetchBootstrap(signal)
     return await commitPull(scope, async () => {
       const units = normalizeOperationalUnits(data.operationalUnits ?? [])
@@ -157,11 +165,11 @@ const DEFAULT_MAX_AGE_MS = 60 * 60 * 1000
  * schedule. The form-lookup union has to read the lease the freshest of those writes, so the
  * inbox waits for whatever is already running. Log-sheet merge does not wait on this.
  */
-const bootstrapInflight = new Set<Promise<PullResult>>()
+const bootstrapInflight = new Map<Promise<PullResult>, Promise<PullScope>>()
 
 export async function waitForBootstrapInFlight(): Promise<void> {
   for (let i = 0; i < 5; i++) {
-    const pending = [...bootstrapInflight]
+    const pending = [...bootstrapInflight.keys()]
     if (pending.length === 0) return
     await Promise.allSettled(pending)
   }
@@ -185,6 +193,17 @@ export async function pullBootstrapIfStale(
 
   if (!isStale) {
     return { success: true }
+  }
+
+  // Sign-in, the inbox and the hourly check all arrive here within a second of each other, and
+  // the first of them has not stamped its answer yet — so each used to send its own request. A
+  // caller that only needs a fresh-enough copy joins the one this session already has in flight;
+  // a forced pull still asks for itself.
+  if (maxAgeMs > 0) {
+    const scope = await readPullScope()
+    for (const [job, jobScope] of bootstrapInflight) {
+      if (sameScope(await jobScope, scope)) return job
+    }
   }
 
   return pullBootstrap(signal)

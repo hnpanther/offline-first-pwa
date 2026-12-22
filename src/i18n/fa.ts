@@ -9,7 +9,7 @@ const fa = {
   nav: {
     dashboard: 'داشبورد',
     settings: 'تنظیمات',
-    logSheets: 'Log Sheet ها',
+    logSheets: 'لاگ شیت‌ها',
     logSheetActive: 'لاگ شیت‌های باز',
     logSheetHistory: 'سوابق لاگ شیت‌ها',
     forms: 'فرم‌های میدانی',
@@ -188,8 +188,8 @@ const fa = {
     saving: 'در حال ذخیره...'
   },
   logSheet: {
-    templates: 'قالب‌های Log Sheet',
-    template: 'قالب Log Sheet',
+    templates: 'قالب‌های لاگ شیت',
+    template: 'قالب لاگ شیت',
     addTemplate: 'ایجاد قالب',
     editTemplate: 'ویرایش قالب',
     templateName: 'نام قالب',
@@ -200,17 +200,18 @@ const fa = {
     scopeMainFunction: 'فانکشن اصلی',
     selectScope: 'انتخاب محدوده',
     noTemplates: 'هیچ قالبی تعریف نشده',
-    createFromTemplate: 'ایجاد Log Sheet',
-    list: 'Log Sheet ها',
-    fill: 'تکمیل Log Sheet',
+    createFromTemplate: 'ایجاد لاگ شیت',
+    list: 'لاگ شیت‌ها',
+    fill: 'تکمیل لاگ شیت',
     draft: 'پیش‌نویس',
     submitted: 'ارسال شده',
-    submit: 'ثبت نهایی Log Sheet',
+    submit: 'ثبت نهایی لاگ شیت',
     revertToDraft: 'بازگشت به پیش‌نویس',
     revertToDraftHint: 'کار از صف ارسال خارج می‌شود و می‌توانید دوباره ویرایش کنید.',
     // Progress reporting — what the supervisor can already see of a round still being walked.
     progressSyncedAt: 'آخرین ارسال پیشرفت به سرور',
     progressPending: 'پیشرفت این کار هنوز به سرور ارسال نشده است.',
+    submitOfflineHint: 'سرور در دسترس نیست. کار روی همین دستگاه نگه داشته می‌شود و با اتصال به سرور خودکار ارسال می‌شود.',
     progressOffline: 'در حالت آفلاین، پیشرفت پس از اتصال به سرور ارسال می‌شود.',
     correctAndResubmit: 'اصلاح مقادیر و ارسال مجدد',
     correctAndResubmitHint:
@@ -232,8 +233,8 @@ const fa = {
       'این کار از شما گرفته شده است. داده‌های واردشده روی دستگاه حفظ شده‌اند. در صورت انتساب مجدد، «بررسی مجدد انتساب» را بزنید.',
     saveDraft: 'ذخیره پیش‌نویس',
     noAssets: 'هیچ Asset ای در این محدوده یافت نشد',
-    noLogSheets: 'هیچ Log Sheet ای ثبت نشده',
-    deleteConfirm: 'آیا از حذف این Log Sheet مطمئن هستید؟',
+    noLogSheets: 'هیچ لاگ شیتی ثبت نشده',
+    deleteConfirm: 'آیا از حذف این لاگ شیت مطمئن هستید؟',
     assetValues: 'مقادیر Asset',
     scopeSummary: 'محدوده',
     producedAt: 'تاریخ تولید',
@@ -364,7 +365,9 @@ const fa = {
     fullName: 'نام کامل',
     openLogSheets: 'لاگ‌شیت‌های باز',
     pendingSync: 'در انتظار ارسال',
-    todaySubmitted: 'ارسال‌شده امروز',
+    // Counts the operator's own final submits, delivered or still on the device — so it must not
+    // say «sent» (issue S-17); «در انتظار ارسال» and «همگام‌سازی‌شده» say which.
+    todaySubmitted: 'ثبت نهایی امروز',
     syncedCount: 'همگام‌سازی‌شده',
     // Backend V25: rounds whose readings the server has received in no form — not applied, not
     // kept for review. Distinct from «در انتظار ارسال», which is the queue that drains by itself.

@@ -157,6 +157,7 @@ export function SettingsPage() {
     // The page is going away; a "saved" tick on it would only be seen as a flicker.
     if (outcome === 'reloading') return
 
+    syncManager.changeInterval(clampSyncInterval(data.syncIntervalMs))
     setSaved(true)
     setTimeout(() => setSaved(false), 3000)
   }

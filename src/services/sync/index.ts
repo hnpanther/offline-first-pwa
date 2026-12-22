@@ -158,6 +158,12 @@ class SyncManager {
     void this.sync()
   }
 
+  /** A saved interval takes effect now; a loop that is stopped stays stopped. */
+  changeInterval(intervalMs: number): void {
+    this.intervalMs = intervalMs
+    if (this.intervalId !== null) this.scheduleInterval()
+  }
+
   stop(): void {
     if (this.intervalId !== null) {
       clearInterval(this.intervalId)

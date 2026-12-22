@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { editingHint, roundProgress, submittedHint } from './fillPageHints'
+import { emptyAssetsNotice, editingHint, roundProgress, submittedHint } from './fillPageHints'
 
 /**
  * The guides on the fill page must describe the round in front of the operator. Each case below
@@ -78,5 +78,17 @@ describe('roundProgress', () => {
 
   it('has nothing to measure when the round has neither', () => {
     expect(roundProgress({ assetsTotal: 0, assetsDone: 0, questionKeys: [], answers: {} }).total).toBe(0)
+  })
+})
+
+describe('emptyAssetsNotice', () => {
+  it('names the assets nobody recorded anything for, before a final submit', () => {
+    expect(emptyAssetsNotice(4, 3)).toContain('۳ Asset از ۴ Asset')
+    expect(emptyAssetsNotice(4, 4)).toBe('هنوز برای هیچ Asset مقداری ثبت نشده است.')
+  })
+
+  it('says nothing for a full round or one made of questions alone', () => {
+    expect(emptyAssetsNotice(4, 0)).toBeNull()
+    expect(emptyAssetsNotice(0, 0)).toBeNull()
   })
 })

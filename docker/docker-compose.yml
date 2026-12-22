@@ -2,6 +2,9 @@
 #   cp .env.example .env        # then edit it
 #   docker compose up -d --build
 # Full procedure, certificates and troubleshooting: DEPLOY.md
+#
+# RULE: a ${VARIABLE:-default} added to this file is added to .env.example in the same commit, with
+# a comment and its "# Default:" line. src/utils/dockerEnvExample.test.ts fails otherwise.
 
 name: mfdcs
 
@@ -134,11 +137,13 @@ services:
     deploy:
       resources:
         limits:
-          memory: 1g
+          memory: ${PWA_MEMORY_LIMIT:-1g}
           # 2 vCPU host: 1.75 leaves a quarter of a core so SSH still gets in while TLS
           # handshakes keep both workers busy. worker_processes stays 2 — nginx counts CPUs, not
           # the quota.
-          cpus: "1.75"
+          cpus: "${PWA_CPU_LIMIT:-1.75}"
+          # nginx runs one process per CPU and a master; the rest is room for the start-up scripts.
+          pids: ${PWA_PIDS_LIMIT:-128}
         reservations:
           memory: 128m
 

@@ -12,7 +12,7 @@ only needs to reach the backend's port (§5).
 | `Dockerfile` | `nginx:1.30.8-alpine3.24@sha256:8eb04fe3…` (pinned) + Alpine's newer security fixes + your `dist/` + the config below, running as uid 101 rather than root (§7). Builds nothing itself (§1) |
 | `Dockerfile.dockerignore` | Keeps everything but `dist/` and `docker/nginx/` out of the build context — `certs/` holds the CA's private key and must never reach a layer |
 | `docker-compose.yml` | The service, its volumes and its hardening |
-| `.env.example` | Every setting. Copy to `.env` (gitignored) |
+| `.env.example` | Every setting, each with an explanation and its default. Copy to `.env` (gitignored). **A variable added to the compose file, the template or the entrypoint is added here too**; `src/utils/dockerEnvExample.test.ts` checks it against the compose file |
 | `nginx/nginx.conf` | Process-wide nginx settings |
 | `nginx/templates/default.conf.template` | The site: HTTP→HTTPS, TLS, static app, `/api/` proxy. `PWA_*` variables are filled in at start |
 | `nginx/snippets/security-headers.conf` | CSP and the other security headers |

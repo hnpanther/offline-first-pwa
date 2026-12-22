@@ -49,8 +49,8 @@ export function editingHint({ hasAssets, scanMode, allowManualEntry }: EditingHi
 /** The notice on a round that has been sent. */
 export function submittedHint(hasAssets: boolean): string {
   return hasAssets
-    ? 'این Log Sheet ارسال شده است. برای مشاهده اطلاعات روی هر Asset کلیک کنید.'
-    : 'این Log Sheet ارسال شده است. پاسخ‌ها در «پرسش‌های این کار» قابل مشاهده است.'
+    ? 'این لاگ شیت ارسال شده است. برای مشاهده اطلاعات روی هر Asset کلیک کنید.'
+    : 'این لاگ شیت ارسال شده است. پاسخ‌ها در «پرسش‌های این کار» قابل مشاهده است.'
 }
 
 export interface RoundProgressInput {
@@ -80,4 +80,17 @@ export function roundProgress({ assetsTotal, assetsDone, questionKeys, answers }
     total: questionKeys.length,
     unit: 'پرسش پاسخ داده شده'
   }
+}
+
+/**
+ * What the final-submit question says about assets nobody recorded anything for (issue S-18).
+ * A round may legitimately be submitted with gaps, so this informs and never blocks; `null` when
+ * there is nothing to say.
+ */
+export function emptyAssetsNotice(assetsTotal: number, assetsEmpty: number): string | null {
+  if (assetsEmpty <= 0) return null
+  const n = (value: number) => value.toLocaleString('fa-IR')
+  return assetsEmpty >= assetsTotal
+    ? 'هنوز برای هیچ Asset مقداری ثبت نشده است.'
+    : `برای ${n(assetsEmpty)} Asset از ${n(assetsTotal)} Asset هنوز هیچ مقداری ثبت نشده است.`
 }

@@ -72,7 +72,7 @@ import {
   type FormDraftCache
 } from '@/utils/formDraftCache'
 import { shouldShowFullPageLoader } from '@/utils/pageLoadState'
-import { editingHint, roundProgress, submittedHint } from '@/utils/fillPageHints'
+import { editingHint, emptyAssetsNotice, roundProgress, submittedHint } from '@/utils/fillPageHints'
 import { useNFC } from '@/hooks/useNFC'
 import { resolveNfcTagId } from '@/services/nfc'
 import { matchLogSheetEntryByTag } from '@/services/nfc/matchLogSheetEntry'
@@ -719,7 +719,7 @@ export function LogSheetFillPage() {
           }
           const archived = await getArchivedLogSheetByViewId(localId!)
           if (!archived) {
-            setLoadError('Log Sheet یافت نشد')
+            setLoadError('لاگ شیت یافت نشد')
             return
           }
           const { entries } = await enrichEntriesWithNfc(archived.entries ?? [])
@@ -734,7 +734,7 @@ export function LogSheetFillPage() {
 
         let sheet = await getLogSheet(localId)
         if (!sheet) {
-          setLoadError('Log Sheet یافت نشد')
+          setLoadError('لاگ شیت یافت نشد')
           return
         }
 
@@ -842,7 +842,7 @@ export function LogSheetFillPage() {
 
       if (result.kind === 'notInSheet') {
         const label = source === 'qr' ? 'کد QR' : 'تگ'
-        setNfcError(`Asset مربوط به ${label} "${tagId.trim()}" در این Log Sheet وجود ندارد`)
+        setNfcError(`دارایی مربوط به ${label} "${tagId.trim()}" در این لاگ شیت وجود ندارد`)
         return
       }
       // Both verification failures give the same opaque answer on purpose — naming which
@@ -1157,16 +1157,16 @@ export function LogSheetFillPage() {
         }
         if (afterSync?.syncStatus === 'synced') {
           await refreshInbox(false, true)
-          setSavedMessage('Log Sheet با موفقیت ثبت و ارسال شد')
+          setSavedMessage('لاگ شیت با موفقیت ثبت و ارسال شد')
         } else if (afterSync?.syncStatus === 'failed') {
           setSaveError(afterSync.syncError ?? 'خطا در ارسال به سرور')
         } else {
-          setSavedMessage('Log Sheet در صف ارسال قرار گرفت')
+          setSavedMessage('لاگ شیت در صف ارسال قرار گرفت')
         }
       } else {
         // Offline: nothing has left the device yet (issue S-15). «ارسال شد» here told an operator
         // the server held a round that existed only on this tablet.
-        setSavedMessage('Log Sheet ثبت شد و روی همین دستگاه در انتظار ارسال است؛ با اتصال به سرور ارسال می‌شود.')
+        setSavedMessage('لاگ شیت ثبت شد و روی همین دستگاه در انتظار ارسال است؛ با اتصال به سرور ارسال می‌شود.')
       }
     } catch (err) {
       setSaveError(errorMessageFa(err, 'خطا در ارسال'))
@@ -1316,7 +1316,7 @@ export function LogSheetFillPage() {
   if (loadError || !logSheet) {
     return (
       <Box sx={{ maxWidth: 720, mx: 'auto' }}>
-        <Alert severity="error">{loadError ?? 'Log Sheet یافت نشد'}</Alert>
+        <Alert severity="error">{loadError ?? 'لاگ شیت یافت نشد'}</Alert>
         <Button sx={{ mt: 2 }} onClick={() => navigate('/logsheets')}>
           بازگشت
         </Button>
@@ -1385,6 +1385,11 @@ export function LogSheetFillPage() {
     questionKeys: sheetQuestions.map(q => q.key),
     answers: sheetAnswers
   })
+
+  const emptyNotice = emptyAssetsNotice(
+    entries.length,
+    entries.filter(e => !getEntryCompletion(e).hasData).length
+  )
 
   return (
     <Box sx={{ maxWidth: 720, mx: 'auto' }}>
@@ -1974,12 +1979,21 @@ export function LogSheetFillPage() {
 
       {/* Confirm final submit */}
       <Dialog open={confirmSubmitOpen} onClose={() => setConfirmSubmitOpen(false)} dir="rtl">
-        <DialogTitle>ثبت نهایی Log Sheet</DialogTitle>
+        <DialogTitle>ثبت نهایی لاگ شیت</DialogTitle>
         <DialogContent>
           <Typography variant="body2">
-            آیا از ثبت نهایی و ارسال این Log Sheet به سرور مطمئن هستید؟
-            این عمل فقط با دکمه تأیید انجام می‌شود و اسکن NFC ارتباطی ندارد.
+            آیا از ثبت نهایی و ارسال این لاگ شیت به سرور مطمئن هستید؟
           </Typography>
+          {emptyNotice && (
+            <Alert severity="warning" sx={{ mt: 2 }}>
+              {emptyNotice}
+            </Alert>
+          )}
+          {effectivelyOffline && (
+            <Alert severity="info" sx={{ mt: 2 }}>
+              {t.logSheet.submitOfflineHint}
+            </Alert>
+          )}
         </DialogContent>
         <DialogActions sx={{ px: 3, pb: 2 }}>
           <Button type="button" onClick={() => setConfirmSubmitOpen(false)}>
