@@ -22,6 +22,7 @@
 
 let sequence = 0
 const deliveredAtMark = new Map<string, number>()
+const excuseDeliveredAtMark = new Map<string, number>()
 
 /** Taken just before a server read whose bundles will later be merged. */
 export function markBeforeServerRead(): number {
@@ -46,8 +47,24 @@ export function deliveredAfterRead(serverId: string, mark: number | undefined): 
   return (deliveredAtMark.get(serverId) ?? 0) > mark
 }
 
+/**
+ * Called when the server holds «نتوانستم انجام دهم». The round goes on, so its bundles are still
+ * merged; only their word about the reason is older than the reason itself.
+ */
+export function noteExcuseDelivered(serverId: string): void {
+  sequence += 1
+  excuseDeliveredAtMark.set(serverId, sequence)
+}
+
+/** Whether the reason reached the server after the read that produced this bundle began. */
+export function excuseDeliveredAfterRead(serverId: string, mark: number | undefined): boolean {
+  if (mark == null) return false
+  return (excuseDeliveredAtMark.get(serverId) ?? 0) > mark
+}
+
 /** Tests only. */
 export function resetDeliveryOrderForTests(): void {
   sequence = 0
   deliveredAtMark.clear()
+  excuseDeliveredAtMark.clear()
 }

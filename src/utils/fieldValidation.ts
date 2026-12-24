@@ -93,14 +93,22 @@ export function dangerRange(validation?: FieldValidation | Record<string, unknow
   return nested && !isEmptyRange(nested) ? nested : {}
 }
 
+/**
+ * A bound as it stands inside a Persian sentence. A negative one carries a left-to-right mark:
+ * without it the text direction moves the sign to the other side and «-20–60» reads as «60–20-».
+ */
+export function boundText(bound: number): string {
+  return bound < 0 ? `\u200E${bound}` : String(bound)
+}
+
 function appendRangeSummary(parts: string[], label: string, range: NumericRange): void {
   if (isEmptyRange(range)) return
   if (range.min != null && range.max != null) {
-    parts.push(`${label}: ${range.min}–${range.max}`)
+    parts.push(`${label}: ${boundText(range.min)}–${boundText(range.max)}`)
   } else if (range.min != null) {
-    parts.push(`${label}: ≥ ${range.min}`)
+    parts.push(`${label}: ≥ ${boundText(range.min)}`)
   } else if (range.max != null) {
-    parts.push(`${label}: ≤ ${range.max}`)
+    parts.push(`${label}: ≤ ${boundText(range.max)}`)
   }
 }
 
@@ -551,9 +559,9 @@ export function entryLimitError(
   if (numeric == null) return 'مقدار باید عدد باشد.'
   if (wholeOnly && !Number.isInteger(numeric)) return 'فقط عدد صحیح پذیرفته می‌شود.'
   if (contains(range, numeric)) return null
-  if (range.min != null && range.max != null) return `مقدار باید بین ${range.min} و ${range.max} باشد.`
-  if (range.min != null) return `مقدار باید حداقل ${range.min} باشد.`
-  return `مقدار باید حداکثر ${range.max} باشد.`
+  if (range.min != null && range.max != null) return `مقدار باید بین ${boundText(range.min)} و ${boundText(range.max)} باشد.`
+  if (range.min != null) return `مقدار باید حداقل ${boundText(range.min)} باشد.`
+  return `مقدار باید حداکثر ${boundText(range.max as number)} باشد.`
 }
 
 /**
@@ -566,9 +574,9 @@ export function entryLimitSummaryFa(
   const range = entryRange(validation)
   const wholeOnly = isIntegerOnly(validation)
   let text: string | null = null
-  if (range.min != null && range.max != null) text = `${range.min}–${range.max}`
-  else if (range.min != null) text = `≥ ${range.min}`
-  else if (range.max != null) text = `≤ ${range.max}`
+  if (range.min != null && range.max != null) text = `${boundText(range.min)}–${boundText(range.max)}`
+  else if (range.min != null) text = `≥ ${boundText(range.min)}`
+  else if (range.max != null) text = `≤ ${boundText(range.max)}`
   if (text == null) return wholeOnly ? 'مجاز: فقط عدد صحیح' : null
   return wholeOnly ? `مجاز: ${text}، فقط عدد صحیح` : `مجاز: ${text}`
 }

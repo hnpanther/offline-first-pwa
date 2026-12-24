@@ -11,7 +11,7 @@ import {
 } from '@/services/storage/attachments'
 import { db } from '@/services/storage/db'
 import { getLogSheet, getLogSheetByServerId } from '@/services/storage'
-import { getFormSubmission, updateFormSubmission } from '@/services/storage/formSubmissions'
+import { formDraftBaseIsUnknown, getFormSubmission, updateFormSubmission } from '@/services/storage/formSubmissions'
 import { getSessionUserId } from '@/services/auth/sessionContext'
 import {
   isArchivedVoidEvidence,
@@ -261,6 +261,8 @@ async function drainPendingDeletes(
         continue
       }
       if (!row.formSubmissionId || !isFormAttachmentUploadableByUser(form, userId, row)) continue
+      // Which version the server holds is settled by the next save; until then a delete is a guess.
+      if (formDraftBaseIsUnknown(form)) continue
       try {
         await deleteRemoteAttachment(row.id, signal, {
           submissionId: row.formSubmissionId, fieldKey: row.fieldKey, expectedUpdatedAt: form.serverUpdatedAt ?? 0

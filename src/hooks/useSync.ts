@@ -13,6 +13,7 @@ export function useSyncManager(): void {
   const setLastSyncAt = useAppStore(s => s.setLastSyncAt)
   const setPendingCount = useAppStore(s => s.setPendingCount)
   const setFailedCount = useAppStore(s => s.setFailedCount)
+  const setRefusedCount = useAppStore(s => s.setRefusedCount)
   const setSyncError = useAppStore(s => s.setSyncError)
   const isOnline = useAppStore(s => s.isOnline)
   const authSession = useAppStore(s => s.authSession)
@@ -35,6 +36,10 @@ export function useSyncManager(): void {
   }, [isOnline, authSession, setLastSyncAt])
 
   useEffect(() => {
+    const refreshCount = () => {
+      void syncManager.getPendingCount().then(setPendingCount)
+      void syncManager.getRefusedCount().then(setRefusedCount)
+    }
     const handleEvent = (event: SyncEvent) => {
       switch (event.type) {
         case 'start':
@@ -46,7 +51,7 @@ export function useSyncManager(): void {
           setSyncing(false)
           setLastSyncAt(Date.now())
           setFailedCount(event.failedCount ?? 0)
-          void syncManager.getPendingCount().then(setPendingCount)
+          refreshCount()
           if ((event.syncedCount ?? 0) > 0 && navigator.onLine) {
             void pullAndMergeInbox(useAppStore.getState().setInbox).catch(() => {})
           }
@@ -59,11 +64,7 @@ export function useSyncManager(): void {
             setSyncError(event.error ?? 'خطا در همگام‌سازی')
           }
           setFailedCount(event.failedCount ?? 0)
-          if (event.pendingCount != null) {
-            setPendingCount(event.pendingCount)
-          } else {
-            void syncManager.getPendingCount().then(setPendingCount)
-          }
+          refreshCount()
           break
         case 'progress':
           if (event.pendingCount != null) setPendingCount(event.pendingCount)
@@ -77,9 +78,6 @@ export function useSyncManager(): void {
       syncManager.start(settings.syncIntervalMs)
     })
 
-    const refreshCount = () => {
-      syncManager.getPendingCount().then(setPendingCount)
-    }
     refreshCount()
     const countInterval = setInterval(refreshCount, 15_000)
 
@@ -88,7 +86,7 @@ export function useSyncManager(): void {
       clearInterval(countInterval)
       syncManager.stop()
     }
-  }, [setSyncing, setLastSyncAt, setPendingCount, setFailedCount, setSyncError])
+  }, [setSyncing, setLastSyncAt, setPendingCount, setFailedCount, setRefusedCount, setSyncError])
 }
 
 export function useManualSync(): () => Promise<void> {

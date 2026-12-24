@@ -234,6 +234,11 @@ export async function resetLogSheetToOpenDraft(
   // would keep a failure banner up while the operator fixes the very thing it names.
   delete next.syncError
   delete next.lastSubmitOutcome
+  // Whatever was said about the round belonged to the state it just left; the next bundle brings
+  // back what the server still holds.
+  delete next.unfinishedReason
+  delete next.excuseRequest
+  delete next.excuse
   delete next.syncedAt
   // The progress queue is reset with everything else, and it is safe to do so: the markers it
   // reads were just cleared above, so the row has nothing to report until the operator's next

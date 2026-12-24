@@ -14,7 +14,7 @@ import { db } from '@/services/storage/db'
 import { getAllLogSheets } from '@/services/storage'
 import { getAuthSession } from '@/services/auth'
 import { reportSyncBacklog } from '@/services/api'
-import { computeUndeliveredBacklog, holdsUndeliveredAnswers, holdsUndeliveredReadings, type UndeliveredBacklog } from '@/services/sync/undelivered'
+import { computeUndeliveredBacklog, holdsUndeliveredAnswers, holdsUndeliveredReadings, holdsUndeliveredWork, type UndeliveredBacklog } from '@/services/sync/undelivered'
 import type { LogSheet } from '@/types'
 import { serverNow } from '@/services/clock/serverClock'
 import { localWorkVersion } from '@/services/storage/localWorkVersion'
@@ -100,7 +100,7 @@ export async function wipeInventory() {
     let rounds = 0
     let archives = 0
     await db.logSheets.each(sheet => {
-      if (holdsUndeliveredReadings(sheet)) {
+      if (holdsUndeliveredWork(sheet)) {
         rounds++
         if (sheet.clientActionId) liveActions.add(sheet.clientActionId)
       }

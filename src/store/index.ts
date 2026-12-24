@@ -54,6 +54,8 @@ interface SyncSlice {
   lastSyncAt: number | null
   pendingCount: number
   failedCount: number
+  /** Finished work of this operator the server refused and does not hold. */
+  refusedCount: number
   syncError: string | null
   setOnline: (v: boolean) => void
   setServerReachable: (v: boolean | null) => void
@@ -61,6 +63,7 @@ interface SyncSlice {
   setLastSyncAt: (ts: number) => void
   setPendingCount: (n: number) => void
   setFailedCount: (n: number) => void
+  setRefusedCount: (n: number) => void
   setSyncError: (err: string | null) => void
 }
 
@@ -188,6 +191,7 @@ export const useAppStore = create<AppStore>()(
     lastSyncAt: null,
     pendingCount: 0,
     failedCount: 0,
+    refusedCount: 0,
     syncError: null,
     setOnline: (v) => set({ isOnline: v }),
     setServerReachable: (v) => set({ serverReachable: v }),
@@ -195,6 +199,7 @@ export const useAppStore = create<AppStore>()(
     setLastSyncAt: (ts) => set({ lastSyncAt: ts }),
     setPendingCount: (n) => set({ pendingCount: n }),
     setFailedCount: (n) => set({ failedCount: n }),
+    setRefusedCount: (n) => set({ refusedCount: n }),
     setSyncError: (err) => set({ syncError: err }),
 
     // Records

@@ -200,7 +200,7 @@ describe('validationSummaryFa — the hint under the field', () => {
   })
 
   it('shows negative bounds as they are', () => {
-    expect(validationSummaryFa(ranges([-20, -5]))).toBe('هشدار: -20–-5')
+    expect(validationSummaryFa(ranges([-20, -5]))).toBe('هشدار: \u200E-20–\u200E-5')
   })
 
   it('is null when there is nothing to say', () => {

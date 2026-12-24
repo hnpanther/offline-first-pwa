@@ -202,6 +202,18 @@ describe('mobile policy over bootstrap', () => {
     expect((await getSettings()).nfcManualEntryEnabled).toBe(false)
   })
 
+  it('takes the reasons for an undone round, and keeps them when a server says nothing', async () => {
+    const reasons = [{ code: 'WEATHER', label: 'شرایط جوی', needsComment: false }]
+    fetchBootstrap.mockResolvedValue(bootstrapPayload({ excuseReasons: reasons }))
+    await pullBootstrap()
+    expect((await getSettings()).excuseReasons).toEqual(reasons)
+    expect(useAppStore.getState().settings.excuseReasons).toEqual(reasons)
+
+    fetchBootstrap.mockResolvedValue(bootstrapPayload({}))
+    await pullBootstrap()
+    expect((await getSettings()).excuseReasons).toEqual(reasons)
+  })
+
   it('adopts the server policy on a successful pull', async () => {
     fetchBootstrap.mockResolvedValue(bootstrapPayload({ mobilePolicy: POLICY }))
 

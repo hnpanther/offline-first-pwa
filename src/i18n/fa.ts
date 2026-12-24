@@ -51,6 +51,10 @@ const fa = {
     pickReporter: 'واحد گزارش‌دهنده را انتخاب کنید',
     readOnly: 'فقط مشاهده',
     statusDraft: 'پیش‌نویس',
+    statusConflict: 'نیاز به بررسی',
+    refusedNotice: (count: number) =>
+      `${count} فرم شما به سرور نرسیده و نیاز به بررسی دارد. پاسخ‌ها روی این دستگاه محفوظ است؛ فرم را باز کنید و دلیل را ببینید.`,
+    refusedOpen: 'مشاهده',
     statusSubmitted: 'ارسال‌شده',
     statusSynced: 'همگام‌شده',
     statusPending: 'در انتظار ارسال',
@@ -274,6 +278,8 @@ const fa = {
     failed: 'خطا در همگام‌سازی',
     lastSync: 'آخرین همگام‌سازی',
     pendingCount: '{{count}} رکورد در انتظار',
+    // Finished work the server refused: nothing sends it again until the operator opens it.
+    refusedCount: '{{count}} مورد پذیرفته نشد',
     manualSync: 'همگام‌سازی دستی',
     online: 'آنلاین',
     offline: 'آفلاین',

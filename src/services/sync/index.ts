@@ -22,11 +22,12 @@ import { toBatchPayload } from '@/services/sync/logSheetSync'
 import { noteRoundDelivered } from '@/services/sync/deliveryOrder'
 import { getOwnPendingAttachments, syncPendingAttachments } from '@/services/sync/attachmentSync'
 import { pushPendingLogSheetProgress } from '@/services/sync/progressSync'
+import { getOwnPendingExcuses, pushPendingExcuses } from '@/services/sync/excuseSync'
 import { pushPendingFormDrafts } from '@/services/sync/formDraftSync'
 import { pushPendingFormFinals } from '@/services/sync/formSubmitSync'
 import { pullOwnFormHistory } from '@/services/sync/formHistorySync'
 import { bindAttachmentsToServerSheet } from '@/services/storage/attachments'
-import { getPendingFormFinals } from '@/services/storage/formSubmissions'
+import { getPendingFormFinals, getRefusedForms } from '@/services/storage/formSubmissions'
 import { getAuthSession } from '@/services/auth'
 import {
   ensureSessionUserId,
@@ -46,7 +47,8 @@ import {
   PERM_FORMS_DRAFT,
   PERM_FORMS_SUBMIT,
   PERM_LOG_SHEET_PROGRESS,
-  PERM_NFC_FAULT_REPORT
+  PERM_NFC_FAULT_REPORT,
+  PERM_ROUND_EXCUSE
 } from '@/types/auth'
 import {
   isOwnershipReassignError,
@@ -55,7 +57,9 @@ import {
 } from '@/utils/logSheetStatus'
 import type { LogSheet, NfcFaultReport } from '@/types'
 import { toIdString } from '@/utils/ids'
-import { clearLocalEditMarkers } from '@/utils/logSheetLocalData'
+import { clearLocalEditMarkers, resolveLocalWorkOwner } from '@/utils/logSheetLocalData'
+import { isUndeliveredRound } from '@/services/sync/undelivered'
+import { serverNow } from '@/services/clock/serverClock'
 import { purgeLocalLogSheets } from '@/services/sync/cleanupLogSheets'
 import { cleanupLocalFormSubmissions } from '@/services/sync/cleanupFormSubmissions'
 import { purgeOrphanEditorRecovery } from '@/services/storage/editorRecovery'
@@ -228,6 +232,10 @@ class SyncManager {
     // holding POST:/api/log-sheets/batch does not imply it.
     if (hasPermission(session, PERM_LOG_SHEET_PROGRESS)) {
       await this.pushProgress()
+    }
+    // After progress: what was read before the operator gave up is there when the reason arrives.
+    if (hasPermission(session, PERM_ROUND_EXCUSE)) {
+      await this.pushExcuses()
     }
     // Carrier 3 draft upsert — best-effort, isolated like progress; never fails submit lanes.
     if (hasPermission(session, PERM_FORMS_DRAFT)) {
@@ -572,6 +580,35 @@ class SyncManager {
     return pass
   }
 
+  /** The reasons given for rounds not done. Isolated like progress, and one pass at a time. */
+  private excuseLane: Promise<void> = Promise.resolve()
+
+  private async pushExcuses(): Promise<void> {
+    const pass = this.excuseLane.then(async () => {
+      try {
+        await pushPendingExcuses(this.abortController?.signal)
+      } catch (err) {
+        console.warn('Round excuse pass failed', err)
+      }
+    })
+    this.excuseLane = pass
+    return pass
+  }
+
+  /** A reason just given goes out now, behind the readings it speaks about. Never throws. */
+  async pushExcusesNow(): Promise<void> {
+    if (!navigator.onLine) return
+    await this.pushProgressNow()
+    try {
+      const session = await getAuthSession()
+      if (!session || !hasPermission(session, PERM_ROUND_EXCUSE)) return
+      if (!(await ensureSessionUserId())) return
+      await this.pushExcuses()
+    } catch (err) {
+      console.warn('Immediate round excuse push failed', err)
+    }
+  }
+
   /**
    * Form draft upserts — own lane, never writes final-submit fields, never fails the pass.
    * Runs after log-sheet progress so a tablet walking a round and filing a form still reports
@@ -703,8 +740,9 @@ class SyncManager {
       ? hasPermission(session, PERM_NFC_FAULT_REPORT)
       : false
     const canSyncFormFinals = session ? hasPermission(session, PERM_FORMS_SUBMIT) : false
+    const canSendExcuses = session ? hasPermission(session, PERM_ROUND_EXCUSE) : false
     const sessionUserId = await getSessionUserId()
-    const [logSheets, faultReports, formFinals, attachments] = await Promise.all([
+    const [logSheets, faultReports, formFinals, attachments, excuses] = await Promise.all([
       this.getPendingLogSheets(),
       canSyncFaultReports ? this.getPendingFaultReports() : Promise.resolve([]),
       // Final submits only — draft upserts are progress-like and stay out of the badge.
@@ -715,8 +753,22 @@ class SyncManager {
       // one belonging to another operator's work on this shared tablet is not this user's to
       // deliver, so counting it would show a badge that never drains.
       getOwnPendingAttachments(),
+      canSendExcuses ? getOwnPendingExcuses() : Promise.resolve([]),
     ])
-    return logSheets.length + faultReports.length + formFinals.length + attachments.length
+    return logSheets.length + faultReports.length + formFinals.length + attachments.length + excuses.length
+  }
+
+  /**
+   * This operator's finished work the server refused and does not hold. No pass sends it again, so
+   * without its own number the header read «همگام‌سازی شد» over a filing nobody had received.
+   */
+  async getRefusedCount(): Promise<number> {
+    const userId = await getSessionUserId()
+    if (!userId) return 0
+    const [submitted, forms] = await Promise.all([getLogSheetsByStatus('submitted'), getRefusedForms(userId)])
+    const now = serverNow()
+    return forms.length +
+      submitted.filter(sheet => resolveLocalWorkOwner(sheet) === userId && isUndeliveredRound(sheet, now)).length
   }
 
   private async getPendingLogSheets(): Promise<LogSheet[]> {

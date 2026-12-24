@@ -582,6 +582,7 @@ Types and functions: **`src/services/api/index.ts`**.
 | `POST /api/log-sheets/{id}/claim` | Pickup → bundle |
 | `POST /api/log-sheets/batch` | Push completed sheets |
 | `POST /api/log-sheets/progress` | Report what an **open** round has recorded so far — never completes anything |
+| `POST /api/log-sheets/excuses` | Deliver «نتوانستم انجام دهم» (backend V79) |
 | `POST /api/nfc-fault-reports/batch` | Push locally-filed NFC fault reports |
 | `GET /api/forms` | Fillable ad-hoc form catalog (carrier 3) |
 | `POST /api/forms/drafts` | Upsert an open form draft — never completes it |
@@ -1914,3 +1915,19 @@ again in the confirm handler, so a dialog left open while the connection dropped
 The server is still the boundary: a refused new filing comes back `VALIDATION_ERROR` and stays on
 the device as failed, never deleted.
 
+### The two ways to say work was left travel differently (backend V79, 2026-12-24)
+
+«نتوانستم انجام دهم» is a lane of its own (`excuseSync.ts`); «پایان ناتمام با دلیل» travels inside the submission. Never
+send the second through the first: a completion that arrives without its reason reads as an ordinary finished round.
+A pending reason is work: every new purge, wipe or «is there anything unsent» rule asks `holdsUndeliveredWork`, not
+`holdsUndeliveredReadings`. See `docs/sync.md`.
+
+### The final submit reads the questions card, not the stored answers (backend V79, 2026-12-24)
+
+`SheetQuestionsCard` keeps typed answers in its own form until «ذخیره پرسش‌ها». A completion that read the stored round
+refused a question the operator was looking at the answer of, and without the refusal it would have sent the older answers.
+
+### A request with no answer may have been carried out (2026-12-24)
+
+Keep its id and send it with the next one (`unansweredDraftIds`). Without it, one dropped connection during a draft save made
+the operator's own next save a conflict with themself.

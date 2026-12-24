@@ -1354,3 +1354,30 @@ once. Pinned by `syncIntervalChange.test.ts`.
   console error.
 - `npm audit` reports advisories in development tools only; none of them is in the build.
 - **Not covered:** the APK, a real Android tablet, NFC and the camera.
+
+## December 24 review
+
+A second pass over both repositories with backend V79, against a real server. The server half is in the backend's
+`docs/issue.md`.
+
+### S-21 — a draft save whose answer was lost became a conflict (High, fixed 2026-12-24)
+
+**Found live by dropping the answer of one draft save.** The server had stored it; the tablet's next save carried the
+version from before and was refused as somebody else's edit, on a form nobody else had opened. Nothing was lost, but delivery stopped until the operator
+compared two copies of their own work. The tablet now sends the ids of unanswered saves. Pinned by `formLostAnswer.test.ts`.
+
+### S-22 — a refused form was visible only in the form history (High, fixed 2026-12-24)
+
+The header and the dashboard counted refused rounds and not forms, so an operator could end a shift believing
+everything had arrived. Both now show it. Pinned by `refusedCount.test.ts`.
+
+### S-23 — the final submit used the stored round answers, not the typed ones (Medium, fixed 2026-12-24)
+
+Answers typed in the questions card and not saved with its own button were left out of the submission. They are now read from
+the card.
+
+### Known, left as it is
+
+- After a supervisor accepts a refused submission («پذیرش به‌عنوان ثبت اصلی»), the tablet that sent it still shows the refusal it was
+  answered with. Nothing on the server's side is wrong; backend roadmap §47 records it.
+- Not exercised here: a real tablet, NFC and the packaged APK.

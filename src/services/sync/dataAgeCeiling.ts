@@ -42,7 +42,7 @@ import { clockOffsetMs, lastServerTimeSeen, serverNow } from '@/services/clock/s
 import { EDITOR_RECOVERY_PREFIX, parseEditorRecoveryKey } from '@/services/storage/editorRecovery'
 import { localWorkVersion } from '@/services/storage/localWorkVersion'
 import { resolveMaxDataAgeDays } from '@/services/sync/deviceRetention'
-import { holdsUndeliveredAnswers, holdsUndeliveredReadings, latestEditMarker } from '@/services/sync/undelivered'
+import { holdsUndeliveredAnswers, holdsUndeliveredReadings, holdsUndeliveredWork, latestEditMarker } from '@/services/sync/undelivered'
 import { useAppStore, type DataAgeNotice } from '@/store'
 import { isLogSheetCancelled, isLogSheetExpired, isReopenedAfterSync } from '@/utils/logSheetStatus'
 import type { LocalAttachment, LocalFormSubmission, LogSheet } from '@/types'
@@ -145,7 +145,7 @@ function roundTitle(sheet: LogSheet): string {
 function roundMarker(sheet: LogSheet): unknown[] {
   return [
     latestEditMarker(sheet), sheet.status, sheet.completedAt, sheet.submittedAt, sheet.serverStatus,
-    sheet.dueAt, sheet.localOwnerUserId, sheet.createdAt
+    sheet.dueAt, sheet.localOwnerUserId, sheet.createdAt, sheet.excuseRequest?.clientActionId
   ]
 }
 
@@ -225,7 +225,7 @@ function collectItems(stores: Stores, formTitles: Map<string, string>, now: numb
     const own = filesOf.get(key) ?? []
     const drafts = editorsOf.get(key) ?? []
     const unsent = own.filter(isUnsentFile)
-    const readings = holdsUndeliveredReadings(sheet)
+    const readings = holdsUndeliveredWork(sheet)
     if (readings && sheet.clientActionId) riskyActions.add(sheet.clientActionId)
     items.push({
       key,

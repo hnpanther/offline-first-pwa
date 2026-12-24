@@ -27,6 +27,7 @@ import {
   isRevokedAssignment
 } from '@/utils/logSheetStatus'
 import { serverNow } from '@/services/clock/serverClock'
+import { hasPendingExcuse } from '@/utils/roundExcuse'
 
 /** Outcomes the server has always answered after keeping the payload as a void submission. */
 const KEPT_BY_SERVER_OUTCOMES = new Set(['SUPERSEDED', 'CANCELLED'])
@@ -79,12 +80,25 @@ export function holdsUndeliveredReadings(sheet: LogSheet): boolean {
   return marker != null && marker > (sheet.lateProgressKeptMarker ?? -1)
 }
 
+/** The same, counting a reason the operator gave («نتوانستم انجام دهم») that has not been sent. */
+export function holdsUndeliveredWork(sheet: LogSheet): boolean {
+  return holdsUndeliveredReadings(sheet) || hasPendingExcuse(sheet)
+}
+
 /** The same question for a form filing. */
 export function holdsUndeliveredAnswers(row: LocalFormSubmission): boolean {
   if (row.syncConflict) return true
   return row.status === 'draft'
     ? !row.serverId || row.draftSyncStatus !== 'synced'
     : row.syncStatus !== 'synced'
+}
+
+/**
+ * A form that will not reach the server by itself: refused, or saved over by somebody else. The
+ * operator has to open it. A refused *draft* is not one: its answers still travel with the final.
+ */
+export function isRefusedForm(row: Pick<LocalFormSubmission, 'status' | 'syncStatus' | 'syncConflict'>): boolean {
+  return !!row.syncConflict || (row.status === 'submitted' && row.syncStatus === 'failed')
 }
 
 export function isUndeliveredRound(sheet: LogSheet, now = serverNow()): boolean {

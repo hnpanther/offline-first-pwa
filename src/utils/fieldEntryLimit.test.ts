@@ -101,6 +101,8 @@ describe('entryLimitSummaryFa — the hint before anything is typed', () => {
     expect(entryLimitSummaryFa({ entryRange: { min: 0 } })).toBe('مجاز: ≥ 0')
     expect(entryLimitSummaryFa({ entryRange: { max: 8 } })).toBe('مجاز: ≤ 8')
     expect(entryLimitSummaryFa({ integerOnly: true })).toBe('مجاز: فقط عدد صحیح')
+    // A minus sign stays in front of its number inside right-to-left text.
+    expect(entryLimitSummaryFa({ entryRange: { min: -20, max: 60 } })).toBe('مجاز: \u200E-20–60')
     expect(entryLimitSummaryFa({ warning: { min: 1 } })).toBeNull()
   })
 })

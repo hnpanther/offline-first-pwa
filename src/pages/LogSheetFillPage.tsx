@@ -30,6 +30,8 @@ import SaveIcon from '@mui/icons-material/Save'
 import UndoIcon from '@mui/icons-material/Undo'
 import SyncIcon from '@mui/icons-material/Sync'
 import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined'
+import EventBusyIcon from '@mui/icons-material/EventBusy'
+import RuleIcon from '@mui/icons-material/Rule'
 import EditIcon from '@mui/icons-material/Edit'
 import { useState, useEffect, useCallback, useRef, useMemo, type FormEvent, type MouseEvent } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
@@ -55,6 +57,10 @@ import {
 } from '@/services/storage/nfcFaultReports'
 import { DynamicClassForm } from '@/components/forms/DynamicClassForm'
 import { SheetQuestionsCard } from '@/components/logsheet/SheetQuestionsCard'
+import { ExcuseReasonDialog, type ExcuseDialogKind, type GivenReason } from '@/components/logsheet/ExcuseReasonDialog'
+import { RoundExcuseNotice } from '@/components/logsheet/RoundExcuseNotice'
+import { maySayNotDone } from '@/utils/roundExcuse'
+import { roundQuestionProblems, type RoundQuestionProblems } from '@/utils/roundQuestions'
 import { AssetAlarmChip, AssetCardPanel } from '@/components/logsheet/AssetCardPanel'
 import { ReferenceDocumentList } from '@/components/common/ReferenceDocumentList'
 import { assetDocuments, templateDocuments } from '@/utils/referenceDocuments'
@@ -78,7 +84,7 @@ import { resolveNfcTagId } from '@/services/nfc'
 import { matchLogSheetEntryByTag } from '@/services/nfc/matchLogSheetEntry'
 import { useSettings } from '@/hooks/useSettings'
 import { useAppStore } from '@/store'
-import { hasPermission, isManualTagEntryAllowed, PERM_NFC_FAULT_REPORT } from '@/types/auth'
+import { hasPermission, isManualTagEntryAllowed, PERM_NFC_FAULT_REPORT, PERM_ROUND_EXCUSE } from '@/types/auth'
 import { ScopeLabel } from '@/components/common/ScopeLabel'
 import { LogSheetIdentityMeta } from '@/components/common/LogSheetIdentityMeta'
 import {
@@ -119,6 +125,9 @@ import { clockOffsetMs, serverNow } from '@/services/clock/serverClock'
 import { errorMessageFa } from '@/utils/storageError'
 
 const formatDate = formatJalaliDateTime
+
+/** Where the round's own answers wait in the draft cache until they are saved. */
+const QUESTIONS_DRAFT = 'round-questions'
 
 async function loadAssetClassesForEntries(
   entries: LogSheetEntryData[]
@@ -605,6 +614,8 @@ export function LogSheetFillPage() {
   // filing a report the user can't sync would just strand it locally forever, unsynced,
   // with no visible error.
   const canReportNfcFault = hasPermission(authSession, PERM_NFC_FAULT_REPORT)
+  // Empty until a server that knows them has sent the reasons (backend V79).
+  const excuseReasons = hasPermission(authSession, PERM_ROUND_EXCUSE) ? settings.excuseReasons ?? [] : []
 
   const [logSheet, setLogSheet] = useState<LogSheet | null>(null)
   const [assetClasses, setAssetClasses] = useState<AssetClass[]>([])
@@ -635,6 +646,7 @@ export function LogSheetFillPage() {
   const [manualTagId, setManualTagId] = useState('')
   const [nfcError, setNfcError] = useState<string | null>(null)
   const lastProcessedTag = useRef<string | null>(null)
+  const questionsRef = useRef<HTMLDivElement | null>(null)
 
   // Dialog — tap = view-only, NFC / tag ID = editable
   const [activeEntry, setActiveEntry] = useState<LogSheetEntryData | null>(null)
@@ -654,6 +666,8 @@ export function LogSheetFillPage() {
   const [saveError, setSaveError] = useState<string | null>(null)
   const [confirmSubmitOpen, setConfirmSubmitOpen] = useState(false)
   const [confirmRevertOpen, setConfirmRevertOpen] = useState(false)
+  const [questionProblems, setQuestionProblems] = useState<RoundQuestionProblems | null>(null)
+  const [excuseDialog, setExcuseDialog] = useState<ExcuseDialogKind | null>(null)
   const [rechecking, setRechecking] = useState(false)
   const [continuing, setContinuing] = useState(false)
   const [isArchivedView, setIsArchivedView] = useState(false)
@@ -773,10 +787,26 @@ export function LogSheetFillPage() {
         if (nfcBackfilled && localId) {
           await persistNfcMetadata(localId, entries)
         }
+        void refreshExcuseVerdict(sheet)
       } catch (err) {
         setLoadError(errorMessageFa(err, 'خطا در بارگذاری'))
       } finally {
         setLoading(false)
+      }
+    }
+    /**
+     * A delivered round is never refreshed from its bundle (above), so the supervisor's answer to
+     * «پایان ناتمام با دلیل» would never be seen here. Only that answer is taken.
+     */
+    const refreshExcuseVerdict = async (sheet: LogSheet) => {
+      const delivered = sheet.status === 'submitted' && sheet.syncStatus === 'synced'
+      if (!delivered || !sheet.excuse || !sheet.serverId || !navigator.onLine || !hasAuthSession) return
+      try {
+        const { excuse } = await fetchLogSheetBundle(sheet.serverId)
+        await updateLogSheet(sheet.localId, { excuse: excuse ?? undefined })
+        setLogSheet(shown => shown?.localId === sheet.localId ? { ...shown, excuse: excuse ?? undefined } : shown)
+      } catch {
+        // Offline / server down — what the device last heard stays.
       }
     }
     void load()
@@ -1036,7 +1066,7 @@ export function LogSheetFillPage() {
           progressSyncStatus: 'pending'
         }
       })
-      draftCache.forget('round-questions')
+      draftCache.forget(QUESTIONS_DRAFT)
       const refreshed = await getLogSheet(localId)
       if (refreshed) {
         const { entries: enriched } = await enrichEntriesWithNfc(refreshed.entries ?? [])
@@ -1113,7 +1143,23 @@ export function LogSheetFillPage() {
   // Submit log sheet
   // -------------------------------------------------------------------------
 
-  const handleSubmitLogSheet = async () => {
+  /**
+   * The round's own answers as the operator sees them: typed ones count even before «ذخیره
+   * پرسش‌ها», because once the round is submitted nothing on the page would show them again.
+   */
+  const answersOnScreen = (): Record<string, unknown> | undefined =>
+    draftCache.read(QUESTIONS_DRAFT) ?? logSheet?.sheetFormData
+
+  /** Opens the last question before a completion, or says which questions stand in its way. */
+  const startCompletion = (unfinished: boolean) => {
+    if (!logSheet) return
+    const problems = roundQuestionProblems(logSheet, answersOnScreen(), unfinished)
+    if (problems.missing.length > 0 || problems.refused.length > 0) setQuestionProblems(problems)
+    else if (unfinished) setExcuseDialog('UNFINISHED')
+    else setConfirmSubmitOpen(true)
+  }
+
+  const handleSubmitLogSheet = async (unfinished?: GivenReason) => {
     if (!logSheet || !localId) return
     if (!logSheet.serverId) {
       setSaveError('این کار از سرور دریافت نشده و قابل ارسال نیست.')
@@ -1131,7 +1177,15 @@ export function LogSheetFillPage() {
       // a tablet whose clock nobody corrects must not make on-time work late, or late work on time.
       const completedAt = serverNow()
       const clientActionId = logSheet.clientActionId ?? uuidv4()
+      const typedAnswers = draftCache.read(QUESTIONS_DRAFT)
       await updateLogSheet(localId, {
+        ...(typedAnswers
+          ? { sheetFormData: typedAnswers, sheetFormLocallyEditedAt: Math.max(Date.now(), (logSheet.sheetFormLocallyEditedAt ?? 0) + 1) }
+          : {}),
+        // Whatever was said about the round not being done is over; the server ends it as well.
+        excuseRequest: undefined,
+        unfinishedReason: unfinished && { reasonCode: unfinished.reasonCode, comment: unfinished.comment },
+        excuse: unfinished && { ...unfinished, kind: 'UNFINISHED', state: 'REQUESTED', requestedAt: completedAt },
         status: 'submitted',
         syncStatus: 'pending',
         submittedAt: completedAt,
@@ -1142,6 +1196,7 @@ export function LogSheetFillPage() {
           ? { assigneeUserId: sessionUserId, localOwnerUserId: sessionUserId }
           : {})
       })
+      draftCache.forget(QUESTIONS_DRAFT)
       const refreshed = await getLogSheet(localId)
       if (refreshed) {
         const { entries } = await enrichEntriesWithNfc(refreshed.entries ?? [])
@@ -1170,6 +1225,38 @@ export function LogSheetFillPage() {
       }
     } catch (err) {
       setSaveError(errorMessageFa(err, 'خطا در ارسال'))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  /** «نتوانستم انجام دهم»: kept on the round first, then sent; the round itself stays as it is. */
+  const handleNotDone = async (reason: GivenReason) => {
+    if (!localId || !sessionUserId) return
+    setSaving(true)
+    setSaveError(null)
+    try {
+      await updateLogSheetFrom(localId, () => ({
+        excuseRequest: {
+          ...reason,
+          userId: sessionUserId,
+          saidAt: serverNow(),
+          clientActionId: uuidv4(),
+          state: 'pending'
+        }
+      }))
+      setExcuseDialog(null)
+      if (canUseServer) await syncManager.pushExcusesNow()
+      const stored = await getLogSheet(localId)
+      if (!stored) return
+      setLogSheet(shown => shown && { ...shown, excuseRequest: stored.excuseRequest, excuse: stored.excuse })
+      if (stored.excuseRequest?.state !== 'refused') {
+        setSavedMessage(stored.excuseRequest
+          ? 'دلیل روی این دستگاه ثبت شد و با اتصال به سرور ارسال می‌شود.'
+          : 'دلیل برای سرپرست ارسال شد')
+      }
+    } catch (err) {
+      setSaveError(errorMessageFa(err, 'خطا در ثبت دلیل'))
     } finally {
       setSaving(false)
     }
@@ -1375,6 +1462,9 @@ export function LogSheetFillPage() {
   // Nothing to scan. The operator opens an asset from the list and the reading is recorded as
   // manual, which is what it is — there was no tag and no sticker to prove otherwise.
   const noScanRequired = scanMode === 'NONE'
+  const canSayNotDone =
+    excuseReasons.length > 0 && !!logSheet.serverId && maySayNotDone(logSheet) && (canEdit ||
+      (isExpired && !isSubmitted && !isArchivedView && !isCancelled && !isSuperseded && (!isRevoked || backInMyInbox)))
   const editingGuide = editingHint({ hasAssets: entries.length > 0, scanMode, allowManualEntry })
   const sheetQuestions = logSheet.sheetFieldDefinitions ?? []
   const sheetAnswers = logSheet.sheetFormData ?? {}
@@ -1538,6 +1628,8 @@ export function LogSheetFillPage() {
         </Alert>
       )}
 
+      <RoundExcuseNotice sheet={logSheet} sessionUserId={sessionUserId} />
+
       {canRevertToDraft && (
         <Box sx={{ mb: 2 }}>
           <Alert severity={needsCorrection ? 'warning' : 'info'} sx={{ mb: 1.5 }}>
@@ -1592,12 +1684,46 @@ export function LogSheetFillPage() {
                 <SendIcon />
               )
             }
-            onClick={() => setConfirmSubmitOpen(true)}
+            onClick={() => startCompletion(false)}
             disabled={saving || isScanning || dialogOpen}
           >
             {t.logSheet.submit}
           </Button>
         </Box>
+      )}
+
+      {/* The two ways to say why work is missing. A deadline that has passed leaves only the
+          first: the round can no longer be completed, but why it was not can still be said. */}
+      {(canSayNotDone || (canEdit && hasAnythingToAnswer && excuseReasons.length > 0)) && (
+        <Stack direction="row" spacing={1} sx={{ mb: 2 }}>
+          {canEdit && hasAnythingToAnswer && excuseReasons.length > 0 && (
+            <Button
+              type="button"
+              variant="outlined"
+              fullWidth
+              size="small"
+              startIcon={<RuleIcon />}
+              onClick={() => startCompletion(true)}
+              disabled={saving || isScanning || dialogOpen}
+            >
+              پایان ناتمام با دلیل
+            </Button>
+          )}
+          {canSayNotDone && (
+            <Button
+              type="button"
+              variant="outlined"
+              color="inherit"
+              fullWidth
+              size="small"
+              startIcon={<EventBusyIcon />}
+              onClick={() => setExcuseDialog('NOT_DONE')}
+              disabled={saving || isScanning || dialogOpen}
+            >
+              {logSheet.excuse || logSheet.excuseRequest ? 'تغییر دلیل' : 'نتوانستم انجام دهم'}
+            </Button>
+          )}
+        </Stack>
       )}
 
       {/* Scan bar — whichever kind this round asks for, or none at all */}
@@ -1759,6 +1885,7 @@ export function LogSheetFillPage() {
 
       {/* The round's own questions, before the asset list: a question about the whole round
           is not a property of any row in it. */}
+      <Box ref={questionsRef} />
       {(sheetQuestions.length > 0 || layoutForQuestions(logSheet.layout)) && (
         <SheetQuestionsCard
           draftCache={draftCache}
@@ -1766,6 +1893,7 @@ export function LogSheetFillPage() {
           layout={layoutForQuestions(logSheet.layout)}
           values={sheetAnswers}
           readOnly={!canEdit}
+          requiredForCompletion={logSheet.requireRoundAnswers}
           savedAt={logSheet.sheetFormLocallyEditedAt}
           delivery={sheetFormDelivery(logSheet)}
           deliveryError={logSheet.progressError}
@@ -1987,6 +2115,8 @@ export function LogSheetFillPage() {
           {emptyNotice && (
             <Alert severity="warning" sx={{ mt: 2 }}>
               {emptyNotice}
+              {excuseReasons.length > 0 &&
+                ' اگر مانعی پیش آمده، «پایان ناتمام با دلیل» را بزنید تا سرپرست دلیل را بداند.'}
             </Alert>
           )}
           {effectivelyOffline && (
@@ -2013,6 +2143,59 @@ export function LogSheetFillPage() {
           </Button>
         </DialogActions>
       </Dialog>
+
+      <Dialog open={questionProblems != null} onClose={() => setQuestionProblems(null)} dir="rtl" fullWidth maxWidth="xs">
+        <DialogTitle>پرسش‌های این کار کامل نیست</DialogTitle>
+        <DialogContent>
+          {!!questionProblems?.missing.length && (
+            <>
+              <Typography variant="body2">برای ثبت نهایی به این پرسش‌ها پاسخ دهید:</Typography>
+              <Box component="ul" sx={{ my: 1, pr: 3, pl: 0 }}>
+                {questionProblems.missing.map(label => (
+                  <Typography key={label} component="li" variant="body2" fontWeight={600}>{label}</Typography>
+                ))}
+              </Box>
+            </>
+          )}
+          {!!questionProblems?.refused.length && (
+            <Alert severity="warning">{questionProblems.refused.join(' ')}</Alert>
+          )}
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+            چیزی از مقدارهای ثبت‌شده حذف نشده است.
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button
+            type="button"
+            variant="contained"
+            autoFocus
+            onClick={() => {
+              setQuestionProblems(null)
+              // After the dialog has given the page its scrolling back.
+              setTimeout(() => questionsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 250)
+            }}
+          >
+            رفتن به پرسش‌ها
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <ExcuseReasonDialog
+        kind={excuseDialog}
+        reasons={excuseReasons}
+        notice={excuseDialog === 'UNFINISHED' ? emptyNotice : null}
+        offline={effectivelyOffline}
+        busy={saving}
+        onCancel={() => setExcuseDialog(null)}
+        onConfirm={reason => {
+          if (excuseDialog === 'NOT_DONE') {
+            void handleNotDone(reason)
+            return
+          }
+          setExcuseDialog(null)
+          void handleSubmitLogSheet(reason)
+        }}
+      />
 
       <Dialog open={confirmRevertOpen} onClose={() => !saving && setConfirmRevertOpen(false)} dir="rtl">
         <DialogTitle>{t.logSheet.revertToDraft}</DialogTitle>

@@ -33,6 +33,8 @@ interface SheetQuestionsCardProps {
   values: Record<string, unknown>
   /** Read-only once the round can no longer be edited here. */
   readOnly: boolean
+  /** The round cannot be completed while a required question is open (backend V79). */
+  requiredForCompletion?: boolean
   /** When the operator last answered them on this device, for the «ذخیره شد» line. */
   savedAt?: number
   /**
@@ -78,12 +80,10 @@ interface SheetQuestionsCardProps {
  * per-asset one: `attachmentContext` is passed down with no `assetId`, and everything from the
  * capture control to the upload queue reads that absence as "this belongs to the sheet".
  *
- * A **required** question is enforced here and nowhere else. `handleSubmit` refuses to call
- * `onSave` while one is unanswered, which is help — the operator is looking at exactly these
- * questions. The round's final submission never checks them, on the device or on the server: an
- * operator standing at the equipment with a day's readings queued must never be blocked by an
- * answer they can still supply, and a required question that stopped a submit would do exactly
- * that.
+ * `handleSubmit` refuses to call `onSave` while a **required** question is unanswered, which is
+ * help: the operator is looking at exactly these questions. The final submission asks for them
+ * only on a round whose template says so (`requireRoundAnswers`, backend V79); see
+ * `utils/roundQuestions.ts`. On every other round a gap never holds back a day's readings.
  */
 export function SheetQuestionsCard({
   draftCache,
@@ -91,6 +91,7 @@ export function SheetQuestionsCard({
   layout,
   values,
   readOnly,
+  requiredForCompletion,
   savedAt,
   attachmentContext,
   onSave,
@@ -173,7 +174,9 @@ export function SheetQuestionsCard({
 
         <Alert severity="info" sx={{ mb: 2, py: 0.5 }}>
           این پرسش‌ها یک‌بار برای کل این کار پرسیده می‌شوند، نه برای هر دارایی.
-          {hasRequired && ' پرسش‌های ستاره‌دار برای ذخیرهٔ همین بخش لازم‌اند.'}
+          {!readOnly && hasRequired && (requiredForCompletion
+            ? ' بدون پاسخ پرسش‌های ستاره‌دار، این کار ثبت نهایی نمی‌شود.'
+            : ' پرسش‌های ستاره‌دار برای ذخیرهٔ همین بخش لازم‌اند.')}
         </Alert>
 
         <Box
@@ -201,7 +204,7 @@ export function SheetQuestionsCard({
                 color={isDirty ? 'warning.main' : 'text.secondary'}
                 sx={{ display: 'block', mt: 2, fontWeight: isDirty ? 600 : 400 }}
               >
-                تا وقتی ذخیره نکنید، این پاسخ‌ها به سرور ارسال نمی‌شوند.
+                تا وقتی ذخیره یا ثبت نهایی نکنید، این پاسخ‌ها به سرور ارسال نمی‌شوند.
               </Typography>
               {/* Where the last SAVED answers are — the device, the queue, or the server — so
                   «ذخیره شد» is never read as «the supervisor can see it». */}

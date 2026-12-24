@@ -38,6 +38,7 @@ import { toIdString } from '@/utils/ids'
 import { canAssignWork } from '@/types/auth'
 import { SYNC_OUTCOME_MESSAGES, isHistoryLogSheet, isActiveLogSheet, resolveLocalLogSheetStatusChip, isRevokedAssignment, isSupersededSyncError, isCancelledDraft } from '@/utils/logSheetStatus'
 import { canReachServer, isEffectivelyOffline } from '@/utils/connectivity'
+import { excuseChip } from '@/utils/roundExcuse'
 import { ScopeLabel } from '@/components/common/ScopeLabel'
 import { LogSheetIdentityMeta } from '@/components/common/LogSheetIdentityMeta'
 import { loadLogSheetsForSessionUser } from '@/services/auth/sessionContext'
@@ -421,6 +422,13 @@ export function LogSheetListPage({ mode }: LogSheetListPageProps) {
 
   const syncStatusColor = (log: LogSheet) => resolveLocalLogSheetStatusChip(log).color
 
+  const renderExcuseChip = (log: LogSheet | undefined) => {
+    const chip = log && excuseChip(log, sessionUserId)
+    return chip
+      ? <Chip label={chip.label} color={chip.color} size="small" variant="outlined" sx={{ alignSelf: 'flex-start' }} />
+      : null
+  }
+
   const historyCardBorderColor = (log: LogSheet) => {
     if (isRevokedAssignment(log)) return 'warning.main'
     if (isCancelledDraft(log)) return 'error.main'
@@ -573,6 +581,7 @@ export function LogSheetListPage({ mode }: LogSheetListPageProps) {
             {sheet.assignmentType === 'SUPERVISOR_ASSIGNED' && (
               <Chip label="اختصاص سرپرست" size="small" variant="outlined" />
             )}
+            {variant === 'assigned' && renderExcuseChip(localLog)}
           </Box>
         </CardContent>
       </Card>
@@ -696,6 +705,7 @@ export function LogSheetListPage({ mode }: LogSheetListPageProps) {
                         {t.inbox.open}
                       </Button>
                     </Box>
+                    {renderExcuseChip(log)}
                   </CardContent>
                 </Card>
                 )
@@ -787,6 +797,7 @@ export function LogSheetListPage({ mode }: LogSheetListPageProps) {
                     <Typography variant="caption" color="text.disabled">
                       ارسال: {log.submittedAt ? formatDate(log.submittedAt) : '—'}
                     </Typography>
+                    {renderExcuseChip(log)}
                   </Box>
                 </CardContent>
               </Card>

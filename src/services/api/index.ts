@@ -25,7 +25,8 @@ import type {
   SubFunction,
   LogSheetServerStatus,
   LogSheetAssignmentType,
-  OperationalUnit
+  OperationalUnit,
+  RoundExcuse
 } from '@/types'
 import type { AssetFieldOverrideSnapshot, FieldDefinition, IssuedEntrySchema } from '@/types/sync'
 import type { LoginRequest, LoginResponse } from '@/types/auth'
@@ -178,6 +179,8 @@ export interface ServerLogSheet {
    * ones (`LogSheet.sheetFormDeliveredAt`).
    */
   sheetFormUpdatedAt?: number | null
+  /** Completion needs every required question answered (backend V79). Absent from an older server. */
+  requireRoundAnswers?: boolean | null
 }
 
 /** Server-generated rows for a log sheet (authoritative asset list). */
@@ -303,6 +306,8 @@ export interface LogSheetBundleDto {
    * each class, and inside an asset that has a text of its own. Absent when the round has none.
    */
   layout?: import('@/utils/formLayout').RoundLayout | null
+  /** Why the round was not done or was finished incomplete, and the verdict (backend V79). */
+  excuse?: RoundExcuse | null
 }
 
 export interface LogSheetInboxResponse {
@@ -605,6 +610,8 @@ export interface BootstrapResponse {
    * the other's lists.
    */
   requiredFormLookups?: RequiredLookup[]
+  /** Reasons an operator may give (backend V79). `unknown` until `normalizeExcuseReasons` read it. */
+  excuseReasons?: unknown
 }
 
 export type MasterDataResponse = BootstrapResponse
@@ -833,6 +840,8 @@ export interface LogSheetBatchItem {
    * keep submitting without wiping what the web panel stored.
    */
   sheetFormData?: Record<string, unknown>
+  /** «پایان ناتمام با دلیل» (backend V79): why work is left. Absent on a normal completion. */
+  excuse?: { reasonCode: string; comment?: string }
 }
 
 /**
@@ -972,6 +981,33 @@ export async function pushLogSheetProgressBatch(
 }
 
 // ===========================================================================
+// Round excuses — «نتوانستم انجام دهم» (backend V79)
+// ===========================================================================
+
+export interface RoundExcuseItem {
+  logSheetId: number
+  reasonCode: string
+  comment?: string
+  /** When it was said, on the server's clock. */
+  deviceAt: number
+  clientActionId: string
+}
+
+export interface RoundExcuseResult {
+  clientActionId: string
+  logSheetId?: number | null
+  outcome: 'RECORDED' | 'DUPLICATE' | 'REFUSED' | 'RETRY_LATER' | 'ERROR'
+  error?: string | null
+}
+
+export async function submitRoundExcuses(
+  items: RoundExcuseItem[],
+  signal?: AbortSignal
+): Promise<RoundExcuseResult[]> {
+  return apiClient.post<RoundExcuseResult[]>('/api/log-sheets/excuses', { items }, signal)
+}
+
+// ===========================================================================
 // NFC fault reports — "NFC scan failed" reports push
 // ===========================================================================
 
@@ -1086,8 +1122,17 @@ export interface FormDraftRequest {
   subjectUnitId: number | string
   localId: string
   clientActionId?: string
+  /** Earlier saves of this device that were never answered (backend V79, additive). */
+  unansweredActionIds?: string[]
   formData?: Record<string, unknown>
   deviceTimeAt?: number
+}
+
+/** Which version of a draft this device believes it is dropping. */
+export interface FormDraftVersion {
+  expectedUpdatedAt?: number
+  draftClientActionId?: string
+  unansweredActionIds?: string[]
 }
 
 export interface FormSubmitRequest {
@@ -1139,7 +1184,7 @@ export async function fetchFillableForm(
 export async function discardFormDraft(
   submissionId: string,
   signal?: AbortSignal,
-  version?: { expectedUpdatedAt?: number; draftClientActionId?: string }
+  version?: FormDraftVersion
 ): Promise<FormSubmitResult> {
   return apiClient.post<FormSubmitResult>(
     '/api/forms/drafts/discard',
@@ -1155,7 +1200,7 @@ export async function discardFormDraft(
 export async function discardFormDraftByLocalId(
   localId: string,
   signal?: AbortSignal,
-  version?: { expectedUpdatedAt?: number; draftClientActionId?: string }
+  version?: FormDraftVersion
 ): Promise<FormSubmitResult> {
   return apiClient.post<FormSubmitResult>(
     '/api/forms/drafts/discard',

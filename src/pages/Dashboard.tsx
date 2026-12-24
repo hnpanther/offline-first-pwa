@@ -17,12 +17,14 @@ import { useNavigate } from 'react-router-dom'
 import { useAppStore } from '@/store'
 import { useLogSheets } from '@/hooks/useLogSheets'
 import { useManualSync } from '@/hooks/useSync'
-import { computeDashboardStats } from '@/utils/dashboardStats'
+import { useRefusedForms } from '@/hooks/useRefusedForms'
+import { computeDashboardStats, scopeSheetsToViewer } from '@/utils/dashboardStats'
 import { computeUndeliveredBacklog } from '@/services/sync/undelivered'
 import CloudOffIcon from '@mui/icons-material/CloudOff'
 import { hasPlantWideScope } from '@/types/auth'
 import { canReachServer } from '@/utils/connectivity'
 import { formatJalaliDateTime } from '@/utils/formatDate'
+import { RefusedFormsNotice } from '@/components/forms/RefusedFormsNotice'
 import { DataAgeNotice } from '@/components/common/DataAgeNotice'
 import { t } from '@/i18n'
 
@@ -105,7 +107,8 @@ export function Dashboard() {
   // Backend V25 — over the same rows the other counters read (the viewer's own, or every row for
   // a plant-wide user). Not the store's `failedCount`, which is only the last pass's result and
   // drops to zero on the next pass even while refused rounds sit on the device.
-  const undeliveredCount = computeUndeliveredBacklog(logSheets).count
+  const undeliveredCount = computeUndeliveredBacklog(scopeSheetsToViewer(logSheets, { sessionUserId, isAdmin })).count
+  const refusedForms = useRefusedForms(sessionUserId)
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
@@ -132,6 +135,7 @@ export function Dashboard() {
       </Box>
 
       <DataAgeNotice />
+      {refusedForms > 0 && <RefusedFormsNotice count={refusedForms} />}
 
       {/*
         Stat cards. Plain CSS grid rather than MUI's <Grid container>: that one

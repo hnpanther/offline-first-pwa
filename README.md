@@ -984,10 +984,15 @@ Route: `/` (all authenticated users).
 | Whose numbers | **Only the signed-in user's own work** — supervisors included; their team's work lives in the inbox's team tab. `ADMIN` / `HIGH_USER` see the device-wide totals instead. The rule is in `src/utils/dashboardStats.ts`. |
 | Pending sync | From `SyncManager.getPendingCount()` — submitted log sheets owned by the current user **plus** pending NFC fault reports if the role has `POST:/api/nfc-fault-reports/batch` |
 | **ارسال‌نشده** (backend V25) | Rounds whose readings the server has received **in no form** — refused with nothing kept, or an expired/cancelled/revoked draft whose edits the server never kept. Red when non-zero, links to **History**. Not the queue (that is *Pending sync*) and not the last pass's failures. The same number, over the whole device, is on **بررسی سخت‌افزار دستگاه** and is reported to the panel per session («نشست‌های اپ موبایل»). Definition: `services/sync/undelivered.ts`; see [docs/sync.md](docs/sync.md) |
+| **فرم‌های نرسیده** | Shown only when the server refused a finished form of this operator, or somebody else saved over it. Links to the form history, where it is corrected and sent again |
 | Quick actions | Jump to `/logsheets/active` and `/logsheets/history` |
 | Sync card | Last sync time, pending/failed counts, manual sync button when online |
 
 Primary operator workflow is **Log sheets → Active**, not the dashboard stats.
+
+**Saying why a round was not done (backend V79).** «نتوانستم انجام دهم» gives a reason for a round that could not be walked, and
+«پایان ناتمام با دلیل» finishes one with work left. Both work offline, the reasons come from the server's list, and
+the supervisor's decision comes back onto the round. Neither changes a reading.
 
 **Work done late is sent, not dropped (backend V25).** A round finished after its deadline, and
 the answers of a round left unfinished when its deadline passed, are sent once when the tablet
@@ -2025,6 +2030,7 @@ Backend: `backend-offline-first`, default port **8081**.
 | GET | `/api/asset-entries/nfc/{tagId}` | Global NFC lookup — used by the admin NFC inspector; the fill page matches against local entries |
 | POST | `/api/asset-entries/{id}/nfc-serial` | Bind a scanned chip UID to an asset (admin NFC inspector) |
 | POST | `/api/log-sheets/batch` | Push submitted log sheets |
+| POST | `/api/log-sheets/excuses` | Deliver «نتوانستم انجام دهم» (backend V79): `{logSheetId, reasonCode, comment, deviceAt, clientActionId}` per round |
 | POST | `/api/nfc-fault-reports/batch` | Push locally-filed NFC fault reports |
 | GET | `/api/forms` | Fillable ad-hoc forms for this user |
 | POST | `/api/forms/drafts` | Upsert an open form draft |

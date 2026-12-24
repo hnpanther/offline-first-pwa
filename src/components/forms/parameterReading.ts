@@ -1,3 +1,5 @@
+import { boundText } from '@/utils/fieldValidation'
+
 /**
  * The band shown under a parameter reading on an asset-parameter line.
  * Same rule as the panel's `line-group.js` and the log-sheet fill page:
@@ -20,14 +22,10 @@ function bound(raw: unknown): number | null {
   return Number.isFinite(number) ? number : null
 }
 
-function formatBound(value: number): string {
-  return value === Math.trunc(value) ? String(Math.trunc(value)) : String(value)
-}
-
 function formatRange(min: number | null, max: number | null): string | null {
-  if (min !== null && max !== null) return `${formatBound(min)}–${formatBound(max)}`
-  if (min !== null) return `≥ ${formatBound(min)}`
-  if (max !== null) return `≤ ${formatBound(max)}`
+  if (min !== null && max !== null) return `${boundText(min)}–${boundText(max)}`
+  if (min !== null) return `≥ ${boundText(min)}`
+  if (max !== null) return `≤ ${boundText(max)}`
   return null
 }
 

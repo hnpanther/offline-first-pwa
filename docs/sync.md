@@ -276,15 +276,16 @@ failure — an operator's evidence refused for a client bug.
 ### Where a required question is enforced
 
 `SheetQuestionsCard` has its own `useForm`, so `handleSubmit` refuses to call `onSave` while a
-required question is unanswered. **That is the only place it is enforced.** The round's final
-submission does not check it — on the device or on the server — and
-`validateLogSheetBeforeSubmit` never looks at `sheetFormData` at all.
+required question is unanswered. On an ordinary round **that is the only place it is enforced**: the
+final submission does not ask.
 
-This is deliberate and it is the whole design of `required`: an operator standing at the
-equipment, offline, with a day's readings queued must never be blocked by an answer they can
-still supply. Enforced where somebody is answering those questions and nowhere else, it is help;
-enforced on the submit it would be a round that cannot be delivered. Shape is still checked
-everywhere, because a value the schema cannot describe is a client bug either way.
+**Since backend V79 a round may insist.** `requireRoundAnswers` arrives in its bundle, frozen when the round was
+raised («بدون پاسخ پرسش‌های اجباری، لاگ شیت تکمیل نشود»). «ثبت نهایی» then names the unanswered questions and keeps the round
+open. `roundQuestionProblems` (`utils/roundQuestions.ts`) asks this on the device, offline too, because the
+server refuses the same submission and the operator would learn it after walking away. Answers typed and not yet
+saved are read from the card, so neither the check nor the submission works on an older copy of them.
+«پایان ناتمام با دلیل» may leave a question open; a number outside its entry limit stops every submission.
+An asset without a reading never stops one.
 
 ## When sync runs
 
@@ -617,6 +618,23 @@ Outcomes: `SAVED` / `NO_CHANGE` are accepted; `SUPERSEDED`, `CANCELLED`, `EXPIRE
 `DUPLICATE` — progress carries no `clientActionId`, because it is *meant* to be re-sent.
 
 Regression: [`progressSync.test.ts`](../src/services/sync/progressSync.test.ts).
+
+#### «نتوانستم انجام دهم» has a lane of its own (backend V79)
+
+`excuseSync.ts` sends the reason a round was not done to `POST /api/log-sheets/excuses`, after progress and before
+the submissions, so the readings taken before giving up are already there when the supervisor reads the reason.
+It works offline and waits on the round as `excuseRequest`.
+
+- **It never holds back or fails anything else.** A refusal is written on the request (`state: 'refused'`), not on the round.
+- **It belongs to its author.** On a shared tablet a colleague neither sees nor sends it.
+- **It is undelivered work** to the age ceiling and the pre-wipe inventory (`holdsUndeliveredWork`), and is removed by a wipe.
+- **A repeat is harmless.** Every attempt carries one `clientActionId`; `DUPLICATE` counts as delivered, `RETRY_LATER` waits.
+- **An older bundle cannot take it back.** `excuseDeliveredAfterRead` ignores what a bundle read before the delivery says about the reason; the rest
+  of that bundle is merged as usual.
+
+«پایان ناتمام با دلیل» is different: the round *is* submitted, and `unfinishedReason` travels inside that submission as
+`excuse`, so the two cannot arrive apart. The reasons come from bootstrap (`excuseReasons`); without them, or without the permission,
+neither button is shown. Regression: [`excuseSync.test.ts`](../src/services/sync/excuseSync.test.ts).
 
 #### The round's own answers are pushed when they are saved
 
@@ -1338,6 +1356,11 @@ and `mobilePolicy`; an offline tablet keeps the last values it saw. Regression t
 |---|---|
 | A submitted round refused with nothing kept: `failed` with no `serverKeptAt` and an outcome other than `SUPERSEDED` / `CANCELLED` (`EXPIRED` from an older server, `VALIDATION_ERROR`, `ERROR`, too large to send, or a row an older app failed locally) — **or any outcome answered `kept: false`** (`serverKeepRefusedAt`, backend V26) | `synced`; still queued (`pending` / `syncing` — that is «در انتظار ارسال»); refused but kept (`serverKeptAt`, or `SUPERSEDED` / `CANCELLED` without `kept: false`, kept since backend V14) |
 | A draft with edits of its own that can no longer travel as progress — expired, cancelled, revoked — unless the server kept those edits (`lateProgressKeptMarker` ≥ the newest marker) | An open draft (ordinary progress); a draft with no edits; an archived snapshot (its own store) |
+
+**A refused form is not in this number, and is not silent either.** A final submission of a form that the server refused
+was visible only inside «سوابق فرم‌ها»: the header said nothing and the dashboard counted rounds. `isRefusedForm` now
+decides it, the header's count includes it, and the dashboard shows «… فرم به سرور نرسیده» with a way to it. Regression:
+[`refusedCount.test.ts`](../src/services/sync/refusedCount.test.ts).
 
 The dashboard counts the viewer's rounds. The device-check page and legacy report count undelivered rounds across the tablet. The separate `inventory` object reports live rounds, archives, forms, NFC reports, files and editor recovery records at risk in a wipe. A reported zero describes the observation time. A missing inventory means the client supplied only the legacy metric.
 
@@ -2261,6 +2284,10 @@ the next accepted edit or review with a strictly increasing value. A retry of th
 save can recover its acknowledgement. At a conflict, the tablet keeps the operator's answers
 and pauses delivery, attachment removal and retention for that filing. After comparing the
 current server draft, the operator can explicitly save their answers against its version.
+**An answer that was lost is not a conflict.** A save whose answer never came may still have been stored, and the next save would
+carry the version from before it. Such action ids are kept in `unansweredDraftIds` (the newest few) and sent as
+`unansweredActionIds`; if the filing's last writer was one of them, the server accepts the version. An answer that arrives clears the list.
+Regression: [`formLostAnswer.test.ts`](../src/services/sync/formLostAnswer.test.ts).
 A concurrent change during that comparison produces another conflict. A completed server
 filing remains visible for comparison and requires a supervisor to reopen it before editing.
 Older clients that omit the version retain their old draft-write contract.

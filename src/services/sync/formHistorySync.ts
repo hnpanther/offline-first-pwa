@@ -118,7 +118,7 @@ function mergeRow(
       reporterUnitId: toIdString(dto.reporterUnitId),
       subjectUnitId: toIdString(dto.subjectUnitId),
       ...(isDraft ? {
-        clientActionId: undefined, locallyEditedAt: undefined, draftSyncedAt: undefined,
+        clientActionId: undefined, unansweredDraftIds: undefined, locallyEditedAt: undefined, draftSyncedAt: undefined,
         draftSyncStatus: 'synced' as const, draftSyncError: undefined,
         syncError: undefined, lastSubmitOutcome: undefined
       } : {}),

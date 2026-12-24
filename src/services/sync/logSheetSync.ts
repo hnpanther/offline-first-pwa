@@ -1,5 +1,5 @@
 import { db } from '@/services/storage/db'
-import { deliveredAfterRead, markBeforeServerRead } from '@/services/sync/deliveryOrder'
+import { deliveredAfterRead, excuseDeliveredAfterRead, markBeforeServerRead } from '@/services/sync/deliveryOrder'
 import { mapReferenceDocuments } from '@/utils/referenceDocuments'
 import { v4 as uuidv4 } from 'uuid'
 import { signatureBaselines } from '@/utils/signatureVerdict'
@@ -176,6 +176,14 @@ export async function applyLogSheetBundle(
     ? { layout: bundle.layout ?? undefined }
     : {}
 
+  // Why the round was not done and what the supervisor answered (backend V79). Only a full bundle
+  // speaks for its absence; a metadata-only refresh carries none and says nothing, and a bundle
+  // read before the reason was delivered does not know of it. Asked at the moment of the write.
+  const excusePatch = () => (bundle.context != null || bundle.excuse != null) &&
+    !excuseDeliveredAfterRead(serverId, options?.readMark)
+    ? { excuse: bundle.excuse ?? undefined }
+    : {}
+
   // What this merge does to the values the operator may be editing — entries, round answers,
   // signature baselines — decided from a stored row. The branches that hand the sheet to the
   // server's version decide it from the row read above; the ordinary branch decides it again
@@ -200,6 +208,7 @@ export async function applyLogSheetBundle(
           ...requiredLookupsPatch,
           ...referenceDocumentsPatch,
           ...layoutPatch,
+          ...excusePatch(),
           ...sheetFormPatch,
           ...signaturePatch,
           // Somebody else's round now; what this device once delivered says nothing about it.
@@ -246,6 +255,7 @@ export async function applyLogSheetBundle(
           ...requiredLookupsPatch,
           ...referenceDocumentsPatch,
           ...layoutPatch,
+          ...excusePatch(),
           ...sheetFormPatch,
           ...signaturePatch,
           status: 'submitted',
@@ -290,6 +300,7 @@ export async function applyLogSheetBundle(
         ...requiredLookupsPatch,
         ...referenceDocumentsPatch,
         ...layoutPatch,
+        ...excusePatch(),
         ...values.sheetFormPatch,
         ...values.signaturePatch,
         ...(scopeDisplayLabel ? { scopeDisplayLabel } : {})
@@ -314,6 +325,7 @@ export async function applyLogSheetBundle(
     // Absent from an older server means NFC, which the fill page reads as the default anyway —
     // stored as undefined rather than invented, so the two cases stay distinguishable.
     scanMode: serverSheet.scanMode ?? undefined,
+    requireRoundAnswers: serverSheet.requireRoundAnswers ?? undefined,
     operationalUnitId: toIdString(serverSheet.operationalUnitId) || undefined,
     operatorName: serverSheet.operatorName ?? fallbackOperatorName,
     assigneeUserId:
@@ -330,6 +342,7 @@ export async function applyLogSheetBundle(
     ...requiredLookupsPatch,
     ...referenceDocumentsPatch,
     ...layoutPatch,
+    ...excusePatch(),
     ...sheetFormPatch,
     ...signaturePatch,
     createdAt: serverSheet.createdAt ?? now,
@@ -446,6 +459,7 @@ function serverSheetMetadataPatch(
     // field, and overwriting a mode this device was already told with the default would turn a
     // QR round back into an NFC one on the next refresh.
     scanMode: serverSheet.scanMode ?? existing.scanMode,
+    requireRoundAnswers: serverSheet.requireRoundAnswers ?? existing.requireRoundAnswers,
     templateName: serverSheet.templateName ?? existing.templateName,
     operationalUnitId: toIdString(serverSheet.operationalUnitId) || existing.operationalUnitId,
     templateId: toIdString(serverSheet.templateId) || existing.templateId,
@@ -492,6 +506,7 @@ export async function ensureLocalLogSheet(
       templateName: serverSheet.templateName ?? '',
       scopeSummary: serverSheet.scopeSummary ?? '',
       scanMode: serverSheet.scanMode ?? undefined,
+      requireRoundAnswers: serverSheet.requireRoundAnswers ?? undefined,
       operationalUnitId: toIdString(serverSheet.operationalUnitId) || undefined,
       operatorName: serverSheet.operatorName ?? fallbackOperatorName,
       assigneeUserId:
@@ -759,6 +774,7 @@ export function toBatchPayload(sheet: LogSheet): import('@/services/api').LogShe
     // Backend V28 (issue B-17): what this device corrected its clock by, kept beside the round.
     // Omitted when unknown — a round completed before this build recorded none.
     ...(sheet.completionClockOffsetMs != null ? { clientClockOffsetMs: sheet.completionClockOffsetMs } : {}),
+    ...(sheet.unfinishedReason ? { excuse: sheet.unfinishedReason } : {}),
     // Omitted entirely when the round asks nothing, so a sheet with no round-level form sends
     // exactly the payload it sent before this feature existed. The server reads an absent key
     // as "not carried" rather than "cleared".

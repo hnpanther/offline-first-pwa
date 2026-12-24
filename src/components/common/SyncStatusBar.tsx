@@ -28,6 +28,7 @@ export function SyncStatusBar() {
   const serverReachable = useAppStore(s => s.serverReachable)
   const isSyncing = useAppStore(s => s.isSyncing)
   const pendingCount = useAppStore(s => s.pendingCount)
+  const refusedCount = useAppStore(s => s.refusedCount)
   const syncError = useAppStore(s => s.syncError)
   const manualSync = useManualSync()
 
@@ -46,6 +47,11 @@ export function SyncStatusBar() {
       label: t.sync.pendingCount.replace('{{count}}', String(pendingCount)),
       fill: 'warning.dark',
       icon: <SyncIcon fontSize="small" />
+    }
+    if (refusedCount > 0) return {
+      label: t.sync.refusedCount.replace('{{count}}', String(refusedCount)),
+      fill: 'error.main',
+      icon: <ErrorOutlineIcon fontSize="small" />
     }
     return { label: t.sync.synced, fill: 'success.dark', icon: <CloudDoneIcon fontSize="small" /> }
   }

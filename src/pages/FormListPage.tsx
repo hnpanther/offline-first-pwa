@@ -32,12 +32,15 @@ import { isAwaitingApproval } from '@/utils/formVerification'
 import { syncManager } from '@/services/sync'
 import { hasPlantWideScope } from '@/types/auth'
 import type { CachedFormDefinition, LocalFormSubmission } from '@/types'
+import { RefusedFormsNotice } from '@/components/forms/RefusedFormsNotice'
+import { isRefusedForm } from '@/services/sync/undelivered'
 import { DiscardDraftDialog } from '@/components/forms/DiscardDraftDialog'
 
 function statusChip(row: LocalFormSubmission): { label: string; color: 'default' | 'warning' | 'success' | 'error' | 'primary' } {
   if (row.serverStatus === 'APPROVED') return { label: t.forms.statusApproved, color: 'success' }
   if (isAwaitingApproval(row)) return { label: t.forms.statusAwaitingApproval, color: 'warning' }
   if (row.serverStatus === 'VOIDED') return { label: t.forms.statusVoided, color: 'default' }
+  if (row.status === 'draft' && row.syncConflict) return { label: t.forms.statusConflict, color: 'error' }
   if (row.status === 'draft') return { label: t.forms.statusDraft, color: 'warning' }
   if (row.syncStatus === 'synced') return { label: t.forms.statusSubmitted, color: 'success' }
   if (row.syncStatus === 'failed') return { label: t.forms.statusFailed, color: 'error' }
@@ -97,6 +100,7 @@ export function FormListPage({ mode = 'active' }: { mode?: 'active' | 'history' 
   const drafts = mine.filter(r => isActiveFormSubmission(r) && r.status === 'draft' && !r.pendingDiscard)
   const pendingFinals = mine.filter(r => isActiveFormSubmission(r) && r.status === 'submitted')
   const history = mine.filter(r => isHistoryFormSubmission(r))
+  const refusedFinals = history.filter(r => isRefusedForm(r))
 
   return (
     <Box sx={{ p: 2, maxWidth: 900, mx: 'auto' }}>
@@ -126,6 +130,10 @@ export function FormListPage({ mode = 'active' }: { mode?: 'active' | 'history' 
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError(null)}>
           {error}
         </Alert>
+      )}
+
+      {mode === 'active' && refusedFinals.length > 0 && (
+        <RefusedFormsNotice count={refusedFinals.length} />
       )}
 
       {loading ? (

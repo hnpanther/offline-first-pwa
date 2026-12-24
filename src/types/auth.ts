@@ -111,6 +111,9 @@ export const PERM_NFC_FAULT_REPORT = 'POST:/api/nfc-fault-reports/batch'
  */
 export const PERM_LOG_SHEET_PROGRESS = 'POST:/api/log-sheets/progress'
 
+/** Saying why a round could not be done (backend V79). */
+export const PERM_ROUND_EXCUSE = 'POST:/api/log-sheets/excuses'
+
 /** List fillable ad-hoc forms (carrier 3). */
 export const PERM_FORMS_LIST = 'GET:/api/forms'
 /** Looking an approved filing up by its number (backend V74). */

@@ -1,9 +1,10 @@
-import { submitFormFinal, upsertFormDraft, type FormSubmitResult } from '@/services/api'
+import { submitFormFinal, type FormSubmitResult } from '@/services/api'
 import { formSchemaEvidence } from '@/services/forms/mapFormFields'
 import { ApiError } from '@/services/api/client'
 import { getSessionUserId } from '@/services/auth/sessionContext'
 import {
   applyFormFinalSyncResult,
+  formDraftBaseIsUnknown,
   getFormSubmission,
   getPendingFormFinals,
   setFormSubmissionSyncStatus,
@@ -13,6 +14,7 @@ import {
   bindAttachmentsToServerForm,
   getUnsentFormAttachments
 } from '@/services/storage/attachments'
+import { sendFormDraft } from '@/services/sync/formDraftSync'
 import { syncPendingFormAttachments } from '@/services/sync/attachmentSync'
 import type { LocalFormSubmission } from '@/types'
 
@@ -122,29 +124,18 @@ async function ensureDraftAndUploadMedia(
   signal?: AbortSignal
 ): Promise<MediaGate> {
   let unsent = await getUnsentFormAttachments(row.localId)
-  if (unsent.length === 0) {
+  // An unanswered save leaves the server's version unknown. Saving the draft again settles it;
+  // sending the final on a guess is refused as a conflict the operator did not cause.
+  const settleBase = formDraftBaseIsUnknown(row)
+  if (unsent.length === 0 && !settleBase) {
     if (row.serverId && await syncPendingFormAttachments(row.localId, signal) === 'aborted') return 'transient'
     return 'ready'
   }
 
   let serverId = row.serverId
-  if (!serverId) {
+  if (!serverId || settleBase) {
     try {
-      const drafted = await upsertFormDraft(
-        {
-          submissionId: null,
-          formDefinitionId: row.formDefinitionId,
-          ...formSchemaEvidence(row),
-          expectedUpdatedAt: row.serverUpdatedAt ?? 0,
-          reporterUnitId: row.reporterUnitId,
-          subjectUnitId: row.subjectUnitId,
-          localId: row.localId,
-          clientActionId: row.draftClientActionId,
-          formData: row.formData,
-          deviceTimeAt: row.deviceTimeAt ?? Date.now()
-        },
-        signal
-      )
+      const drafted = await sendFormDraft(row, signal)
       if (drafted.outcome !== 'OK') {
         await settleFinal(row, drafted)
         return 'refused'
@@ -156,6 +147,7 @@ async function ensureDraftAndUploadMedia(
       await updateFormSubmission(row.localId, {
         serverId,
         serverUpdatedAt: drafted.updatedAt,
+        unansweredDraftIds: undefined,
         serverStatus: row.serverStatus ?? 'DRAFT'
       })
     } catch (err) {

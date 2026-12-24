@@ -10,6 +10,7 @@ import {
   type LocalFormSubmission,
   type SyncStatus
 } from '@/types'
+import { isRefusedForm } from '@/services/sync/undelivered'
 import { isFormSubmissionVisibleToSession } from '@/utils/formSubmissionVisibility'
 
 /**
@@ -140,6 +141,12 @@ export async function getPendingFormDiscards(userId: string | null): Promise<Loc
 export async function getPendingFormDrafts(userId: string | null): Promise<LocalFormSubmission[]> {
   const drafts = await db.formSubmissions.where('status').equals('draft').toArray()
   return drafts.filter(r => isFormDraftOwnedByUser(r, userId))
+}
+
+/** This operator's filings that need them: see {@link isRefusedForm}. */
+export async function getRefusedForms(userId: string | null): Promise<LocalFormSubmission[]> {
+  if (!userId) return []
+  return db.formSubmissions.where('createdByUserId').equals(userId).filter(isRefusedForm).toArray()
 }
 
 export async function getPendingFormFinals(userId: string | null): Promise<LocalFormSubmission[]> {
@@ -311,6 +318,25 @@ export async function markFormSubmissionLocallyFinal(
   })
 }
 
+/** Longer than any real run of unanswered saves; the server only needs the one it stored. */
+const MAX_UNANSWERED_DRAFTS = 20
+
+/** Written before the request leaves, so a tablet that dies while waiting still knows it was sent. */
+export async function noteFormDraftSent(localId: string, actionId: string): Promise<void> {
+  await db.transaction('rw', db.formSubmissions, async () => {
+    const row = await getFormSubmission(localId)
+    if (!row || row.unansweredDraftIds?.includes(actionId)) return
+    await db.formSubmissions.update(row.id, {
+      unansweredDraftIds: [...(row.unansweredDraftIds ?? []), actionId].slice(-MAX_UNANSWERED_DRAFTS)
+    })
+  })
+}
+
+/** Which version the server holds is not known, because a save was sent and never answered. */
+export function formDraftBaseIsUnknown(row: LocalFormSubmission): boolean {
+  return !!row.unansweredDraftIds?.length
+}
+
 export async function applyFormDraftSyncResult(
   localId: string,
   result: {
@@ -330,7 +356,9 @@ export async function applyFormDraftSyncResult(
       // A local final can be queued while its draft HTTP acknowledgement is in flight.
       if (result.outcome === 'OK' && existing.syncStatus !== 'synced' && result.updatedAt != null &&
           result.updatedAt >= (existing.serverUpdatedAt ?? 0)) {
-        await db.formSubmissions.update(existing.id, { serverId: result.serverId, serverUpdatedAt: result.updatedAt })
+        await db.formSubmissions.update(existing.id, {
+          serverId: result.serverId, serverUpdatedAt: result.updatedAt, unansweredDraftIds: undefined
+        })
       }
       return
     }
@@ -346,6 +374,7 @@ export async function applyFormDraftSyncResult(
         serverId: result.serverId != null ? String(result.serverId) : existing.serverId,
         serverStatus: 'DRAFT',
         serverUpdatedAt: result.updatedAt ?? existing.serverUpdatedAt,
+        unansweredDraftIds: undefined,
         draftSyncStatus: 'synced',
         draftSyncedAt: stillSameEdit ? existing.locallyEditedAt : existing.draftSyncedAt,
         draftSyncError: undefined,
@@ -472,7 +501,7 @@ export async function saveReviewedFormDraft(localId: string, remote: FormSubmiss
       draftSyncStatus: 'pending', serverUpdatedAt: remote.updatedAt, locallyEditedAt: Date.now(),
       draftSyncedAt: undefined, syncError: undefined, draftSyncError: undefined,
       lastSubmitOutcome: undefined, clientActionId: undefined, submittedAt: undefined,
-      draftClientActionId: uuidv4(), updatedAt: Date.now()
+      draftClientActionId: uuidv4(), unansweredDraftIds: undefined, updatedAt: Date.now()
     }
     await db.formSubmissions.put(next)
     return next

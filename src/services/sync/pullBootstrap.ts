@@ -11,6 +11,7 @@ import type { BootstrapResponse } from '@/services/api'
 import { useAppStore } from '@/store'
 import { toIdString } from '@/utils/ids'
 import { normalizeDeviceRetention } from '@/services/sync/deviceRetention'
+import { normalizeExcuseReasons } from '@/utils/roundExcuse'
 import { normalizeOfflineSessionLimit } from '@/services/auth/offlineSession'
 import {
   saveBootstrapUnitContext,
@@ -107,13 +108,15 @@ async function pullBootstrapBody(
       // Backend V28, the same rule: absent keeps what the device has (and a device that never had
       // one never locks); present is clamped before it is stored.
       const offlineSessionLimit = normalizeOfflineSessionLimit(data.offlineSession)
-      if (data.attachmentLimits || data.mobilePolicy || deviceRetention || offlineSessionLimit) {
+      const excuseReasons = normalizeExcuseReasons(data.excuseReasons)
+      if (data.attachmentLimits || data.mobilePolicy || deviceRetention || offlineSessionLimit || excuseReasons) {
         const settings = await getSettings()
         const merged: AppSettings = {
           ...settings,
           ...(data.attachmentLimits ? { attachmentLimits: data.attachmentLimits } : {}),
           ...(deviceRetention ? { deviceRetention } : {}),
           ...(offlineSessionLimit ? { offlineSessionLimit } : {}),
+          ...(excuseReasons ? { excuseReasons } : {}),
           ...(data.mobilePolicy
             ? {
                 imageAnnotationEnabled: data.mobilePolicy.imageAnnotationEnabled,

@@ -178,6 +178,46 @@ export interface AppSettings {
    * exactly the behaviour before this existed.
    */
   offlineSessionLimit?: OfflineSessionPolicy
+  /**
+   * The reasons for «نتوانستم انجام دهم» and «پایان ناتمام با دلیل» (backend V79). Server-owned,
+   * delivered on bootstrap. Absent until a server has sent them, and then neither is offered.
+   */
+  excuseReasons?: ExcuseReasonOption[]
+}
+
+/** One choice of the reason list. */
+export interface ExcuseReasonOption {
+  code: string
+  label: string
+  /** The code says nothing by itself, so an explanation is required. */
+  needsComment: boolean
+}
+
+/** The round's reason as the server holds it, with the supervisor's answer. */
+export interface RoundExcuse {
+  kind: 'NOT_DONE' | 'UNFINISHED'
+  state: 'REQUESTED' | 'APPROVED' | 'REJECTED'
+  reasonCode: string
+  reasonLabel: string
+  comment?: string | null
+  requestedAt?: number | null
+  decisionComment?: string | null
+  decidedAt?: number | null
+}
+
+/** «نتوانستم انجام دهم», said on this device and not yet taken by the server. */
+export interface RoundExcuseRequest {
+  /** Whose it is: sent only under their session, and shown only to them. */
+  userId: string
+  reasonCode: string
+  reasonLabel: string
+  comment?: string
+  /** When it was said, on the server's clock. */
+  saidAt: number
+  clientActionId: string
+  /** `refused` is the server's answer and is not sent again; saying it anew makes a new request. */
+  state: 'pending' | 'refused'
+  error?: string
 }
 
 /** The offline-session ceiling as the server sends it — see `services/auth/offlineSession.ts`. */
@@ -768,6 +808,18 @@ export interface LogSheet {
    * one, and drops it when none does — see services/lookups/lookupSync.ts.
    */
   requiredLookups?: Array<{ code: string; name: string; revision: number }>
+  /**
+   * Whether the round may be completed only with every required question answered (backend V79).
+   * Frozen by the server when the round was raised; absent means no. Plain, non-indexed property,
+   * like the four about excuses below: no Dexie version bump.
+   */
+  requireRoundAnswers?: boolean
+  /** Why this round was not done, waiting for its own delivery — see `utils/roundExcuse.ts`. */
+  excuseRequest?: RoundExcuseRequest
+  /** Why this completion leaves work undone. Sent inside the submission itself. */
+  unfinishedReason?: { reasonCode: string; comment?: string }
+  /** The reason as the server holds it, and the supervisor's answer. */
+  excuse?: RoundExcuse
   /** Answers to those questions, keyed by field key. */
   sheetFormData?: Record<string, unknown>
   /**
@@ -1060,6 +1112,11 @@ export interface LocalFormSubmission {
   clientActionId?: string
   /** Optional key for draft upsert retries. */
   draftClientActionId?: string
+  /**
+   * Draft saves this device sent and got no answer to, oldest first. The server may hold any of
+   * them, so the next save names them: writing over one's own lost save is not a conflict.
+   */
+  unansweredDraftIds?: string[]
   /** Final-submit queue (like log-sheet batch). */
   syncStatus: SyncStatus
   syncError?: string

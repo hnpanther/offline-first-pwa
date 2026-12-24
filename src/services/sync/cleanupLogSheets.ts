@@ -5,6 +5,7 @@ import { isReopenedAfterSync, SYNC_OUTCOME_MESSAGES } from '@/utils/logSheetStat
 import { resolveRetentionWindows, type RetentionWindows } from '@/services/sync/deviceRetention'
 import { isUndeliveredRound } from '@/services/sync/undelivered'
 import { serverNow } from '@/services/clock/serverClock'
+import { hasPendingExcuse } from '@/utils/roundExcuse'
 
 function syncedRetentionAnchor(sheet: LogSheet): number {
   return sheet.syncedAt ?? sheet.submittedAt ?? sheet.updatedAt ?? sheet.createdAt
@@ -51,6 +52,9 @@ export function isEligibleForLocalPurge(
   const deadlineNow = serverNow(now)
   if (isReopenedAfterSync(sheet, deadlineNow)) return false
 
+  // «نتوانستم انجام دهم» not yet sent: the supervisor has not heard it, and only this row holds it.
+  if (hasPendingExcuse(sheet)) return false
+
   // A draft past its deadline. Purged only when an administrator has switched that on — or, on a
   // device that has never heard from a server that knows the setting, on the shipped constant —
   // and even then never while its readings exist nowhere else (issues P-01, P-05): a draft whose
@@ -92,7 +96,7 @@ export function isEligibleForLocalPurge(
  * | Synced (accepted by the server) | after `device.synced_retention_hours` (default 24 h) |
  * | Failed, or a draft past its deadline, **whose readings the server holds** (kept for review) | **never** — unless `device.unsynced_purge_enabled` is on; then after `device.unsynced_retention_hours` (default 168 h) |
  * | Any of the above on a device that never received a policy | the shipped constants: 24 h / 7 d / 24 h |
- * | Active draft · submitted, waiting to sync · reopened inside its new deadline · **undelivered** (`isUndeliveredRound`: the readings are only on this tablet) | never, whatever the settings |
+ * | Active draft · submitted, waiting to sync · reopened inside its new deadline · a reason not yet sent (`hasPendingExcuse`) · **undelivered** (`isUndeliveredRound`: the readings are only on this tablet) | never, whatever the settings |
  *
  * A queued upload or delete pins the parent. The final check and acknowledged-file cleanup
  * share a transaction with the parent deletion and policy read.

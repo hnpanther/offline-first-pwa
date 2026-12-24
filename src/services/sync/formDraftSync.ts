@@ -8,6 +8,7 @@ import {
   getFormSubmission,
   getPendingFormDiscards,
   getPendingFormDrafts,
+  noteFormDraftSent,
   updateFormSubmission
 } from '@/services/storage/formSubmissions'
 import { bindAttachmentsToServerForm } from '@/services/storage/attachments'
@@ -39,21 +40,7 @@ export async function pushPendingFormDrafts(signal?: AbortSignal): Promise<FormD
     if (!fresh || fresh.pendingDiscard || fresh.status !== 'draft') continue
     const editedAt = fresh.locallyEditedAt
     try {
-      const result = await upsertFormDraft(
-        {
-          submissionId: fresh.serverId ?? null,
-          formDefinitionId: fresh.formDefinitionId,
-          ...formSchemaEvidence(fresh),
-          expectedUpdatedAt: fresh.serverUpdatedAt ?? 0,
-          reporterUnitId: fresh.reporterUnitId,
-          subjectUnitId: fresh.subjectUnitId,
-          localId: fresh.localId,
-          clientActionId: fresh.draftClientActionId,
-          formData: fresh.formData,
-          deviceTimeAt: fresh.deviceTimeAt ?? Date.now()
-        },
-        signal
-      )
+      const result = await sendFormDraft(fresh, signal)
       await settleDraft(fresh, result, editedAt)
       if (result.outcome === 'OK') pushed++
       else refused++
@@ -70,6 +57,27 @@ export async function pushPendingFormDrafts(signal?: AbortSignal): Promise<FormD
   return { pushed, refused }
 }
 
+/** One draft save. The draft lane and the final lane both deliver through here. */
+export async function sendFormDraft(row: LocalFormSubmission, signal?: AbortSignal): Promise<FormSubmitResult> {
+  if (row.draftClientActionId) await noteFormDraftSent(row.localId, row.draftClientActionId)
+  return upsertFormDraft(
+    {
+      submissionId: row.serverId ?? null,
+      formDefinitionId: row.formDefinitionId,
+      ...formSchemaEvidence(row),
+      expectedUpdatedAt: row.serverUpdatedAt ?? 0,
+      reporterUnitId: row.reporterUnitId,
+      subjectUnitId: row.subjectUnitId,
+      localId: row.localId,
+      clientActionId: row.draftClientActionId,
+      unansweredActionIds: row.unansweredDraftIds,
+      formData: row.formData,
+      deviceTimeAt: row.deviceTimeAt ?? Date.now()
+    },
+    signal
+  )
+}
+
 async function pushPendingFormDiscards(userId: string | null, signal?: AbortSignal): Promise<void> {
   const pending = await getPendingFormDiscards(userId)
   for (const row of pending) {
@@ -78,7 +86,9 @@ async function pushPendingFormDiscards(userId: string | null, signal?: AbortSign
       // The save may already have created a server draft whose answer was lost. Ask by the
       // tablet's key before deleting the only row that can still name it. Offline, keep it.
       try {
-        const result = await discardFormDraftByLocalId(row.localId, signal, { draftClientActionId: row.draftClientActionId })
+        const result = await discardFormDraftByLocalId(row.localId, signal, {
+          draftClientActionId: row.draftClientActionId, unansweredActionIds: row.unansweredDraftIds
+        })
         if (result.outcome === 'OK' || result.outcome === 'NOT_FOUND') {
           await deleteLocalFormDraft(row.localId)
         } else {
@@ -98,7 +108,11 @@ async function pushPendingFormDiscards(userId: string | null, signal?: AbortSign
       continue
     }
     try {
-      const result = await discardFormDraft(row.serverId, signal, { expectedUpdatedAt: row.serverUpdatedAt, draftClientActionId: row.draftClientActionId })
+      const result = await discardFormDraft(row.serverId, signal, {
+        expectedUpdatedAt: row.serverUpdatedAt,
+        draftClientActionId: row.draftClientActionId,
+        unansweredActionIds: row.unansweredDraftIds
+      })
       if (result.outcome === 'OK' || result.outcome === 'NOT_FOUND') {
         await deleteLocalFormDraft(row.localId)
       } else {
