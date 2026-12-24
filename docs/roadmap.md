@@ -438,6 +438,14 @@ Implemented in the web delivery. The new service worker waits until every client
 
 # 9. Nothing tells anyone when a tablet stops working
 
+**Built on the server (V80, 2026-12-24); no change in this app.** The panel's «تبلت‌های بی‌خبر» lists an operational tablet
+that has not contacted the server for 24 hours (a setting) while its user has open rounds or it last reported undelivered
+work, and counts it on the dashboard, for the system administrator only. A tablet out of use is marked «غیرعملیاتی» and
+raises no notice. It uses what the app already sends: every request marks the session as seen, and
+`POST /api/sync/backlog` reports the undelivered count (option 2 below, since V25). Rules:
+[backend reports.md](../../backend-offline-first/docs/reports.md#silent-tablets). **Left:** the reason. Parked uploads or a stale CA
+reach nobody as such; they show as silence or as a count that does not fall. The rest of this section is the reasoning.
+
 ## What is true today
 
 | Fact | Where |

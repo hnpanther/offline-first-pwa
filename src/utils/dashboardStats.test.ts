@@ -1,10 +1,11 @@
 import { describe, it, expect } from 'vitest'
-import { computeDashboardStats, scopeSheetsToViewer, startOfLocalDay } from './dashboardStats'
+import { computeDashboardStats, scopeSheetsToViewer } from './dashboardStats'
+import { startOfSiteDay } from './siteTime'
 import type { LogSheet } from '@/types'
 
 const NOW = new Date('2026-08-06T14:00:00').getTime()
-const TODAY = startOfLocalDay(NOW) + 60_000
-const YESTERDAY = startOfLocalDay(NOW) - 60_000
+const TODAY = startOfSiteDay(NOW) + 60_000
+const YESTERDAY = startOfSiteDay(NOW) - 60_000
 
 function sheet(overrides: Partial<LogSheet> = {}): LogSheet {
   return {

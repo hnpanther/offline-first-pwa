@@ -1,5 +1,6 @@
 import type { LogSheet } from '@/types'
 import { resolveLocalWorkOwner } from '@/utils/logSheetLocalData'
+import { startOfSiteDay } from '@/utils/siteTime'
 
 /**
  * Dashboard counters, scoped to whoever is looking at them.
@@ -36,20 +37,14 @@ export function scopeSheetsToViewer(sheets: LogSheet[], scope: DashboardScope): 
   return sheets.filter(s => resolveLocalWorkOwner(s) === scope.sessionUserId)
 }
 
-/** Start of the local day, used as the "submitted today" cutoff. */
-export function startOfLocalDay(now = Date.now()): number {
-  const d = new Date(now)
-  d.setHours(0, 0, 0, 0)
-  return d.getTime()
-}
-
 export function computeDashboardStats(
   sheets: LogSheet[],
   scope: DashboardScope,
   now = Date.now()
 ): DashboardStats {
   const mine = scopeSheetsToViewer(sheets, scope)
-  const dayStart = startOfLocalDay(now)
+  // «Today» is the site's day, whatever zone the tablet is set to.
+  const dayStart = startOfSiteDay(now)
   return {
     open: mine.filter(s => s.status === 'draft').length,
     submittedToday: mine.filter(s => (s.submittedAt ?? 0) >= dayStart).length,

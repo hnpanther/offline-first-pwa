@@ -7,6 +7,8 @@
  * validates. Display is Jalali in Tehran; the stored value is UTC epoch milliseconds.
  */
 
+import { siteEpoch } from './siteTime'
+
 export const DATETIME_TYPE = 'datetime' as const
 
 export interface DateTimeValue {
@@ -37,8 +39,14 @@ export function parseDateTimeEpoch(value: unknown): number | null {
       const epoch = Number(trimmed)
       return inRange(epoch) ? epoch : null
     }
-    // Panel picker: yyyy-MM-dd'T'HH:mm in Asia/Tehran — Date parses as local; for the
-    // tablet we prefer the object form, so this path is mainly for legacy/tests.
+    // The panel picker's yyyy-MM-dd'T'HH:mm is the site's clock; Date.parse would read the tablet's.
+    const wall = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(trimmed)
+    if (wall) {
+      const [year, month, day, hour, minute] = wall.slice(1).map(Number)
+      if (month < 1 || month > 12 || day < 1 || day > 31 || hour > 23 || minute > 59) return null
+      const epoch = siteEpoch(year, month - 1, day, hour, minute)
+      return inRange(epoch) ? epoch : null
+    }
     const parsed = Date.parse(trimmed)
     return Number.isFinite(parsed) && inRange(parsed) ? parsed : null
   }

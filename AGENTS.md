@@ -1011,6 +1011,13 @@ Format a timestamp with `utils/formatDate.ts` or pass `timeZone: 'Asia/Tehran'`;
 `toLocaleString('fa-IR')` uses the device's zone, which an offline Android tablet may never have
 had set, and the same submit then shows two different times on two screens.
 
+### Every picked time is Asia/Tehran too (2026-12-24)
+The date library works in the device's zone and offers no other: on a tablet set to another zone a
+stored 10:00 was shown as 15:30, and a picked hour was stored as another instant. A calendar widget
+gets its dates from `utils/siteTime.ts` (`toSiteWallDate`, `siteNowWallDate`) and its answer goes back
+through `fromSiteWallDate`; never hand it `new Date(epoch)` or store its `getTime()`. «Today» starts at
+`startOfSiteDay`, never at the device's midnight (`setHours(0, 0, 0, 0)`).
+
 ### The storage check does not warn in the Android app (2026-12-17)
 Android's WebView never grants `navigator.storage.persist()`; the app's data is in its private
 storage. `describeStoragePersistence(persisted, isNativeApp())` decides the wording; do not turn
