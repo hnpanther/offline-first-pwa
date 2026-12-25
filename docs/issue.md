@@ -1381,3 +1381,245 @@ the card.
 - After a supervisor accepts a refused submission («پذیرش به‌عنوان ثبت اصلی»), the tablet that sent it still shows the refusal it was
   answered with. Nothing on the server's side is wrong; backend roadmap §47 records it.
 - Not exercised here: a real tablet, NFC and the packaged APK.
+
+## December 25 review
+
+A read-only code audit of both repositories covering security, data leakage, offline/online sync,
+data loss/corruption, and performance — focused especially on features added after the December 6/7
+review (backend `V53`–`V80`: data-age ceiling, round excuses, offline session limits, form media
+submission, and shared-tablet handovers). Nothing here has been fixed yet; no tests or builds were
+executed in this pass.
+
+The server half is R-48 to R-56 in the
+[backend register](../../backend-offline-first/docs/issue.md#december-25-review).
+
+### Summary (ordered by priority)
+
+| Priority | Id | Severity | Area | Title | Status |
+|---|---|---|---|---|---|
+| **P0** | [S-24](#s-24) | High | Sync / Data loss | `mergeAssignedBundle` overwrites metadata/assignee on `submitted + pending` rounds; `reset-draft` runs outside a Dexie transaction without re-reading `current` | Open |
+| **P0** | [S-25](#s-25) | High | Sync / Silent wedge | `ensureDraftAndUploadMedia` returns `'held'` on `403`/`404`/`409` (infinite silent 30 s retry loop); revoking submit permissions hides queued offline rows from badges | Open |
+| **P1** | [S-26](#s-26) | Medium–High | Security (APK) | Any operator can change `serverUrl` in Settings on a shared APK, and `network_security_config.xml` trusts system CAs alongside `@raw/plant_ca` | Open |
+| **P1** | [S-27](#s-27) | Medium–High | Sync / Data integrity | `dataAgeCeiling` treats `pendingDelete` attachments as not at risk and deletes them locally without draining `DELETE /api/attachments/{id}` | Open |
+| **P1** | [S-28](#s-28) | Medium | Sync / Data loss | A refused offline round excuse (`excuseRequest.state === 'refused'`) is invisible to `getRefusedCount()` / backlog and can be purged without warning | Open |
+| **P1** | [S-29](#s-29) | Medium | Security / Policy | `SettingsPage.onSubmit` omits `offlineSessionLimit` and `excuseReasons` when preserving server-owned settings from `stored` | Open |
+| **P2** | [S-30](#s-30) | Low–Medium | Performance | `getOwnPendingExcuses` rescans the full `logSheets` table every 30 s on a shared tablet when another operator has a pending excuse | Open |
+
+---
+
+### S-24
+
+**Priority P0 · High · Sync / Data loss — `mergeAssignedBundle` overwrites `assigneeUserId` on `submitted + pending` rounds, and `reset-draft` runs outside a Dexie transaction.**
+
+*Where.*
+- [logSheetSync.ts](../src/services/sync/logSheetSync.ts) — `applyLogSheetBundle` guard (`:109–111`), `reset-draft` branch (`:201–227`), `mergeAssignedBundle` (`:572–640`).
+- [sessionContext.ts](../src/services/auth/sessionContext.ts) — `isLogSheetOutboundOwnedByUser` (`:292–299`).
+
+*What.* Two related defects in the bundle merge path:
+1. `applyLogSheetBundle` (`:109`) explicitly returns `existing` untouched when `existing.status === 'submitted' && existing.syncStatus === 'pending'` so that only the batch-submit endpoint resolves a queued completion. However, `mergeAssignedBundle` (`:576–640`) runs **immediately after** `applyLogSheetBundle`, re-reads `local` without checking `submitted + pending`, and unconditionally executes `updateLogSheet(local.localId, updates)` — overwriting `assigneeUserId`, `operatorName`, `serverStatus`, `dueAt`, and `syncError`. If `assigneeUserId` is overwritten to another user (for example on a shared tablet where `isolateSheetsNotOwnedBy` was deferred due to a bootstrap failure or during a concurrent handover), `localOwnerUserId` (operator A) and `assigneeUserId` (operator B) disagree, making `isLogSheetOutboundOwnedByUser` return `false` for **both** operators and permanently stranding the queued completion.
+2. In `applyLogSheetBundle`, both the `mark-synced` branch (`:229`) and the ordinary refresh branch (`:291`) run inside a Dexie transaction and re-read `current` so an operator save or final submit made during prior `await`s (`mergeBundleContextToDb`, `getSessionUserId`, `archiveLocalWorkBeforeClear`) cannot be clobbered. The **`reset-draft` branch (`:201–227`)** does neither: it archives the stale `existing` snapshot and calls `resetLogSheetToOpenDraft(..., { clearEntryFormData: true })` outside a transaction, so a concurrent entry save or «ثبت نهایی» ("final submit") landing in between is wiped back to an empty draft.
+
+*Fix.*
+1. In `mergeAssignedBundle`, add an explicit guard right after reading `local`:
+   `if (local.status === 'submitted' && local.syncStatus === 'pending') return` (and ideally perform the post-bundle metadata patch inside the same transaction or return a flag from `applyLogSheetBundle` when the merge was skipped).
+2. Wrap the `reset-draft` branch of `applyLogSheetBundle` in `db.transaction('rw', [db.logSheets, db.logSheetUserArchives], ...)` (mirroring `mark-synced`), re-read `current` inside the transaction, re-check `alignLocalWorkflowWithServer(current, serverSheet) === 'reset-draft'`, and archive `current` (not stale `existing`) before resetting.
+
+*Verify.* Vitest regression cases:
+- `mergeAssignedBundle` against a local `submitted + pending` round with a different `bundle.sheet.assigneeUserId` must leave `assigneeUserId`, `operatorName`, `serverStatus`, and `syncStatus` untouched.
+- Interleaving an operator final submit with an in-flight `applyLogSheetBundle` targeting `reset-draft` must preserve the submitted round and never reset it to an empty draft.
+
+---
+
+### S-25
+
+**Priority P0 · High · Sync / Silent wedge — `ensureDraftAndUploadMedia` loops forever on `403`/`404`/`409`, and revoked permissions hide queued offline work from badges.**
+
+*Where.*
+- [formSubmitSync.ts](../src/services/sync/formSubmitSync.ts) (`:58`, `:131–154` `ensureDraftAndUploadMedia`).
+- [sync/index.ts](../src/services/sync/index.ts) (`:231–237`, `:742–775` `getPendingCount` / `getRefusedCount`).
+
+*What.*
+1. When a queued final form has unsent attachments or a signature (or an unknown draft base), `pushPendingFormFinals` calls `ensureDraftAndUploadMedia`, which calls `sendFormDraft(row, signal)`. In its `catch` block (`:148–154`), transient statuses (`0, 401, 408, 425, 429, >=500`) return `'transient'` and `[400, 413, 422]` return `'refused'`, but **HTTP `403`, `404`, and `409`** (including `409 CLIENT_UPGRADE_REQUIRED` when a form gains instructions/calculated fields, or `403` when `POST:/api/forms/drafts` is missing or `PASSWORD_CHANGE_REQUIRED` is active) fall through to `return 'held'`. Line `:58` simply `continue`s without changing `syncStatus`, incrementing `failed`, or recording `syncError` — causing an infinite silent 30-second retry loop with a stuck pending badge and no explanation to the operator.
+2. Separately, if an operator queues a form final, NFC fault report, or round excuse offline and their role later loses `PERM_FORMS_SUBMIT`, `PERM_NFC_FAULT_REPORT`, or `PERM_ROUND_EXCUSE`, `executeSync` skips the queue AND `getPendingCount()` returns `0` while `getRefusedCount()` also returns `0` (because the rows remain `syncStatus: 'pending'`, not `'failed'`). The header therefore displays «همگام‌سازی شد» ("synced") while undelivered work sits silently in IndexedDB.
+
+*Fix.*
+1. In `ensureDraftAndUploadMedia`, classify `403`/`404`/`409` (non-transient 4xx outside `401/408/425/429`) identically to `pushPendingFormFinals` (`:89`): call `applyFormFinalSyncResult(row.localId, { outcome: isRejectedPayload(err) ? 'VALIDATION_ERROR' : 'DENIED', message: ... })` and return `'refused'` (with a clear upgrade message for `CLIENT_UPGRADE_REQUIRED`), leaving only genuinely in-flight/missing-media states as `'held'`.
+2. Surface permission-blocked local queues in the undelivered/refused indicator (or count them in `getRefusedCount()` when owned local `pending` rows exist without the corresponding permission) so the header never claims «همگام‌سازی شد» over undelivered work.
+
+*Verify.* Vitest tests in `formSubmitSync.test.ts` mocking `upsertFormDraft` with `ApiError(403)`, `ApiError(404)`, and `ApiError(409, 'CLIENT_UPGRADE_REQUIRED')` asserting the form transitions to `failed` with a Persian message instead of looping as `pending`; plus a test in `refusedCount.test.ts` for queued work after permission removal.
+
+---
+
+### S-26
+
+**Priority P1 · Medium–High · Security (Shared APK) — Any operator can redirect `serverUrl` in Settings on an Android APK, and the APK trusts all system CAs.**
+
+*Where.*
+- [SettingsPage.tsx](../src/pages/SettingsPage.tsx) (`:78–115`).
+- [deliveryServerUrl.ts](../src/services/settings/deliveryServerUrl.ts) (`:28–35`).
+- [network_security_config.xml](../android/app/src/main/res/xml/network_security_config.xml) (`:21–26`).
+
+*What.* In browser production builds, `serverUrl` is locked to `window.location.origin`. Inside the packaged Android APK, however, **any signed-in operator** can open `/settings`, enter an arbitrary `https://` host, confirm the re-authentication prompt (which clears their own session and saves the new `serverUrl`), and leave the shared tablet on the login screen. Because `network_security_config.xml` trusts `<certificates src="system" />` in addition to `@raw/plant_ca`, any server with a publicly trusted TLS certificate passes validation; the next supervisor or administrator who logs in on that shared tablet sends their plaintext Active Directory username and password to that host.
+
+*Fix.*
+1. Gate editing `serverUrl` in `SettingsPage` on an administrative permission (or a device setup unlock/PIN) and show a prominent warning banner on `LoginPage` whenever the stored `serverUrl` differs from the build's `VITE_SERVER_URL`.
+2. For air-gapped plant deployments where tablets only talk to servers issued by the plant CA, remove `<certificates src="system" />` from `network_security_config.xml` (leaving only `@raw/plant_ca`, or make system-CA trust an explicit build-time opt-in).
+
+*Verify.* Unit test confirming a non-admin operator sees `serverUrl` read-only in the APK delivery; build/config verification of `network_security_config.xml` against the plant CA only.
+
+---
+
+### S-27
+
+**Priority P1 · Medium–High · Sync / Data integrity — `dataAgeCeiling` deletes `pendingDelete` attachment rows without draining `DELETE /api/attachments/{id}`.**
+
+*Where.*
+- [dataAgeCeiling.ts](../src/services/sync/dataAgeCeiling.ts) (`:125–127` `isUnsentFile`, `:225–235`, `:506–515`).
+
+*What.* `cleanupLogSheets.ts` and `cleanupFormSubmissions.ts` both check `file.syncStatus !== 'synced' || !!file.pendingDelete` before deleting a parent row so queued server-side deletions are never dropped. In `dataAgeCeiling.ts` (V77), however, `isUnsentFile` is defined as `file.syncStatus !== 'synced' && !file.pendingDelete`. A queued server deletion (`pendingDelete: true`) therefore marks `atRisk = false`, receives no 3-day warning, and is removed by `db.table('attachments').bulkDelete(keys)` when the ceiling triggers (including at app start or on the hourly timer before `drainPendingDeletes` runs). Dropping that row leaves the file orphaned on the server counting against the field's per-field attachment ceiling — reintroducing the `409` dead end documented in `AGENTS.md § Attachments`.
+
+*Fix.* Treat `file.pendingDelete === true` on an attachment whose parent round/form is still open on the server as unsent work in `dataAgeCeiling` (or keep `pendingDelete` rows out of `doomed` until `drainPendingDeletes` has had a chance to run online and only age them past the hard ceiling with `atRisk = true`).
+
+*Verify.* Vitest case in `dataAgeCeiling.test.ts` with a `pendingDelete: true` attachment on a round/form past `maxDataAgeDays`, asserting it is warned/retained rather than silently dropped without notifying the server.
+
+---
+
+### S-28
+
+**Priority P1 · Medium · Sync / Data loss — A refused offline round excuse («نتوانستم انجام دهم») is invisible to refusal counters and can be purged without warning.**
+
+*Where.*
+- [roundExcuse.ts](../src/utils/roundExcuse.ts) (`:32–34` `hasPendingExcuse`).
+- [excuseSync.ts](../src/services/sync/excuseSync.ts) (`:56–58`).
+- [undelivered.ts](../src/services/sync/undelivered.ts) (`:81–83`, `:110–131`).
+- [cleanupLogSheets.ts](../src/services/sync/cleanupLogSheets.ts) (`:52`).
+- [sync/index.ts](../src/services/sync/index.ts) (`:769–775` `getRefusedCount`).
+
+*What.* When an operator submits «نتوانستم انجام دهم» ("could not do") offline and the server later refuses it (`outcome !== 'RECORDED' && outcome !== 'DUPLICATE'`), `excuseSync.ts` sets `excuseRequest.state = 'refused'`. Immediately:
+- `hasPendingExcuse(sheet)` becomes `false`.
+- `isUndeliveredRound`, `computeUndeliveredBacklog`, and `getRefusedCount()` all ignore `excuseRequest`, so the header badge reads «همگام‌سازی شد» ("synced") and the panel backlog shows `0`.
+- On an expired draft with no readings, `cleanupLogSheets.ts` (`:52`) no longer protects the round, so retention deletes the round and its refused excuse text; `dataAgeCeiling.ts` likewise treats `atRisk = false` and deletes it with no 3-day warning and no purge report.
+
+*Fix.*
+1. Add `hasRefusedExcuse(sheet, userId)` in `roundExcuse.ts` and include it in `syncManager.getRefusedCount()` so the header and dashboard alert the operator that their excuse was refused.
+2. Include `hasRefusedExcuse(sheet)` in `holdsUndeliveredWork` (for `dataAgeCeiling` warnings) and protect the round in `cleanupLogSheets` under the same retention rule as refused work until acknowledged or replaced.
+
+*Verify.* Vitest tests in `refusedCount.test.ts`, `cleanupRetention.test.ts`, and `dataAgeCeiling.test.ts` for a round holding an `excuseRequest` with `state: 'refused'`.
+
+---
+
+### S-29
+
+**Priority P1 · Medium · Security / Policy overwrite — `SettingsPage.onSubmit` omits `offlineSessionLimit` and `excuseReasons` when preserving server-owned settings.**
+
+*Where.* [SettingsPage.tsx](../src/pages/SettingsPage.tsx) (`:128–145`).
+
+*What.* `SettingsPage.onSubmit` re-reads `stored = await getSettings()` specifically so a stale form snapshot cannot overwrite server-owned policies updated by a background bootstrap, and explicitly preserves five fields (`attachmentLimits`, `nfcStrictSerialMatch`, `imageAnnotationEnabled`, `nfcManualEntryEnabled`, `deviceRetention`). However, it spreads `...data` (the stale form state) and omits two newer server-owned fields: **`offlineSessionLimit`** (V28 — the offline session lock ceiling) and **`excuseReasons`** (V79). Saving Settings after a background bootstrap enabled or tightened `offlineSessionLimit` silently overwrites it back to disabled/older until the next hourly bootstrap.
+
+*Fix.* Invert the merge in `SettingsPage.onSubmit` to spread `...stored` first and apply **only** the device-owned fields (`serverUrl`, `syncIntervalMs`, `nfcMode`, `screenOrientation`) on top, so no future server-owned setting added to `AppSettings` can ever be accidentally overwritten by the Settings form.
+
+*Verify.* Unit test exercising a settings save against a `stored` row containing updated `offlineSessionLimit` and `excuseReasons`, asserting both survive verbatim.
+
+---
+
+### S-30
+
+**Priority P2 · Low–Medium · Performance — `getOwnPendingExcuses` scans the entire `logSheets` table every 30 s on a shared tablet when another user has a pending excuse.**
+
+*Where.* [excuseSync.ts](../src/services/sync/excuseSync.ts) (`:30–39`).
+
+*What.* `getOwnPendingExcuses` caches `emptyAtVersion` only when `pending.length === 0` across **all** users on the tablet. If Operator A leaves a pending excuse on a shared tablet and Operator B signs in, `pending.length > 0` keeps `emptyAtVersion === null`, causing every 30-second sync tick and every badge refresh during Operator B's shift to call `getAllLogSheets()` and deserialize every sheet and its full `entries` array on the main thread.
+
+*Fix.* Key the memoization on `{ version, userId }` (computed *after* filtering by `userId`), so once a scan proves the signed-in operator has zero pending excuses at the current `localWorkVersion`, subsequent ticks skip reading `db.logSheets` until a write or session switch occurs.
+
+*Verify.* Unit test in `excuseSync.test.ts` with one pending excuse owned by user A while user B is signed in, asserting `getAllLogSheets` is called once across repeated ticks until `localWorkVersion` advances.
+
+---
+
+### Architecture review (2026-12-25)
+
+**Macro verdict: sound.** Local-first Dexie storage, Workbox prompt-mode precaching with offline
+fonts/WASM, server-clock offset (`serverNow()`), per-sheet frozen bundles, and shared React code
+across browser PWA and Capacitor Android APK fit the air-gapped industrial workflow well.
+
+**Micro verdict: unify offline queue invariants and shrink large page/service modules.** Every new
+offline-syncable feature (forms, attachments, `pendingDelete`, round excuses, editor recovery)
+currently has to be wired manually into six independent places, and `LogSheet` rows embed entire
+`entries[]` arrays in one coarse IndexedDB object — which directly drove [S-24](#s-24),
+[S-25](#s-25), [S-27](#s-27), [S-28](#s-28), and [S-30](#s-30). The server half of this review is
+`A-01`–`A-06` in the
+[backend register](../../backend-offline-first/docs/issue.md#architecture-review-2026-12-25).
+
+#### Summary of architectural items (ordered by priority)
+
+| Priority | Id | Area | Title | Status |
+|---|---|---|---|---|
+| **P1** | [SA-01](#sa-01) | Sync architecture | Unify offline work queues behind one `LocalWorkAdapter` / Delivery Ledger contract | Open |
+| **P1** | [SA-02](#sa-02) | Modularity / Layering | Break up oversized pages/files (`LogSheetFillPage` 2,252 LOC, `services/api/index.ts` 1,250 LOC, `types/index.ts` 1,142 LOC) and remove direct API calls from pages | Open |
+| **P2** | [SA-03](#sa-03) | IndexedDB schema | Split `logSheets.entries[]` into a dedicated Dexie store (`logSheetEntries`) | Open (long-term) |
+| **P2** | [SA-04](#sa-04) | Error classification | Consolidate HTTP/outcome retry vs refusal classification into one `failureClassifier.ts` backed by server `ErrorCode`s | Open |
+
+#### SA-01
+
+**Priority P1 · Sync architecture — Unify offline work queues behind one `LocalWorkAdapter` / Delivery Ledger contract.**
+
+*Where.* [sync/index.ts](../src/services/sync/index.ts), [sessionContext.ts](../src/services/auth/sessionContext.ts), [undelivered.ts](../src/services/sync/undelivered.ts), [cleanupLogSheets.ts](../src/services/sync/cleanupLogSheets.ts), [cleanupFormSubmissions.ts](../src/services/sync/cleanupFormSubmissions.ts), [dataAgeCeiling.ts](../src/services/sync/dataAgeCeiling.ts), and `wipeInventory`.
+
+*Why it matters.* Every outbound-syncable data kind (`logSheets`, `logSheetUserArchives`, `formSubmissions`, `attachments`, `pendingDelete`, `nfcFaultReports`, `excuseRequest`, `editorRecovery`) currently duplicates ownership, pending/refused counting, purge protection, and data-age classification across six separate modules. Missing even one registration causes silent data loss or invisible stuck work (exact root cause of [S-27](#s-27) and [S-28](#s-28)).
+
+*Refactor.* Define a single typed `LocalWorkAdapter` interface (`countPending(userId)`, `countRefused(userId)`, `holdsUndelivered(userId?)`, `isProtectedFromPurge`, `collectAgingItems`, `sync(signal)`) registered once per offline domain. `SyncManager`, header badges, `undelivered.ts`, retention purges, `dataAgeCeiling`, and `SignOutDialog`/`wipeInventory` all iterate that single registry so TypeScript enforces completeness for every future offline feature.
+
+#### SA-02
+
+**Priority P1 · Modularity & layering — Break up the largest frontend files and remove direct API calls from pages.**
+
+*Measured sizes (2026-12-25):*
+- [LogSheetFillPage.tsx](../src/pages/LogSheetFillPage.tsx) — **2,252 lines**
+- [services/api/index.ts](../src/services/api/index.ts) — **1,250 lines**
+- [types/index.ts](../src/types/index.ts) — **1,142 lines**
+- [DynamicClassForm.tsx](../src/components/forms/DynamicClassForm.tsx) — **1,057 lines**
+- [AttachmentFieldInput.tsx](../src/components/forms/AttachmentFieldInput.tsx) — **975 lines**
+- [services/sync/index.ts](../src/services/sync/index.ts) — **871 lines**
+- [LogSheetListPage.tsx](../src/pages/LogSheetListPage.tsx) — **840 lines**
+- [services/sync/logSheetSync.ts](../src/services/sync/logSheetSync.ts) — **783 lines**
+
+*Refactor.*
+1. Extract cohesive hooks from `LogSheetFillPage.tsx` (`useRoundLoader`, `useRoundEntrySave`, `useRoundScanner`, `useRoundSubmit`, `useRoundExcuse`) and move direct API calls out of `LogSheetFillPage.tsx` and `LogSheetListPage.tsx` into `services/` (closing the layering exception noted in `AGENTS.md`).
+2. Split `services/api/index.ts` and `types/index.ts` by domain (`logSheets`, `forms`, `attachments`, `auth`, `verification`, `lookups`), keeping barrel re-exports in `index.ts` so existing imports remain unchanged.
+3. Add ESLint import-boundary rules preventing `pages/` from importing `services/api/client` directly.
+
+#### SA-03
+
+**Priority P2 (Long-term) · IndexedDB schema — Move `entries[]` out of `db.logSheets` into a `logSheetEntries` store.**
+
+*Where.* [db.ts](../src/services/storage/db.ts).
+
+*Why it matters.* Embedding 40–300 asset entries plus frozen schemas inside each `db.logSheets` row forces full-sheet serialization on every single asset save, causes main-thread deserialization spikes whenever queues or `dataAgeCeiling` scan `db.logSheets` ([S-30](#s-30)), and widens the read-modify-write contention window between operator edits and inbox bundle merges ([S-24](#s-24)).
+
+*Refactor.* In a planned future Dexie version bump (paired with an idempotent `.upgrade()` migration), move per-asset entries to `logSheetEntries: '[logSheetLocalId+assetId], logSheetLocalId, locallyEditedAt'`. Keep `logSheets` lightweight for list, badge, excuse, and retention queries.
+
+#### SA-04
+
+**Priority P2 · Error classification — One `failureClassifier.ts` across all push lanes.**
+
+*Where.* [formSubmitSync.ts](../src/services/sync/formSubmitSync.ts), [formDraftSync.ts](../src/services/sync/formDraftSync.ts), [attachmentSync.ts](../src/services/sync/attachmentSync.ts), [submitChunks.ts](../src/services/sync/submitChunks.ts), [excuseSync.ts](../src/services/sync/excuseSync.ts).
+
+*Why it matters.* Each push lane currently implements its own ad-hoc `ApiError.status` branching (`[400, 413, 422]` vs `403/404/409` vs `401/408/425/429`), which is how `ensureDraftAndUploadMedia` fell through to `'held'` on `403/404/409` ([S-25](#s-25)).
+
+*Refactor.* Extract one pure `classifyDeliveryError(err, lane)` helper covering transient transport, session expiry (`401`), upgrade required (`409 CLIENT_UPGRADE_REQUIRED`), permission/scope denial (`403`), payload rejection (`400/413/422`), and server-state conflict (`409`), paired with backend [A-02](../../backend-offline-first/docs/issue.md#a-02).
+
+---
+
+### OWASP Mobile & Web assessment (2026-12-25)
+
+A code-verified assessment of the PWA and Capacitor Android APK against **OWASP Top 10 (2021)** and **OWASP MASVS (Mobile Application Security Verification Standard)**. The server matrix is in the
+[backend register](../../backend-offline-first/docs/issue.md#owasp-security-assessment-2026-12-25).
+
+| Standard / Control | Rating | Verified controls in code | Remaining gaps & cross-references |
+|---|---|---|---|
+| **Web XSS & DOM safety (OWASP A03)** | Strong | Zero `dangerouslySetInnerHTML`, `eval`, or `new Function` in `src/`; strict Docker nginx CSP (`script-src 'self' 'wasm-unsafe-eval'`, `connect-src 'self'`, `object-src 'none'`, `frame-ancestors 'none'` in [security-headers.conf](../docker/nginx/snippets/security-headers.conf)); `main.tsx` `innerHTML` uses only static hardcoded strings on DB boot failure. | Ensure systemd/WinSW deployments ship the same `security-headers.conf` (`D-11`). |
+| **MASVS-STORAGE (Local data & shared tablets)** | Good (with documented trade-offs) | `android:allowBackup="false"` in [AndroidManifest.xml](../android/app/src/main/AndroidManifest.xml) blocks `adb backup` and cloud backup; sensitive reference lists (`lookupLists`, `lookupItems`, `formAssetDirectory`) are cleared on sign-out and offline lock (`clearUserSessionContext`); per-user isolation on `logSheets`, `formSubmissions`, `attachments`, `nfcFaultReports`, and `editorRecovery`; reference PDFs/images are never persisted to IndexedDB or Cache Storage; remote wipe on revoke (V28). | Bearer JWT and offline work live unencrypted in IndexedDB (`P-09`, relying on Android FBE + screen lock). For higher assurance on shared APK tablets, consider storing the session token via Android Keystore / EncryptedSharedPreferences in a small native plugin. |
+| **MASVS-NETWORK (TLS, CA trust, origin binding)** | Needs fix in APK | `cleartextTrafficPermitted="false"` in [network_security_config.xml](../android/app/src/main/res/xml/network_security_config.xml); production mobile builds refuse non-`https://` `VITE_SERVER_URL` ([vite.config.ts](../vite.config.ts#L67-L76)); browser production builds lock API calls to `window.location.origin` ([deliveryServerUrl.ts](../src/services/settings/deliveryServerUrl.ts)); no Workbox runtime caching of `/api/**`. | **[S-26](#s-26)**: Any operator can edit `serverUrl` in APK Settings, and `network_security_config.xml` trusts `<certificates src="system" />` alongside `@raw/plant_ca`, allowing redirection of the next user's AD login on a shared tablet. |
+| **MASVS-AUTH (Session & offline policy)** | Good (one regression) | Origin change stops sync and clears the session before saving (`applyServerUrlChange`); offline-session ceiling locks stale sessions without deleting queued work (V28); session-generation guards prevent stale in-flight pulls from leaking across user switches (`R-28`). | **[S-29](#s-29)**: `SettingsPage.onSubmit` omits `offlineSessionLimit` from the preserved `stored` fields, letting a stale Settings form silently overwrite or disable the offline-session lock policy. |
+| **MASVS-PLATFORM (WebView, IPC, NFC bridge)** | Strong | `MainActivity` is `singleTask`; `FileProvider` is `exported="false"`; [NfcPlugin.java](../android/app/src/main/java/com/hnp/mfdcs/NfcPlugin.java) uses `enableReaderMode` (preventing intent hijacking / tag re-dispatch to external apps) and normalizes only well-known NDEF text/URI payloads before handing raw bytes to TypeScript; `debuggable` is off in shipping APK builds. | Hardware permissions are optional (`required="false"`), keeping attack surface minimal. |
+| **MASVS-RESILIENCE / OWASP A06 & A08** | Moderate | Workbox precaches only bundled local assets (`pdfjs`, `zxing_reader.wasm`, fonts) — zero external CDN calls. | APK is still signed with the `debug` keystore (`docs/apk.md §3`); no SRI attributes on nginx-served `dist/index.html` (`roadmap.md §1`); build-toolchain `npm audit` advisories (`roadmap.md §5`). |
