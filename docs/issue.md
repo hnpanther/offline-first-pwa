@@ -1390,26 +1390,51 @@ review (backend `V53`–`V80`: data-age ceiling, round excuses, offline session 
 submission, and shared-tablet handovers). Nothing here has been fixed yet; no tests or builds were
 executed in this pass.
 
-The server half is R-48 to R-56 in the
+The server half is R-48 to R-56 (and architectural items A-01 to A-06) in the
 [backend register](../../backend-offline-first/docs/issue.md#december-25-review).
 
 ### Summary (ordered by priority)
 
-| Priority | Id | Severity | Area | Title | Status |
-|---|---|---|---|---|---|
-| **P0** | [S-24](#s-24) | High | Sync / Data loss | `mergeAssignedBundle` overwrites metadata/assignee on `submitted + pending` rounds; `reset-draft` runs outside a Dexie transaction without re-reading `current` | Open |
-| **P0** | [S-25](#s-25) | High | Sync / Silent wedge | `ensureDraftAndUploadMedia` returns `'held'` on `403`/`404`/`409` (infinite silent 30 s retry loop); revoking submit permissions hides queued offline rows from badges | Open |
-| **P1** | [S-26](#s-26) | Medium–High | Security (APK) | Any operator can change `serverUrl` in Settings on a shared APK, and `network_security_config.xml` trusts system CAs alongside `@raw/plant_ca` | Open |
-| **P1** | [S-27](#s-27) | Medium–High | Sync / Data integrity | `dataAgeCeiling` treats `pendingDelete` attachments as not at risk and deletes them locally without draining `DELETE /api/attachments/{id}` | Open |
-| **P1** | [S-28](#s-28) | Medium | Sync / Data loss | A refused offline round excuse (`excuseRequest.state === 'refused'`) is invisible to `getRefusedCount()` / backlog and can be purged without warning | Open |
-| **P1** | [S-29](#s-29) | Medium | Security / Policy | `SettingsPage.onSubmit` omits `offlineSessionLimit` and `excuseReasons` when preserving server-owned settings from `stored` | Open |
-| **P2** | [S-30](#s-30) | Low–Medium | Performance | `getOwnPendingExcuses` rescans the full `logSheets` table every 30 s on a shared tablet when another operator has a pending excuse | Open |
+Every December 25 finding and architectural item is classified into one primary category
+(**Security**, **Data Loss / Sync**, **Performance**, or **Architecture**) with its priority,
+fix risk, and estimated implementation effort (including regression tests).
+
+| Priority | Id | Category | Severity | Fix Risk | Est. Effort | Title | Status |
+|---|---|---|---|---|---|---|---|
+| **P0** | [S-24](#s-24) | **Data Loss / Sync** | High | **Low** (guarded by Vitest merge tests) | 0.5 d | `mergeAssignedBundle` overwrites metadata/assignee on `submitted + pending` rounds; `reset-draft` runs outside a Dexie transaction without re-reading `current` | Open |
+| **P0** | [S-25](#s-25) | **Data Loss / Sync** | High | **Low** (localized error classification) | 0.5 d | `ensureDraftAndUploadMedia` returns `'held'` on `403`/`404`/`409` (infinite silent 30 s retry loop); revoking submit permissions hides queued offline rows from badges | Open |
+| **P1** | [S-26](#s-26) | **Security** | Medium–High | **Medium** (APK rebuild + live CA test) | 0.5–1 d | Any operator can change `serverUrl` in Settings on a shared APK, and `network_security_config.xml` trusts system CAs alongside `@raw/plant_ca` | Open |
+| **P1** | [S-27](#s-27) | **Data Loss / Sync** | Medium–High | **Low** | 0.25–0.5 d | `dataAgeCeiling` treats `pendingDelete` attachments as not at risk and deletes them locally without draining `DELETE /api/attachments/{id}` | Open |
+| **P1** | [S-28](#s-28) | **Data Loss / Sync** | Medium | **Low** | 0.25–0.5 d | A refused offline round excuse (`excuseRequest.state === 'refused'`) is invisible to `getRefusedCount()` / backlog and can be purged without warning | Open |
+| **P1** | [S-29](#s-29) | **Security** | Medium | **Very Low** | <0.25 d | `SettingsPage.onSubmit` omits `offlineSessionLimit` and `excuseReasons` when preserving server-owned settings from `stored` | Open |
+| **P1** | [SA-01](#sa-01) | **Architecture** | — | **Medium** (touches sync/retention wiring) | 2–3 d | Unify offline work queues behind one `LocalWorkAdapter` / Delivery Ledger contract | Open |
+| **P1** | [SA-02](#sa-02) | **Architecture** | — | **Medium** (incremental UI/service split) | 3–5 d | Break up oversized pages/files (`LogSheetFillPage` 2,252 LOC, `services/api/index.ts`, `types/index.ts`) and remove direct API calls from pages | Open |
+| **P2** | [S-30](#s-30) | **Performance** | Low–Medium | **Very Low** | <0.25 d | `getOwnPendingExcuses` rescans the full `logSheets` table every 30 s on a shared tablet when another operator has a pending excuse | Open |
+| **P2** | [SA-04](#sa-04) | **Architecture** | — | **Low** | 0.5–1 d | Consolidate HTTP/outcome retry vs refusal classification into one `failureClassifier.ts` backed by server `ErrorCode`s | Open |
+| **P2 (Long-term)** | [SA-03](#sa-03) | **Architecture** | — | **High** (live tablet Dexie migration) | ~5 d + field test | Split `logSheets.entries[]` into a dedicated Dexie store (`logSheetEntries`) | Deferred (long-term) |
+
+### Classification by category (both repositories)
+
+| Category | PWA / APK items | Backend items | Highest priority | Overall fix risk |
+|---|---|---|---|---|
+| **Security** | [S-26](#s-26) (P1, Med), [S-29](#s-29) (P1, Very Low) | [R-49](../../backend-offline-first/docs/issue.md#r-49) (P1, Med), [R-50](../../backend-offline-first/docs/issue.md#r-50) (P2, Low), [R-51](../../backend-offline-first/docs/issue.md#r-51) (P2, Med), [R-54](../../backend-offline-first/docs/issue.md#r-54) (P2, Low) | **P1** | **Low–Medium** (APK CA verification + localhost webhook/scope compatibility) |
+| **Data Loss / Sync** | [S-24](#s-24) (P0, Low), [S-25](#s-25) (P0, Low), [S-27](#s-27) (P1, Low), [S-28](#s-28) (P1, Low) | [R-55](../../backend-offline-first/docs/issue.md#r-55) (P2, Low) | **P0** | **Low** (surgical guards backed by Vitest merge/retention suites) |
+| **Performance** | [S-30](#s-30) (P2, Very Low) | [R-48](../../backend-offline-first/docs/issue.md#r-48) (P0, Med), [R-52](../../backend-offline-first/docs/issue.md#r-52) (P2, Low), [R-53](../../backend-offline-first/docs/issue.md#r-53) (P2, Low), [R-56](../../backend-offline-first/docs/issue.md#r-56) (P2, Very Low) | **P0** | **Low–Medium** (`S-30` is trivial; medium risk is on server `R-48`) |
+| **Architecture** | [SA-01](#sa-01) (P1, Med), [SA-02](#sa-02) (P1, Med), [SA-03](#sa-03) (P2, **High** — defer), [SA-04](#sa-04) (P2, Low) | [A-01](../../backend-offline-first/docs/issue.md#a-01) (P0, Med), [A-02](../../backend-offline-first/docs/issue.md#a-02) (P1, Med), [A-03](../../backend-offline-first/docs/issue.md#a-03) (P1, Med), [A-04](../../backend-offline-first/docs/issue.md#a-04) (P2, Very Low), [A-05](../../backend-offline-first/docs/issue.md#a-05) (P2, Very Low), [A-06](../../backend-offline-first/docs/issue.md#a-06) (Deferred) | **P0** | **Medium** (safe incrementally; **High** only on deferred `SA-03` Dexie migration) |
+
+### Effort and risk summary (PWA / APK half)
+
+- **P0 Data Loss / Sync (`S-24`, `S-25`):** **~1 working day**, **Low risk**.
+- **P1 Security & Sync (`S-26`, `S-27`, `S-28`, `S-29`):** **~1.5–2 working days**, **Low–Medium risk** (test APK TLS against `@raw/plant_ca` on a real tablet before removing system CA trust).
+- **P2 Performance (`S-30`):** **<0.25 working day**, **Very Low risk**.
+- **Architecture (`SA-01`, `SA-02`, `SA-04`):** **~5.5–9 working days** incremental, **Low–Medium risk**. Defer **`SA-03`** (**High risk** — schema upgrade on live tablets holding unsent offline work).
+- **Combined PWA defect remediation (`S-24`–`S-30`):** **~2.5–3.5 working days** (both repos combined for all defects: **~7–11 working days**).
 
 ---
 
 ### S-24
 
-**Priority P0 · High · Sync / Data loss — `mergeAssignedBundle` overwrites `assigneeUserId` on `submitted + pending` rounds, and `reset-draft` runs outside a Dexie transaction.**
+**Category: Data Loss / Sync · Priority: P0 · Severity: High · Fix Risk: Low (surgical guard + Dexie transaction mirroring `mark-synced`, covered by Vitest merge/handover tests) · Est. Effort: 0.5 d — `mergeAssignedBundle` overwrites `assigneeUserId` on `submitted + pending` rounds, and `reset-draft` runs outside a Dexie transaction.**
 
 *Where.*
 - [logSheetSync.ts](../src/services/sync/logSheetSync.ts) — `applyLogSheetBundle` guard (`:109–111`), `reset-draft` branch (`:201–227`), `mergeAssignedBundle` (`:572–640`).
@@ -1432,7 +1457,7 @@ The server half is R-48 to R-56 in the
 
 ### S-25
 
-**Priority P0 · High · Sync / Silent wedge — `ensureDraftAndUploadMedia` loops forever on `403`/`404`/`409`, and revoked permissions hide queued offline work from badges.**
+**Category: Data Loss / Sync · Priority: P0 · Severity: High · Fix Risk: Low (localized error classification and refused-count inclusion) · Est. Effort: 0.5 d — `ensureDraftAndUploadMedia` loops forever on `403`/`404`/`409`, and revoked permissions hide queued offline work from badges.**
 
 *Where.*
 - [formSubmitSync.ts](../src/services/sync/formSubmitSync.ts) (`:58`, `:131–154` `ensureDraftAndUploadMedia`).
@@ -1452,7 +1477,7 @@ The server half is R-48 to R-56 in the
 
 ### S-26
 
-**Priority P1 · Medium–High · Security (Shared APK) — Any operator can redirect `serverUrl` in Settings on an Android APK, and the APK trusts all system CAs.**
+**Category: Security (Shared APK · OWASP MASVS-NETWORK / A04 / A07) · Priority: P1 · Severity: Medium–High · Fix Risk: Medium (operational: requires APK rebuild and verifying plant TLS works solely with `@raw/plant_ca` on real tablets before removing system CA trust) · Est. Effort: 0.5–1 d — Any operator can redirect `serverUrl` in Settings on an Android APK, and the APK trusts all system CAs.**
 
 *Where.*
 - [SettingsPage.tsx](../src/pages/SettingsPage.tsx) (`:78–115`).
@@ -1471,7 +1496,7 @@ The server half is R-48 to R-56 in the
 
 ### S-27
 
-**Priority P1 · Medium–High · Sync / Data integrity — `dataAgeCeiling` deletes `pendingDelete` attachment rows without draining `DELETE /api/attachments/{id}`.**
+**Category: Data Loss / Sync · Priority: P1 · Severity: Medium–High · Fix Risk: Low (aligns `dataAgeCeiling` predicate with `cleanupLogSheets`/`cleanupFormSubmissions`) · Est. Effort: 0.25–0.5 d — `dataAgeCeiling` deletes `pendingDelete` attachment rows without draining `DELETE /api/attachments/{id}`.**
 
 *Where.*
 - [dataAgeCeiling.ts](../src/services/sync/dataAgeCeiling.ts) (`:125–127` `isUnsentFile`, `:225–235`, `:506–515`).
@@ -1486,7 +1511,7 @@ The server half is R-48 to R-56 in the
 
 ### S-28
 
-**Priority P1 · Medium · Sync / Data loss — A refused offline round excuse («نتوانستم انجام دهم») is invisible to refusal counters and can be purged without warning.**
+**Category: Data Loss / Sync · Priority: P1 · Severity: Medium · Fix Risk: Low (additive predicate in refused-count and retention guards) · Est. Effort: 0.25–0.5 d — A refused offline round excuse («نتوانستم انجام دهم») is invisible to refusal counters and can be purged without warning.**
 
 *Where.*
 - [roundExcuse.ts](../src/utils/roundExcuse.ts) (`:32–34` `hasPendingExcuse`).
@@ -1510,7 +1535,7 @@ The server half is R-48 to R-56 in the
 
 ### S-29
 
-**Priority P1 · Medium · Security / Policy overwrite — `SettingsPage.onSubmit` omits `offlineSessionLimit` and `excuseReasons` when preserving server-owned settings.**
+**Category: Security (Policy integrity · OWASP A07 / MASVS-AUTH) · Priority: P1 · Severity: Medium · Fix Risk: Very Low (inverts merge order in `SettingsPage.onSubmit` so only device-owned fields override `stored`) · Est. Effort: <0.25 d — `SettingsPage.onSubmit` omits `offlineSessionLimit` and `excuseReasons` when preserving server-owned settings.**
 
 *Where.* [SettingsPage.tsx](../src/pages/SettingsPage.tsx) (`:128–145`).
 
@@ -1524,7 +1549,7 @@ The server half is R-48 to R-56 in the
 
 ### S-30
 
-**Priority P2 · Low–Medium · Performance — `getOwnPendingExcuses` scans the entire `logSheets` table every 30 s on a shared tablet when another user has a pending excuse.**
+**Category: Performance · Priority: P2 · Severity: Low–Medium · Fix Risk: Very Low (keys existing memoization on `{ version, userId }`) · Est. Effort: <0.25 d — `getOwnPendingExcuses` scans the entire `logSheets` table every 30 s on a shared tablet when another user has a pending excuse.**
 
 *Where.* [excuseSync.ts](../src/services/sync/excuseSync.ts) (`:30–39`).
 
@@ -1552,16 +1577,16 @@ currently has to be wired manually into six independent places, and `LogSheet` r
 
 #### Summary of architectural items (ordered by priority)
 
-| Priority | Id | Area | Title | Status |
-|---|---|---|---|---|
-| **P1** | [SA-01](#sa-01) | Sync architecture | Unify offline work queues behind one `LocalWorkAdapter` / Delivery Ledger contract | Open |
-| **P1** | [SA-02](#sa-02) | Modularity / Layering | Break up oversized pages/files (`LogSheetFillPage` 2,252 LOC, `services/api/index.ts` 1,250 LOC, `types/index.ts` 1,142 LOC) and remove direct API calls from pages | Open |
-| **P2** | [SA-03](#sa-03) | IndexedDB schema | Split `logSheets.entries[]` into a dedicated Dexie store (`logSheetEntries`) | Open (long-term) |
-| **P2** | [SA-04](#sa-04) | Error classification | Consolidate HTTP/outcome retry vs refusal classification into one `failureClassifier.ts` backed by server `ErrorCode`s | Open |
+| Priority | Id | Category | Area | Fix Risk | Est. Effort | Title | Status |
+|---|---|---|---|---|---|---|---|
+| **P1** | [SA-01](#sa-01) | **Architecture** | Sync architecture | **Medium** (touches sync/retention wiring) | 2–3 d | Unify offline work queues behind one `LocalWorkAdapter` / Delivery Ledger contract | Open |
+| **P1** | [SA-02](#sa-02) | **Architecture** | Modularity / Layering | **Medium** (incremental UI/service split) | 3–5 d | Break up oversized pages/files (`LogSheetFillPage` 2,252 LOC, `services/api/index.ts` 1,250 LOC, `types/index.ts` 1,142 LOC) and remove direct API calls from pages | Open |
+| **P2** | [SA-04](#sa-04) | **Architecture** | Error classification | **Low** | 0.5–1 d | Consolidate HTTP/outcome retry vs refusal classification into one `failureClassifier.ts` backed by server `ErrorCode`s | Open |
+| **P2 (Long-term)** | [SA-03](#sa-03) | **Architecture** | IndexedDB schema | **High** (live tablet Dexie migration) | ~5 d + field test | Split `logSheets.entries[]` into a dedicated Dexie store (`logSheetEntries`) | Deferred (long-term) |
 
 #### SA-01
 
-**Priority P1 · Sync architecture — Unify offline work queues behind one `LocalWorkAdapter` / Delivery Ledger contract.**
+**Category: Architecture · Priority: P1 · Fix Risk: Medium (touches central sync, badge, and retention wiring; mitigate with full Vitest regression suite) · Est. Effort: 2–3 d — Unify offline work queues behind one `LocalWorkAdapter` / Delivery Ledger contract.**
 
 *Where.* [sync/index.ts](../src/services/sync/index.ts), [sessionContext.ts](../src/services/auth/sessionContext.ts), [undelivered.ts](../src/services/sync/undelivered.ts), [cleanupLogSheets.ts](../src/services/sync/cleanupLogSheets.ts), [cleanupFormSubmissions.ts](../src/services/sync/cleanupFormSubmissions.ts), [dataAgeCeiling.ts](../src/services/sync/dataAgeCeiling.ts), and `wipeInventory`.
 
@@ -1571,7 +1596,7 @@ currently has to be wired manually into six independent places, and `LogSheet` r
 
 #### SA-02
 
-**Priority P1 · Modularity & layering — Break up the largest frontend files and remove direct API calls from pages.**
+**Category: Architecture · Priority: P1 · Fix Risk: Medium (UI state/hook extraction in a 2,252-LOC page; extract one hook per PR) · Est. Effort: 3–5 d incremental — Break up the largest frontend files and remove direct API calls from pages.**
 
 *Measured sizes (2026-12-25):*
 - [LogSheetFillPage.tsx](../src/pages/LogSheetFillPage.tsx) — **2,252 lines**
@@ -1590,7 +1615,7 @@ currently has to be wired manually into six independent places, and `LogSheet` r
 
 #### SA-03
 
-**Priority P2 (Long-term) · IndexedDB schema — Move `entries[]` out of `db.logSheets` into a `logSheetEntries` store.**
+**Category: Architecture · Priority: P2 (Long-term / Deferred) · Fix Risk: High (runs a Dexie schema migration on live tablets that may hold unsent offline rounds; defer until entry sizes genuinely bottleneck) · Est. Effort: ~5 d + field testing — Move `entries[]` out of `db.logSheets` into a `logSheetEntries` store.**
 
 *Where.* [db.ts](../src/services/storage/db.ts).
 
@@ -1600,7 +1625,7 @@ currently has to be wired manually into six independent places, and `LogSheet` r
 
 #### SA-04
 
-**Priority P2 · Error classification — One `failureClassifier.ts` across all push lanes.**
+**Category: Architecture · Priority: P2 · Fix Risk: Low (pure helper consolidating existing HTTP status branching) · Est. Effort: 0.5–1 d — One `failureClassifier.ts` across all push lanes.**
 
 *Where.* [formSubmitSync.ts](../src/services/sync/formSubmitSync.ts), [formDraftSync.ts](../src/services/sync/formDraftSync.ts), [attachmentSync.ts](../src/services/sync/attachmentSync.ts), [submitChunks.ts](../src/services/sync/submitChunks.ts), [excuseSync.ts](../src/services/sync/excuseSync.ts).
 
