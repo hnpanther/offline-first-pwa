@@ -689,6 +689,8 @@ By role, the resulting UI is unchanged:
 | New API endpoint | `api/index.ts`, backend permission codes, README API table |
 | Inbox/bundle merge | `mergeLogSheetBundle.ts`, `logSheetSync.ts`, integration behavior offline |
 | New field on `LogSheetEntryData` | Check whether it must survive `mapServerEntryToLocal` (see "Log sheet merge" gotcha above) — local-only fields need an explicit `preserveLocal ?` line or they vanish on the next bundle refresh |
+| A rule the server applies too (a number, severity, a limit, a date window, file ids) | `field-rule-vectors.json` in both repositories, then the code on both sides |
+| A new kind of offline work, or a new Dexie store | `localWork.ts` and a sample in `localWorkProtection.test.ts` |
 | Auth/session | `sessionContext.ts`, `useAuth.ts`, shared tablet tests |
 | Manual NFC policy | `auth.ts`, `LogSheetFillPage.tsx`, Settings + `fa.ts` |
 | New field data type | `DynamicClassForm.tsx` (editable **and** read-only branches), `buildValidationRules`, backend `FormDataValidationSupport` + the field-type dropdown in `field-definitions.html` |
@@ -1959,4 +1961,12 @@ kept every later form on the tablet, with nothing on the screen. Test each lane 
 
 The queue may be right and the header still say «همگام‌سازی شد». The list there also carries the permission, so work that waits
 for one the user has lost is shown as blocked and not as nothing. Ask as well whether the two purges
-(`holdsUndeliveredWork`, `dataAgeCeiling.ts`) and the pre-wipe inventory know it.
+(`holdsUndeliveredWork`, `dataAgeCeiling.ts`) and the pre-wipe inventory know it: `localWorkProtection.test.ts` asks all of
+them, and fails until the new kind has a sample there. A new Dexie store fails it too, until it says whether it can hold work.
+
+### A rule the server applies too has shared cases (backend issue A-05, 2026-12-26)
+
+What a number is, severity and state gates, entry limits, date windows and the ids a file answer names are written here and in
+the backend. `utils/field-rule-vectors.json` is the backend's file, copied; `fieldRuleVectors.test.ts` runs it here and
+`FieldRuleVectorsTest` there, which also fails when the copies differ. Change the cases in both, then the code. Read a number
+with `decimalNumber`, never with `Number()`: that one also accepts `0x10`, which the server refuses at sync.

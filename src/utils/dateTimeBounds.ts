@@ -1,5 +1,5 @@
 import type { FieldDefinition } from '@/types/sync'
-import { parseDateTimeEpoch } from './dateTimeValue'
+import { MAX_EPOCH_MS, MIN_EPOCH_MS, parseDateTimeEpoch } from './dateTimeValue'
 import { serverNow } from '@/services/clock/serverClock'
 
 /** Inclusive limits, judged at local recording time, never at a later sync retry. */
@@ -9,8 +9,10 @@ export function dateTimeBoundsError(value: unknown, validation: FieldDefinition[
   if (epoch == null) return 'تاریخ و ساعت معتبر وارد کنید.'
   const range = validation?.dateTimeRange
   const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v)
-  const min = finite(range?.min) ? range.min : undefined
-  const max = finite(range?.max) ? range.max : undefined
+  // A bound no answer can have is no bound, as on the server (shared cases: `field-rule-vectors.json`).
+  const bound = (v: unknown) => (finite(v) && v >= MIN_EPOCH_MS && v <= MAX_EPOCH_MS ? v : undefined)
+  const min = bound(range?.min)
+  const max = bound(range?.max)
   if (!(min != null && max != null && min > max) &&
       ((min != null && epoch < min) || (max != null && epoch > max))) {
     return 'تاریخ و ساعت باید داخل بازهٔ تعیین‌شده باشد.'

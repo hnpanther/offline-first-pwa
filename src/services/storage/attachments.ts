@@ -402,7 +402,7 @@ export function attachmentIdsOf(value: unknown): string[] {
   const push = (out: string[], candidate: unknown) => {
     if (candidate == null) return
     const id = String(candidate).trim()
-    if (!id || id === 'null' || out.includes(id)) return
+    if (!id || id.toLowerCase() === 'null' || out.includes(id)) return
     out.push(id)
   }
 

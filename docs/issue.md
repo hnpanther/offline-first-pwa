@@ -1428,7 +1428,8 @@ audit's own text, kept as written; where the two differ, this table is right.
 | S-28 | Medium | True. A refused reason for a missed round is unsent work until the operator has seen it: it is counted, it keeps the round on the tablet, and «متوجه شدم» closes it |
 | S-29 | Low | True, but the next sync restored the values. Every server-owned setting now comes from one list, `withDeviceSettings` |
 | S-30 | Low | The scan is kept until local work changes |
-| SA-01 | — | `services/sync/localWork.ts` lists every kind of local work once, with its permission; the header's counters and its badge read it |
+| SA-01 | — | `services/sync/localWork.ts` lists every kind of local work once, with its permission; the header's counters and its badge read it. Whether work is protected from deletion is still decided in five other places, so `localWorkProtection.test.ts` puts a sample of every kind in front of each of them: the pre-wipe inventory, the ordinary purges, the age limit, the header, and a database that cannot be opened. It fails until a new kind, or a new store, has been thought of in all five |
+| A-05 | Very low | The tablet's copy of the field rules differed from the server's in ten odd cases, none of which a form can produce today. Both now run the same 134 cases, `field-rule-vectors.json` ([server register](../../backend-offline-first/docs/issue.md#a-05)) |
 | SA-04 | — | `services/sync/failureClassifier.ts` gives each HTTP status one meaning; every push lane asks it |
 | S-31 | High | Found by a second review on the same day, not by the audit. One form the server failed on (a 500 that repeats for that form), or one file whose removal it refused, ended the pass: every form, draft and file behind it stayed on the tablet, pass after pass, without a word. Only a dead connection or an ended session stops a pass now; the item stays queued, the others go, and after three such passes the header says «سرور یکی از فرم‌ها را پردازش نکرد. فرم در صف مانده و دوباره ارسال می‌شود.» |
 
@@ -1437,6 +1438,12 @@ next changed. SA-03 changes how unsent rounds are stored on tablets in the field
 
 **Verification (2026-12-26).** Vitest: 2,073 passed and 14 skipped in 160 files. Types, ESLint without warnings and the production
 build are clean.
+
+**Verification of SA-01 and A-05 (2026-12-26).** Vitest: 2,283 passed and 20 skipped in 160 files; types, ESLint and the build are
+clean. On 300,000 random inputs the number field and its verdicts are the same before and after the change. In a real browser with
+both servers off, a round (values in the warning and danger bands) and two forms, one with a photograph, were filled, finally
+submitted and reloaded, and each reached the server once, 11 seconds after it came back. Not tried: the APK, a real tablet, NFC and
+the camera.
 
 Then live, in a browser, with the production build and the real server, whose process was stopped twice while the app was in use:
 

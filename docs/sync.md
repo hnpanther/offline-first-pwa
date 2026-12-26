@@ -1381,7 +1381,9 @@ decides it, the header's count includes it, and the dashboard shows «… فرم
 **The header's numbers come from one list of work** (`services/sync/localWork.ts`, issue SA-01): rounds, files, forms, NFC
 fault reports and reasons for missed rounds, each with what is waiting, what was refused and which permission it needs. Work
 whose permission the user no longer has is neither: the pass skips it, and the header says «… مورد بدون مجوز ارسال» instead of
-«همگام‌سازی شد» (issue S-25). A new kind of local work is added there, or nobody counts it.
+«همگام‌سازی شد» (issue S-25). A new kind of local work is added there, or nobody counts it. `localWorkProtection.test.ts`
+checks every kind against everything that deletes or counts local work: the inventory before a wipe or sign-out, both ordinary
+purges, the age limit with its warning and report, and the guard on a database that cannot be opened.
 
 The dashboard counts the viewer's rounds. The device-check page and legacy report count undelivered rounds across the tablet. The separate `inventory` object reports live rounds, archives, forms, NFC reports, files and editor recovery records at risk in a wipe. A reported zero describes the observation time. A missing inventory means the client supplied only the legacy metric.
 

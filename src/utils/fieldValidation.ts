@@ -34,7 +34,17 @@ export const FIELD_OPTION_MESSAGES = {
   danger: 'این گزینه خطر محسوب می‌شود.'
 } as const
 
-function toNumber(value: unknown): number | null {
+/** The longest number the server reads (`DecimalText`); a longer one is not a reading. */
+const MAX_NUMBER_LENGTH = 60
+const DECIMAL = /^[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]{1,3})?$/
+
+/**
+ * The number an answer or a bound holds, or null when it holds none.
+ *
+ * The spellings are the server's own (`DecimalText`): `Number()` also reads `0x10` and `0b11`, which
+ * the server refuses at sync. Shared cases: `field-rule-vectors.json` (issue A-05).
+ */
+export function decimalNumber(value: unknown): number | null {
   if (value === undefined || value === null) return null
   if (typeof value === 'number') return Number.isFinite(value) ? value : null
   // A string that is only whitespace is *absent*, not zero. `Number('')` is 0 in JavaScript, so
@@ -44,7 +54,7 @@ function toNumber(value: unknown): number | null {
   // max_severity calls clean. The same correction applies to a blank *bound*, which now means
   // "no bound" rather than "bounded at zero", again matching the backend.
   const text = String(value).trim()
-  if (text === '') return null
+  if (text.length > MAX_NUMBER_LENGTH || !DECIMAL.test(text)) return null
   const n = Number(text)
   return Number.isFinite(n) ? n : null
 }
@@ -58,8 +68,8 @@ function nestedRange(
   if (!raw || typeof raw !== 'object') return null
   const map = raw as Record<string, unknown>
   return {
-    min: toNumber(map.min) ?? undefined,
-    max: toNumber(map.max) ?? undefined
+    min: decimalNumber(map.min) ?? undefined,
+    max: decimalNumber(map.max) ?? undefined
   }
 }
 
@@ -80,8 +90,8 @@ export function warningRange(validation?: FieldValidation | Record<string, unkno
   if (nested && !isEmptyRange(nested)) return nested
   if (v && ('min' in v || 'max' in v)) {
     return {
-      min: toNumber(v.min) ?? undefined,
-      max: toNumber(v.max) ?? undefined
+      min: decimalNumber(v.min) ?? undefined,
+      max: decimalNumber(v.max) ?? undefined
     }
   }
   return {}
@@ -171,7 +181,9 @@ export function stateConditions(
   const raw = (validation as Record<string, unknown> | undefined)?.conditions
   if (!Array.isArray(raw)) return []
   return raw.filter(
-    (c): c is FieldStateCondition => c != null && typeof c === 'object' && !Array.isArray(c)
+    // An empty object says nothing, so it is no condition; the server drops it as well.
+    (c): c is FieldStateCondition =>
+      c != null && typeof c === 'object' && !Array.isArray(c) && Object.keys(c).length > 0
   )
 }
 
@@ -206,11 +218,12 @@ export function stateConditionFieldKeys(
   return out
 }
 
-/** Whether an answer is present at all. A blank string is ABSENT, not an answer of "". */
+/** Whether an answer is present at all. A blank string is ABSENT, not an answer of "", and so is `{}`. */
 function isAnswered(value: unknown): boolean {
   if (value === undefined || value === null) return false
   if (typeof value === 'string') return value.trim() !== ''
   if (Array.isArray(value)) return value.length > 0
+  if (typeof value === 'object') return Object.keys(value).length > 0
   return true
 }
 
@@ -255,8 +268,8 @@ export function gateHolds(
     return op === 'in' ? any : !any
   }
 
-  const actual = toNumber(answer)
-  const bound = toNumber(gate.value)
+  const actual = decimalNumber(answer)
+  const bound = decimalNumber(gate.value)
   if (actual == null || bound == null) return false
   if (op === 'gt') return actual > bound
   if (op === 'gte') return actual >= bound
@@ -327,7 +340,7 @@ export function gateSummaryFa(gate: FieldStateGate | undefined): string | null {
     return `${field} ${label}: ${values.join('، ')}`
   }
   if (GATE_NUMBER_OPS.has(op)) {
-    const bound = toNumber(gate.value)
+    const bound = decimalNumber(gate.value)
     if (bound == null) return null
     return `${field} ${label} ${bound}`
   }
@@ -365,7 +378,7 @@ export function evaluateNumericSeverity(
   value: unknown,
   validation?: FieldValidation | Record<string, unknown>
 ): FieldValidationSeverity {
-  const numeric = toNumber(value)
+  const numeric = decimalNumber(value)
   if (numeric == null) return 'ok'
 
   const danger = dangerRange(validation)
@@ -555,7 +568,7 @@ export function entryLimitError(
   const range = entryRange(validation)
   if (!wholeOnly && isEmptyRange(range)) return null
   if (value === undefined || value === null || String(value).trim() === '') return null
-  const numeric = toNumber(value)
+  const numeric = decimalNumber(value)
   if (numeric == null) return 'مقدار باید عدد باشد.'
   if (wholeOnly && !Number.isInteger(numeric)) return 'فقط عدد صحیح پذیرفته می‌شود.'
   if (contains(range, numeric)) return null
@@ -672,7 +685,7 @@ export function filterNumericInput(raw: string): string {
   let result = ''
   for (const ch of trimmed) {
     const candidate = result + ch
-    if (NUMERIC_INPUT.test(candidate)) result = candidate
+    if (candidate.length <= MAX_NUMBER_LENGTH && NUMERIC_INPUT.test(candidate)) result = candidate
   }
   return result
 }
