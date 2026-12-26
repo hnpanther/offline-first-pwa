@@ -121,7 +121,7 @@ import { isLogSheetAccessibleToUser } from '@/services/auth/sessionContext'
 import { toIdString } from '@/utils/ids'
 import type { LogSheet, AssetClass, LogSheetEntryData, NfcFaultReport } from '@/types'
 import { FONT_MONO } from '@/theme'
-import { clockOffsetMs, serverNow } from '@/services/clock/serverClock'
+import { clockBehindMs, clockOffsetMs, serverNow } from '@/services/clock/serverClock'
 import { errorMessageFa } from '@/utils/storageError'
 
 const formatDate = formatJalaliDateTime
@@ -1191,6 +1191,8 @@ export function LogSheetFillPage() {
         submittedAt: completedAt,
         completedAt,
         completionClockOffsetMs: clockOffsetMs(),
+        // Named even when undefined: a round finished again must not keep what its first finish said.
+        completionClockBehindMs: clockBehindMs(),
         clientActionId,
         ...(sessionUserId
           ? { assigneeUserId: sessionUserId, localOwnerUserId: sessionUserId }

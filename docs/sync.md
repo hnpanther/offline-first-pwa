@@ -885,6 +885,14 @@ stores its receipt time instead (backend B-17) — the backstop for a tablet tha
 since its clock went wrong. Settings shows the measured difference («اختلاف ساعت این دستگاه با
 سرور»).
 
+**A clock behind the last contact says so (backend V81).** A tablet whose battery went flat may come back with an old date. Offline,
+`serverNow()` then stands still at the last server time seen: safe for deadlines, but not the true time. When the clock is more than
+five minutes behind that contact (`clockBehindMs`), `ClockNotice` shows a red line on every page and on the login page, with the time
+the app is using, until the clock is set or the server is reached. **It stops nothing.** A round or a form finished meanwhile is
+stamped, kept and delivered as always, and carries `clientClockBehindMs`, so the server can mark its time as not certain and an
+administrator can find it. A form's final submit now sends `clientClockOffsetMs` too. Both values are taken when the work is
+finished, not when it is sent. A wrong time zone alone shows nothing: every value compared is an instant.
+
 **What it does not settle:** a clock set back by less than the time since the last sync is still
 believed (the floor stops it at the last server time seen, not at the truth).
 
@@ -1787,7 +1795,7 @@ order, the cursor, the dedupe, the stored choice and the end-of-history wording 
 
 #### Read-only texts arrive frozen, and never move a field (backend V62–V63)
 
-Every JSON call through `apiClient` sends `X-Client-Features: layout-v1` (`buildHeaders`). A form's schema version carries `layout`, and a
+Every JSON call through `apiClient` sends `X-Client-Features: layout-v1,otp-v1` (`buildHeaders`; the second says this app can ask for a one-time code). A form's schema version carries `layout`, and a
 round's bundle carries `layout` (`questions`, `classes` keyed by class id, `assets` keyed by asset id
 — an asset's copy already includes its class's texts, so `layoutForAsset` reads one or the other).
 Both are frozen by the server: a text edited later does not reach a round or a filing already

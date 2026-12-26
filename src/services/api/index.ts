@@ -29,7 +29,7 @@ import type {
   RoundExcuse
 } from '@/types'
 import type { AssetFieldOverrideSnapshot, FieldDefinition, IssuedEntrySchema } from '@/types/sync'
-import type { LoginRequest, LoginResponse } from '@/types/auth'
+import type { LoginRequest, LoginResponse, SignInAnswer, SignInCodeRequired } from '@/types/auth'
 import type { EnrollmentStateResponse, LoginChallengeResponse, WipeConfirmedResponse } from '@/types/device'
 import { measuredRequest } from '@/services/clock/serverClock'
 
@@ -40,11 +40,25 @@ import { measuredRequest } from '@/services/clock/serverClock'
 export async function login(
   credentials: LoginRequest,
   signal?: AbortSignal
-): Promise<LoginResponse> {
+): Promise<SignInAnswer> {
   // Measured: a server from V28 on says its time in the answer, which sets this device's clock
   // correction from the first moment of a session (PWA roadmap §7). An older server says nothing,
   // and nothing is recorded.
-  return measuredRequest(() => apiClient.post<LoginResponse>('/api/auth/login', credentials, signal, false))
+  return measuredRequest(() =>
+    apiClient.post<SignInAnswer & { serverTime?: number }>('/api/auth/login', credentials, signal, false)
+  )
+}
+
+/** The second step for a person with a one-time code (backend V82). */
+export async function signInWithCode(challengeId: string, otpCode: string): Promise<LoginResponse> {
+  return measuredRequest(() =>
+    apiClient.post<LoginResponse>('/api/auth/otp', { challengeId, otpCode }, undefined, false)
+  )
+}
+
+/** Another code for the same sign-in; the one before it stops working. */
+export async function resendSignInCode(challengeId: string): Promise<SignInCodeRequired> {
+  return apiClient.post<SignInCodeRequired>('/api/auth/otp/resend', { challengeId }, undefined, false)
 }
 
 // ===========================================================================
@@ -832,6 +846,8 @@ export interface LogSheetBatchItem {
   clientActionId?: string
   /** Backend V28: the clock correction that went into `completedAt`. Evidence only. */
   clientClockOffsetMs?: number
+  /** Backend V81: how far the tablet was behind its last contact with the server. Evidence only. */
+  clientClockBehindMs?: number
   /**
    * Answers to the round's own questions.
    *
@@ -1148,6 +1164,9 @@ export interface FormSubmitRequest {
   clientActionId: string
   formData?: Record<string, unknown>
   deviceTimeAt?: number
+  /** As on a round: the clock's correction, and how far it was behind (backend V81). */
+  clientClockOffsetMs?: number
+  clientClockBehindMs?: number
 }
 
 export type FormSubmitOutcome =

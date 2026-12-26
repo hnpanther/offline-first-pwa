@@ -1,6 +1,6 @@
 import type { FormSubmissionDto } from '@/services/api'
 import { attachmentIdsOf, attachmentKindForDataType, removeAttachment } from './attachments'
-import { serverNow } from '@/services/clock/serverClock'
+import { clockBehindMs, clockOffsetMs, serverNow } from '@/services/clock/serverClock'
 import { v4 as uuidv4 } from 'uuid'
 import { db } from '@/services/storage/db'
 import { getSessionUserId } from '@/services/auth/sessionContext'
@@ -309,6 +309,8 @@ export async function markFormSubmissionLocallyFinal(
       submittedAt: now,
       updatedAt: now,
       deviceTimeAt: recordedAt,
+      clockOffsetMs: clockOffsetMs(),
+      clockBehindMs: clockBehindMs(),
       // Final owns delivery from here; draft lane ignores submitted rows.
       locallyEditedAt: undefined,
       draftSyncStatus: existing.draftSyncStatus

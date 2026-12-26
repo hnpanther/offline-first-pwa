@@ -901,6 +901,8 @@ export interface LogSheet {
    * evidence (`clientClockOffsetMs`). Absent on a round completed by an older build.
    */
   completionClockOffsetMs?: number
+  /** How far the clock was behind its last server contact at that moment (`clientClockBehindMs`). */
+  completionClockBehindMs?: number
   evidenceOnly?: boolean
   clientActionId?: string
   /**
@@ -1139,4 +1141,7 @@ export interface LocalFormSubmission {
   submittedAt?: number
   syncedAt?: number
   deviceTimeAt?: number
+  /** The clock's correction, and how far it was behind, when the form was finished (backend V81). */
+  clockOffsetMs?: number
+  clockBehindMs?: number
 }

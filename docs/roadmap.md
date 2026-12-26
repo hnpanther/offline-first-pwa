@@ -281,7 +281,7 @@ linked document. Do not copy it here.*
 
 ---
 
-# 7. A tablet whose clock is wrong — **the offset, the floor and the server's upper bound built (2026-11-18, backend V28)**
+# 7. A tablet whose clock is wrong — **the offset, the floor and the server's upper bound built (2026-11-18, backend V28), the warning and the mark on the work (2026-12-26, backend V81)**
 
 *Found in a production-risk review on 2026-10-15.*
 
@@ -299,8 +299,8 @@ linked document. Do not copy it here.*
 > restarts in the APK (`elapsedRealtime`) — note `performance.now()` stops during Android's deep
 > sleep, so the in-run comparison must tolerate a sleep, not read it as a clock change; the server's
 > **lower** bound (`completedAt` not earlier than the claim, the assignment or the latest progress
-> `savedAt` the server itself recorded); the «clock looks wrong» banner (item 4); and a flag sent when
-> a change was detected. A clock set back offline by less than the time since the last sync is still
+> `savedAt` the server itself recorded). Item 4, the banner, and the flag sent with the work are built for a clock
+> behind the last contact ([sync.md](sync.md)); a clock that runs ahead is corrected from the offset and needs none. A clock set back offline by less than the time since the last sync is still
 > believed — that is the limit stated below, unchanged.
 >
 > The «What is true today» table below is the state **before** that change and is kept as the record

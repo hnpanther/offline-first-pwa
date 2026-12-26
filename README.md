@@ -681,9 +681,16 @@ Login returns JWT + roles + permissions + `expiresAt`. Stored in IndexedDB `sync
 7. **User switch** on a shared tablet clears inbox cache and isolates other users’ local work (`sessionContext.ts`). See [Shared Tablets and Enterprise Sync Policy](#shared-tablets-and-enterprise-sync-policy).
 8. **A wipe the server ordered is finished before anything else** (backend V28, *wipe on revoke*). An administrator who revokes this device may order it emptied; the order arrives on the login page, at the next sign-in, or — while someone is signed in — through the tablet's own check at most every 30 minutes online (which also signs out a device revoked while enrolment is on, keeping its work), the app reloads and deletes **everything it holds — unsent rounds included** — before the database opens, keeps only the server address, and confirms with its device key. The login page then says «به دستور مدیر سامانه، همهٔ داده‌های این برنامه از این دستگاه پاک شد…»; the tablet must be enrolled again. See [docs/sync.md](docs/sync.md) «Wipe on revoke».
 
+### The one-time code (backend V82)
+
+For a person the administrator chose, a right password is followed by a six-digit code sent to their phone or e-mail. The login page
+then asks for it (`SignInCodeForm`), with a countdown and «ارسال دوبارهٔ کد». Nothing of it is stored on the tablet. Only a sign-in
+with the server asks: a session already here, offline work and its delivery do not. The rules and the calls are in the backend's
+`docs/sign-in-code.md`.
+
 ### The device clock
 
-Deadlines and the completion time are decided on **the server's clock as this tablet measured it** (on sign-in, bootstrap and every inbox pull), never earlier than the server time it last saw — so a tablet whose clock runs fast does not turn on-time work into late work, and one set back cannot reopen a deadline the server had already seen pass. Settings shows the measured difference («اختلاف ساعت این دستگاه با سرور»). See [docs/sync.md](docs/sync.md) «The server's clock, on this device».
+Deadlines and the completion time are decided on **the server's clock as this tablet measured it** (on sign-in, bootstrap and every inbox pull), never earlier than the server time it last saw — so a tablet whose clock runs fast does not turn on-time work into late work, and one set back cannot reopen a deadline the server had already seen pass. Settings shows the measured difference («اختلاف ساعت این دستگاه با سرور»). A tablet whose clock stands before its last contact with the server, as after a flat battery, shows a warning on every page until the clock is set; work goes on, and the server marks its time as not certain. See [docs/sync.md](docs/sync.md) «The server's clock, on this device».
 
 ### Roles (frontend checks)
 
@@ -2018,7 +2025,8 @@ Backend: `backend-offline-first`, default port **8081**.
 | Method | Path | Purpose |
 |--------|------|---------|
 | GET | `/api/health` | Health check |
-| POST | `/api/auth/login` | Login → JWT |
+| POST | `/api/auth/login` | Login → JWT, or `202 OTP_REQUIRED` for a person with a one-time code |
+| POST | `/api/auth/otp`, `/api/auth/otp/resend` | The code → JWT; another code |
 | GET | `/api/bootstrap` | Operational units, accessible units, and `requiredFormLookups` when the server sends it |
 | GET | `/api/log-sheets/inbox` | Inbox (`assigned` = full bundles) |
 | GET | `/api/log-sheets/{id}/bundle` | Single sheet bundle (entries + scoped context) |

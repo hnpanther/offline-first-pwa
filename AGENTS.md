@@ -575,7 +575,8 @@ Types and functions: **`src/services/api/index.ts`**.
 
 | Endpoint | Use |
 |----------|-----|
-| `POST /api/auth/login` | JWT + roles + permissions |
+| `POST /api/auth/login` | JWT + roles + permissions, or `202` with a one-time code to ask for |
+| `POST /api/auth/otp`, `/api/auth/otp/resend` | The code after the password (backend V82) |
 | `GET /api/bootstrap` | Units, `requiredFormLookups` when sent, primary and accessible unit ids (+ JSON context not all stored client-side) |
 | `GET /api/log-sheets/inbox` | Kartabl |
 | `GET /api/log-sheets/{id}/bundle` | Refresh one sheet |
@@ -1970,3 +1971,9 @@ What a number is, severity and state gates, entry limits, date windows and the i
 the backend. `utils/field-rule-vectors.json` is the backend's file, copied; `fieldRuleVectors.test.ts` runs it here and
 `FieldRuleVectorsTest` there, which also fails when the copies differ. Change the cases in both, then the code. Read a number
 with `decimalNumber`, never with `Number()`: that one also accepts `0x10`, which the server refuses at sync.
+
+### A countdown does not use the clock (2026-12-26)
+
+The tablet's clock may be hours wrong, and may be set while the operator reads a page. The one-time code's countdown takes seconds
+from the server and counts on `performance.now()`. The same goes for any other «N seconds left». And `serverNow()` can stand still:
+a tablet behind its last contact (`clockBehindMs`) gives the same time again and again, so never use it to tell two moments apart.

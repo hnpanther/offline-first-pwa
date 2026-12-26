@@ -10,6 +10,7 @@ import { useMasterDataSync } from '@/hooks/useMasterDataSync'
 import { useInboxSync } from '@/hooks/useInboxSync'
 import { InstallPwaPrompt } from '@/components/common/InstallPwaPrompt'
 import { AppUpdateNotice } from '@/components/common/AppUpdateNotice'
+import { ClockNotice } from '@/components/common/ClockNotice'
 import { SessionBindingNotice } from '@/components/common/SessionBindingNotice'
 import { OfflineSessionNotice } from '@/components/common/OfflineSessionNotice'
 import { useOfflineSessionGuard } from '@/hooks/useOfflineSessionGuard'
@@ -59,6 +60,7 @@ export function AppLayout() {
         <Box sx={{ flexGrow: 1, p: { xs: 1.5, sm: 2, md: 3 } }}>
           <InstallPwaPrompt />
           <AppUpdateNotice />
+          <ClockNotice />
           <SessionBindingNotice />
           <OfflineSessionNotice verdict={offlineSession} />
           <Outlet />

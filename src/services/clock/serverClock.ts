@@ -119,6 +119,24 @@ export function serverNow(deviceNow: number = Date.now()): number {
   return floor != null && floor > raw ? floor : raw
 }
 
+/** A difference below this is ordinary drift and is neither reported nor warned about. */
+export const CLOCK_TOLERANCE_MS = 5 * 60_000
+
+/**
+ * How far this tablet is behind its own last contact with the server, or `undefined` when it is not
+ * — or by no more than {@link CLOCK_TOLERANCE_MS}. A tablet that lost its clock with a flat battery
+ * says so here; until it is set right or reaches the server, {@link serverNow} stands still at that
+ * contact, and a time recorded meanwhile is not the true one (backend V81).
+ *
+ * A time zone cannot cause it: every value here is an instant, not a wall time.
+ */
+export function clockBehindMs(deviceNow: number = Date.now()): number | undefined {
+  const seen = state?.serverTimeSeen
+  if (seen == null) return undefined
+  const behind = seen - rawServerNow(deviceNow)
+  return behind > CLOCK_TOLERANCE_MS ? Math.round(behind) : undefined
+}
+
 /**
  * Records one measurement: the server said `serverTime` in a response to a request sent at
  * `sentAt` and answered at `receivedAt` (both device time).

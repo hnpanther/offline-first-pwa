@@ -1,6 +1,11 @@
 import type { FieldDefinition } from '@/types/sync'
 import { MAX_EPOCH_MS, MIN_EPOCH_MS, parseDateTimeEpoch } from './dateTimeValue'
-import { serverNow } from '@/services/clock/serverClock'
+import { clockBehindMs, serverNow } from '@/services/clock/serverClock'
+
+/** A true date looks wrong to a tablet whose clock was lost, and only the clock can be corrected. */
+function clockHint(): string {
+  return clockBehindMs() == null ? '' : ' اگر این تاریخ درست است، ساعت تبلت اشتباه است و باید تنظیم شود.'
+}
 
 /** Inclusive limits, judged at local recording time, never at a later sync retry. */
 export function dateTimeBoundsError(value: unknown, validation: FieldDefinition['validation'], now = serverNow()): string | undefined {
@@ -20,10 +25,10 @@ export function dateTimeBoundsError(value: unknown, validation: FieldDefinition[
   const relative = validation?.dateTimeRelative
   const minutes = (v: unknown): v is number => finite(v) && Number.isInteger(v) && v >= 0 && v <= 5256000
   if (minutes(relative?.beforeMinutes) && epoch < now - relative.beforeMinutes * 60000) {
-    return `تاریخ حداکثر ${relative.beforeMinutes} دقیقه قبل از زمان ثبت مجاز است.`
+    return `تاریخ حداکثر ${relative.beforeMinutes} دقیقه قبل از زمان ثبت مجاز است.${clockHint()}`
   }
   if (minutes(relative?.afterMinutes) && epoch > now + relative.afterMinutes * 60000) {
-    return `تاریخ حداکثر ${relative.afterMinutes} دقیقه بعد از زمان ثبت مجاز است.`
+    return `تاریخ حداکثر ${relative.afterMinutes} دقیقه بعد از زمان ثبت مجاز است.${clockHint()}`
   }
   return undefined
 }

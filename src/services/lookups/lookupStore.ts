@@ -1,5 +1,6 @@
 import { db } from '@/services/storage/db'
 import type { LookupDevicePage } from '@/services/api'
+import { CLOCK_TOLERANCE_MS } from '@/services/clock/serverClock'
 import { normalizeForSearch } from '@/utils/persianSearch'
 import type { LookupItemRow, LookupListMeta, LookupOption } from './lookupTypes'
 
@@ -20,7 +21,7 @@ import type { LookupItemRow, LookupListMeta, LookupOption } from './lookupTypes'
  */
 
 /** A clock this far behind the server's last word still counts as right — clocks drift. */
-export const CLOCK_SKEW_MS = 5 * 60 * 1000
+export const CLOCK_SKEW_MS = CLOCK_TOLERANCE_MS
 
 export function listKey(code: string): string {
   return String(code ?? '').trim().toLowerCase()

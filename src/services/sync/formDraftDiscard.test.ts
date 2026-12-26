@@ -74,6 +74,18 @@ beforeEach(async () => {
   submitFormFinal.mockReset()
 })
 
+describe('a finished form', () => {
+  it('is delivered with what is known of the clock it was finished on (backend V81)', async () => {
+    const row = await draftWithId('clocked', 'x')
+    await markFormSubmissionLocallyFinal(row.localId, { note: 'x' })
+    await updateFormSubmission(row.localId, { clockOffsetMs: 7_200_000, clockBehindMs: 900_000 })
+    upsertFormDraft.mockResolvedValue({ outcome: 'OK', submissionId: 1 })
+    submitFormFinal.mockResolvedValue({ outcome: 'OK', submissionId: 1 })
+    await pushPendingFormFinals()
+    expect(submitFormFinal.mock.calls[0]?.[0]).toMatchObject({ clientClockOffsetMs: 7_200_000, clientClockBehindMs: 900_000 })
+  })
+})
+
 describe('cancelling a form draft', () => {
   it('does not send a local final that the operator cancelled before the server accepted it', async () => {
     const row = await createLocalFormDraft({

@@ -12,7 +12,8 @@ import {
   getSessionUserId,
   reviveOwnedSubmittedQueueOnLogin
 } from '@/services/auth/sessionContext'
-import { fetchBootstrap } from '@/services/api'
+import { fetchBootstrap, signInWithCode } from '@/services/api'
+import { signInCodeEnded } from '@/services/auth/signInCode'
 import {
   saveBootstrapUnitContext,
   saveRequiredFormLookups
@@ -27,8 +28,8 @@ import {
   signOutNoticeForLock,
   type OfflineLockReason
 } from '@/services/auth/offlineSession'
-import type { AuthSession } from '@/types/auth'
-import { isSessionValid } from '@/types/auth'
+import type { AuthSession, LoginResponse, SignInCodeRequired } from '@/types/auth'
+import { isCodeRequired, isSessionValid } from '@/types/auth'
 import { postLoginPath } from '@/utils/loginRedirect'
 import { toIdString } from '@/utils/ids'
 
@@ -36,9 +37,13 @@ import { toIdString } from '@/utils/ids'
  * The outcome of a sign-in attempt.
  *
  * `deviceGate` is set when the device, not the password, stopped the login — the login screen
- * then shows the enrolment card instead of a plain error.
+ * then shows the enrolment card instead of a plain error. `codeRequired` is not a failure: the
+ * password was right and a one-time code is on its way (backend V82). `codeEnded` says that code can
+ * no longer be used, so the password is asked for again.
  */
-export type SignInResult = { ok: true } | { ok: false; message: string; deviceGate?: DeviceGate }
+export type SignInResult =
+  | { ok: true }
+  | { ok: false; message: string; deviceGate?: DeviceGate; codeRequired?: SignInCodeRequired; codeEnded?: boolean }
 
 /**
   * Binds the signed-in user to a stable `sessionUserId`.
@@ -152,25 +157,50 @@ export function useAuth() {
   const clearInbox = useAppStore(s => s.clearInbox)
   const navigate = useNavigate()
 
+  /** Everything a sign-in does once the server has given a session, however many steps it took. */
+  const openSession = useCallback(
+    async (response: LoginResponse): Promise<SignInResult> => {
+      const session = await saveAuthSession(response)
+      // The offline-session ceiling counts from here (backend V28).
+      await markSessionStarted()
+      await bindSessionUserContext(response.username)
+      setAuthSession(session)
+      return { ok: true }
+    },
+    [setAuthSession]
+  )
+
   const signIn = useCallback(
     async (username: string, password: string): Promise<SignInResult> => {
       try {
         // Attaches a device proof only when the server enforces enrolment; otherwise this is
         // the same single login request it always was.
         const response = await loginWithDevice(username, password)
-        const session = await saveAuthSession(response)
-        // The offline-session ceiling counts from here (backend V28).
-        await markSessionStarted()
-        await bindSessionUserContext(response.username)
-        setAuthSession(session)
-        return { ok: true }
+        if (isCodeRequired(response)) return { ok: false, message: '', codeRequired: response }
+        return await openSession(response)
       } catch (err) {
         const deviceGate = gateOf(err) ?? undefined
         if (err instanceof Error) return { ok: false, message: err.message, deviceGate }
         return { ok: false, message: 'خطا در ورود' }
       }
     },
-    [setAuthSession]
+    [openSession]
+  )
+
+  const submitSignInCode = useCallback(
+    async (challengeId: string, code: string): Promise<SignInResult> => {
+      try {
+        return await openSession(await signInWithCode(challengeId, code))
+      } catch (err) {
+        return {
+          ok: false,
+          message: err instanceof Error ? err.message : 'خطا در ورود',
+          deviceGate: gateOf(err) ?? undefined,
+          codeEnded: signInCodeEnded(err)
+        }
+      }
+    },
+    [openSession]
   )
 
   /**
@@ -213,6 +243,7 @@ export function useAuth() {
     authLoaded,
     isAuthenticated,
     signIn,
+    submitSignInCode,
     signOut
   }
 }

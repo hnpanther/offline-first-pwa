@@ -86,7 +86,9 @@ export async function pushPendingFormFinals(signal?: AbortSignal): Promise<FormS
           localId: fresh.localId,
           clientActionId: fresh.clientActionId,
           formData: fresh.formData,
-          deviceTimeAt: fresh.deviceTimeAt ?? Date.now()
+          deviceTimeAt: fresh.deviceTimeAt ?? Date.now(),
+          ...(fresh.clockOffsetMs != null ? { clientClockOffsetMs: fresh.clockOffsetMs } : {}),
+          ...(fresh.clockBehindMs != null ? { clientClockBehindMs: fresh.clockBehindMs } : {})
         },
         signal
       )

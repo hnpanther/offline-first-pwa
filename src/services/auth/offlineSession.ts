@@ -45,7 +45,7 @@
  */
 
 import { db } from '@/services/storage/db'
-import { rawServerNow, serverNow } from '@/services/clock/serverClock'
+import { CLOCK_TOLERANCE_MS, rawServerNow, serverNow } from '@/services/clock/serverClock'
 import type { OfflineSessionPolicy } from '@/types'
 import type { SignOutNotice } from '@/store'
 
@@ -56,7 +56,7 @@ export const OFFLINE_SESSION_HOURS_BOUNDS = { min: 8, max: 720 } as const
 export const DEFAULT_OFFLINE_SESSION_HOURS = 72
 
 /** A clock this far behind the last answer still counts as right — clocks drift. */
-export const CLOCK_SKEW_MS = 5 * 60 * 1000
+export const CLOCK_SKEW_MS = CLOCK_TOLERANCE_MS
 
 /** Within this of the lock, the app says so — or within a quarter of the ceiling, if that is less. */
 export const WARNING_WINDOW_MS = 12 * HOUR_MS

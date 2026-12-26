@@ -21,10 +21,13 @@ import type { DeviceGate } from '@/services/device/deviceAuth'
 import type { Reachability } from '@/services/api/serverProbe'
 import { t } from '@/i18n'
 import { postLoginPath } from '@/utils/loginRedirect'
+import { ClockNotice } from '@/components/common/ClockNotice'
 import { DataAgeNotice } from '@/components/common/DataAgeNotice'
 import { checkForWipeOrder, confirmPendingWipe, takeWipedNotice } from '@/services/device/deviceWipe'
 import { signOutNoticeForLock, type OfflineLockReason } from '@/services/auth/offlineSession'
 import type { SignOutNotice } from '@/store'
+import { SignInCodeForm } from '@/components/auth/SignInCodeForm'
+import type { SignInCodeRequired } from '@/types/auth'
 
 /** The sentence the login page shows for a sign-out the app made on its own. */
 function signOutMessage(notice: SignOutNotice): string {
@@ -60,7 +63,7 @@ interface LoginLocationState {
 }
 
 export function LoginPage() {
-  const { signIn, isAuthenticated, authLoaded } = useAuth()
+  const { signIn, submitSignInCode, isAuthenticated, authLoaded } = useAuth()
   const sessionEnded = useAppStore(s => s.sessionEnded)
   const signOutNotice = useAppStore(s => s.signOutNotice)
   const setSignOutNotice = useAppStore(s => s.setSignOutNotice)
@@ -75,6 +78,8 @@ export function LoginPage() {
   // error. Cleared once the device is approved, with a one-line notice to press «ورود» again.
   const [deviceGate, setDeviceGate] = useState<DeviceGate | null>(null)
   const [deviceApproved, setDeviceApproved] = useState(false)
+  // Set while the server waits for a one-time code (backend V82): the code form replaces the password's.
+  const [awaitedCode, setAwaitedCode] = useState<SignInCodeRequired | null>(null)
   const { reachability, recheck } = useServerReachability(settings.serverUrl)
 
   useEffect(() => {
@@ -161,6 +166,9 @@ export function LoginPage() {
       if (result.ok) {
         setDeviceGate(null)
         navigate(postLoginPath(), { replace: true })
+      } else if (result.codeRequired) {
+        setDeviceGate(null)
+        setAwaitedCode(result.codeRequired)
       } else if (result.deviceGate) {
         setDeviceGate(result.deviceGate)
       } else {
@@ -240,21 +248,45 @@ export function LoginPage() {
             <Typography variant="h5" fontWeight={750} sx={{ mb: 0.5, color: '#24384d' }}>
               {t.auth.loginTitle}
             </Typography>
-            <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.82rem' }}>
-              {t.auth.loginSubtitle}
-            </Typography>
+            {!awaitedCode && (
+              <Typography variant="body2" color="text.secondary" sx={{ fontSize: '0.82rem' }}>
+                {t.auth.loginSubtitle}
+              </Typography>
+            )}
           </Box>
 
           {sessionNotice && <Alert severity="warning" sx={{ py: 0.25 }}>{sessionNotice}</Alert>}
           <DataAgeNotice />
+          <ClockNotice />
           {error && <Alert severity="error" sx={{ py: 0.25 }}>{error}</Alert>}
           {deviceApproved && <Alert severity="success" sx={{ py: 0.25 }}>{t.device.approved}</Alert>}
 
+          {awaitedCode && (
+            <SignInCodeForm
+              awaited={awaitedCode}
+              onSubmit={async (challengeId, code) => {
+                const result = await submitSignInCode(challengeId, code)
+                if (!result.ok && result.deviceGate) {
+                  // Revoked while the code was on its way: the device is what has to be put right.
+                  setAwaitedCode(null)
+                  setDeviceGate(result.deviceGate)
+                }
+                return result
+              }}
+              onSignedIn={() => navigate(postLoginPath(), { replace: true })}
+              onBack={message => {
+                setAwaitedCode(null)
+                setError(message ?? null)
+              }}
+            />
+          )}
+
+          {/* Kept mounted, so going back from the code finds the name still typed. */}
           <Box
             component="form"
             onSubmit={handleSubmit(onSubmit)}
             noValidate
-            sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}
+            sx={{ display: awaitedCode ? 'none' : 'flex', flexDirection: 'column', gap: 1.5 }}
           >
             <Controller
               name="username"

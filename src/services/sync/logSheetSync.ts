@@ -788,6 +788,7 @@ export function toBatchPayload(sheet: LogSheet): import('@/services/api').LogShe
     // Backend V28 (issue B-17): what this device corrected its clock by, kept beside the round.
     // Omitted when unknown — a round completed before this build recorded none.
     ...(sheet.completionClockOffsetMs != null ? { clientClockOffsetMs: sheet.completionClockOffsetMs } : {}),
+    ...(sheet.completionClockBehindMs != null ? { clientClockBehindMs: sheet.completionClockBehindMs } : {}),
     ...(sheet.unfinishedReason ? { excuse: sheet.unfinishedReason } : {}),
     // Omitted entirely when the round asks nothing, so a sheet with no round-level form sends
     // exactly the payload it sent before this feature existed. The server reads an absent key

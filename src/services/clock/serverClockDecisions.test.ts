@@ -1,6 +1,8 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { recordServerTimeSample, resetServerClockForTests, serverNow } from './serverClock'
+import { clockBehindMs, recordServerTimeSample, resetServerClockForTests, serverNow } from './serverClock'
+import { dateTimeBoundsError } from '@/utils/dateTimeBounds'
+import { createLocalFormDraft, getFormSubmission, markFormSubmissionLocallyFinal } from '@/services/storage/formSubmissions'
 import {
   canSubmitLogSheet,
   isExpiredDraft,
@@ -167,5 +169,66 @@ describe('the completion sent to the server', () => {
     recordServerTimeSample(deviceNow - 2 * HOUR, deviceNow, deviceNow)
     const payload = toBatchPayload(sheet({ status: 'submitted', clientActionId: 'k' }))
     expect(payload.completedAt).toBeLessThan(deviceNow - HOUR)
+  })
+})
+
+describe('a tablet that lost its clock while offline (backend V81)', () => {
+  const measured = (offsetMs = 0) =>
+    resetServerClockForTests({ offsetMs, rttMs: 10, measuredAt: SERVER, serverTimeSeen: SERVER })
+
+  it('is told apart from drift, a restart and an unmeasured clock', () => {
+    expect(clockBehindMs(0), 'never measured').toBeUndefined()
+    measured()
+    expect(clockBehindMs(SERVER + HOUR), 'the clock kept running while it was off').toBeUndefined()
+    expect(clockBehindMs(SERVER - 2 * 60_000), 'two minutes').toBeUndefined()
+    expect(clockBehindMs(SERVER - 5 * 60_000), 'five minutes').toBeUndefined()
+    expect(clockBehindMs(SERVER - 5 * 60_000 - 1)).toBe(5 * 60_000 + 1)
+    expect(clockBehindMs(946_684_800_000), 'reset to 2000').toBe(SERVER - 946_684_800_000)
+  })
+
+  it('a clock known to be an hour slow is corrected first, so it is not behind', () => {
+    measured(HOUR)
+    expect(clockBehindMs(SERVER - HOUR)).toBeUndefined()
+  })
+
+  it('the next answer of the server ends it', () => {
+    measured()
+    expect(clockBehindMs(SERVER - HOUR)).toBe(HOUR)
+    recordServerTimeSample(SERVER + 60_000, SERVER - HOUR, SERVER - HOUR)
+    expect(clockBehindMs(SERVER - HOUR)).toBeUndefined()
+  })
+
+  it('a round says so, and one finished on a good clock says nothing', () => {
+    const base = sheet({ status: 'submitted', completedAt: SERVER, submittedAt: SERVER, clientActionId: 'k' })
+    expect(toBatchPayload({ ...base, completionClockBehindMs: 900_000 }).clientClockBehindMs).toBe(900_000)
+    expect(toBatchPayload({ ...base, completionClockBehindMs: undefined })).not.toHaveProperty('clientClockBehindMs')
+  })
+
+  it('a form keeps what the clock was like when it was finished', async () => {
+    const newDraft = () => createLocalFormDraft({
+      formDefinitionId: '10', reporterUnitId: '1', subjectUnitId: '1', fieldDefinitionsSnapshot: [], formData: { note: 'x' }
+    })
+    const seen = Date.now() + HOUR
+    resetServerClockForTests({ offsetMs: 0, rttMs: 10, measuredAt: seen, serverTimeSeen: seen })
+    const wrong = await newDraft()
+    await markFormSubmissionLocallyFinal(wrong.localId, { note: 'x' })
+    recordServerTimeSample(Date.now(), Date.now(), Date.now())
+    const right = await newDraft()
+    await markFormSubmissionLocallyFinal(right.localId, { note: 'x' })
+
+    const stored = await getFormSubmission(wrong.localId)
+    expect(stored?.deviceTimeAt).toBe(seen)
+    expect(stored?.clockBehindMs).toBeGreaterThan(HOUR - 60_000)
+    expect((await getFormSubmission(right.localId))?.clockBehindMs).toBeUndefined()
+  })
+
+  it('a refused date names the clock only when the clock is the likely cause', () => {
+    const bounds = { dateTimeRelative: { afterMinutes: 5 } }
+    const trueNow = { type: 'datetime', epochMs: Date.now() }
+    const seen = Date.now() + HOUR
+    resetServerClockForTests({ offsetMs: 0, rttMs: 10, measuredAt: seen, serverTimeSeen: seen })
+    expect(dateTimeBoundsError(trueNow, bounds as never, Date.now() - HOUR)).toContain('ساعت تبلت اشتباه است')
+    recordServerTimeSample(Date.now(), Date.now(), Date.now())
+    expect(dateTimeBoundsError(trueNow, bounds as never, Date.now() - HOUR)).not.toContain('ساعت تبلت')
   })
 })

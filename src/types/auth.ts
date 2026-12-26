@@ -48,6 +48,25 @@ export interface LoginResponse {
 }
 
 /**
+ * The server's answer to a right password of a person with a one-time code (backend V82): no session
+ * yet. Durations, because this tablet's clock may be wrong.
+ */
+export interface SignInCodeRequired {
+  code: 'OTP_REQUIRED'
+  challengeId: string
+  /** The masked phone number and e-mail address. */
+  sentTo: string
+  validSeconds: number
+  resendSeconds: number
+}
+
+export type SignInAnswer = LoginResponse | SignInCodeRequired
+
+export function isCodeRequired(answer: SignInAnswer): answer is SignInCodeRequired {
+  return 'code' in answer && answer.code === 'OTP_REQUIRED'
+}
+
+/**
  * Whether the stored session may be used. `now` is the server's time (`serverNow()`), because
  * `expiresAt` is: a tablet clock running fast by more than a token's life would otherwise drop a
  * fresh session the moment the server answered — a sign-out loop (PWA roadmap §7).

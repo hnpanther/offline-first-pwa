@@ -5,7 +5,7 @@ import {
   login as apiLogin,
   requestDeviceEnrollment
 } from '@/services/api'
-import type { LoginRequest, LoginResponse } from '@/types/auth'
+import type { LoginRequest, SignInAnswer } from '@/types/auth'
 import {
   deviceErrorCode,
   type DeviceErrorCode,
@@ -70,7 +70,7 @@ export const WIPING_MESSAGE = 'به دستور مدیر سامانه، داده�
 /** The calls this module makes, injectable so every branch can be tested without a server. */
 export interface DeviceAuthDeps {
   fetchLoginChallenge: (deviceId: number, keyFingerprint: string) => Promise<LoginChallengeResponse>
-  login: (request: LoginRequest) => Promise<LoginResponse>
+  login: (request: LoginRequest) => Promise<SignInAnswer>
   requestDeviceEnrollment: (publicKey: string, label: string | undefined) => Promise<EnrollmentStateResponse>
   confirmDeviceEnrollment: (
     requestId: number,
@@ -217,6 +217,8 @@ async function prepareProof(username: string, deps: DeviceAuthDeps): Promise<Pro
  * login would show an enrolled device the enrolment card. Asking again costs one request in a
  * situation that happens at most once per switch.
  *
+ * <p>The answer is a session, or a one-time code to ask for (backend V82).
+ *
  * @throws DeviceGateError when the device itself stops the login before it is sent
  * @throws ApiError for anything the server refused — a device error carries its code in `body`
  */
@@ -224,7 +226,7 @@ export async function loginWithDevice(
   username: string,
   password: string,
   deps: DeviceAuthDeps = defaultDeps
-): Promise<LoginResponse> {
+): Promise<SignInAnswer> {
   const proof = await prepareProof(username, deps)
   try {
     return await deps.login({ username, password, ...(proof.kind === 'signed' ? proof.fields : {}) })
