@@ -29,6 +29,7 @@ export function SyncStatusBar() {
   const isSyncing = useAppStore(s => s.isSyncing)
   const pendingCount = useAppStore(s => s.pendingCount)
   const refusedCount = useAppStore(s => s.refusedCount)
+  const blockedCount = useAppStore(s => s.blockedCount)
   const syncError = useAppStore(s => s.syncError)
   const manualSync = useManualSync()
 
@@ -53,6 +54,11 @@ export function SyncStatusBar() {
       fill: 'error.main',
       icon: <ErrorOutlineIcon fontSize="small" />
     }
+    if (blockedCount > 0) return {
+      label: t.sync.blockedCount.replace('{{count}}', String(blockedCount)),
+      fill: 'error.main',
+      icon: <ErrorOutlineIcon fontSize="small" />
+    }
     return { label: t.sync.synced, fill: 'success.dark', icon: <CloudDoneIcon fontSize="small" /> }
   }
 
@@ -74,7 +80,7 @@ export function SyncStatusBar() {
           '& .MuiChip-icon': { width: 18, height: 18, flexShrink: 0, color: 'inherit' }
         }}
       />
-      {canReachServer(isOnline, serverReachable) && pendingCount > 0 && !isSyncing && (
+      {canReachServer(isOnline, serverReachable) && (pendingCount > 0 || refusedCount > 0) && !isSyncing && (
         <Tooltip title={t.sync.manualSync}>
           <IconButton size="small" color="inherit" onClick={manualSync}>
             <SyncIcon fontSize="small" />

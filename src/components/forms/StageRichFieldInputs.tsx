@@ -14,6 +14,7 @@ import {
 } from '@/services/api/formVerification'
 import {
   MAX_STAGE_CHOICES,
+  stageAssetHint,
   type StageAssetChoice,
   type StageChoice,
   type StagePhoto
@@ -151,7 +152,7 @@ export function StageLookupInput({
   )
 }
 
-/** «تجهیز»: the plant-wide asset search, through the lookup; names an asset, never its readings. */
+/** «تجهیز»: the asset search, through the lookup; names an asset, never its readings. */
 export function StageAssetInput({
   field,
   label,
@@ -195,7 +196,7 @@ export function StageAssetInput({
         loadingText="در حال جستجو…"
         renderInput={params => <TextField {...params} size="small" label={label} />}
       />
-      <FormHelperText error={!!error}>{error ?? 'جستجوی تجهیز در کل کارخانه، با اتصال به سرور.'}</FormHelperText>
+      <FormHelperText error={!!error}>{error ?? stageAssetHint(field)}</FormHelperText>
     </Box>
   )
 }

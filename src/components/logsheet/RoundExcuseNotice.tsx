@@ -1,4 +1,4 @@
-import { Alert, Typography } from '@mui/material'
+import { Alert, Button, Typography } from '@mui/material'
 import type { LogSheet, RoundExcuse } from '@/types'
 import { excuseView } from '@/utils/roundExcuse'
 import { formatJalaliDateTime } from '@/utils/formatDate'
@@ -15,7 +15,12 @@ const VERDICT: Record<RoundExcuse['state'], { severity: 'info' | 'success' | 'er
 }
 
 /** The reason given for this round, where it stands, and what the supervisor answered. */
-export function RoundExcuseNotice({ sheet, sessionUserId }: { sheet: LogSheet; sessionUserId: string | null }) {
+export function RoundExcuseNotice({ sheet, sessionUserId, onSeen }: {
+  sheet: LogSheet
+  sessionUserId: string | null
+  /** The operator has read the refusal and lets the reason go. Until then it is counted and kept. */
+  onSeen?: () => void
+}) {
   const view = excuseView(sheet, sessionUserId)
   if (!view) return null
 
@@ -29,7 +34,12 @@ export function RoundExcuseNotice({ sheet, sessionUserId }: { sheet: LogSheet; s
   }
   if (view.stage === 'refused') {
     return (
-      <Alert severity="error" sx={{ mb: 2 }} data-testid="round-excuse">
+      <Alert
+        severity="error"
+        sx={{ mb: 2 }}
+        data-testid="round-excuse"
+        action={onSeen && <Button color="inherit" size="small" onClick={onSeen}>متوجه شدم</Button>}
+      >
         سرور دلیل «{view.reasonLabel}» را نپذیرفت{view.error ? `: ${view.error}` : '.'}
       </Alert>
     )

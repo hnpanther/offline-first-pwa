@@ -2,7 +2,7 @@ import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/services/storage/db'
 import { getLogSheet, resetLogSheetToOpenDraft, saveLogSheet, updateLogSheet } from '@/services/storage'
-import { getOwnPendingExcuses, pushPendingExcuses } from '@/services/sync/excuseSync'
+import { getOwnPendingExcuses, getOwnRefusedExcuses, pushPendingExcuses } from '@/services/sync/excuseSync'
 import { applyLogSheetBundle, toBatchPayload } from '@/services/sync/logSheetSync'
 import { isEligibleForLocalPurge } from '@/services/sync/cleanupLogSheets'
 import { holdsUndeliveredReadings, holdsUndeliveredWork } from '@/services/sync/undelivered'
@@ -145,7 +145,25 @@ describe('a reason not yet sent is work', () => {
     const expired = round({ serverStatus: 'EXPIRED', dueAt: NOW - YEAR, createdAt: NOW - YEAR, updatedAt: NOW - YEAR })
     expect(isEligibleForLocalPurge(expired, NOW, windows)).toBe(true)
     expect(isEligibleForLocalPurge({ ...expired, excuseRequest: request() }, NOW, windows)).toBe(false)
-    expect(isEligibleForLocalPurge({ ...expired, excuseRequest: request({ state: 'refused' }) }, NOW, windows)).toBe(true)
+    // Refused is not delivered: nobody but this tablet holds what the operator said (issue S-28).
+    expect(isEligibleForLocalPurge({ ...expired, excuseRequest: request({ state: 'refused' }) }, NOW, windows)).toBe(false)
+    // A completed round needs no reason any more, so an old refusal does not keep it for ever.
+    const done = { ...expired, status: 'submitted' as const, syncStatus: 'synced' as const, syncedAt: NOW - YEAR }
+    expect(isEligibleForLocalPurge({ ...done, excuseRequest: request({ state: 'refused' }) }, NOW, windows)).toBe(true)
+  })
+
+  it('is still counted after a refusal, until it is said again or the round is completed', async () => {
+    await saveLogSheet(round({ excuseRequest: request({ state: 'refused' }) }))
+    expect(await getOwnPendingExcuses()).toHaveLength(0)
+    expect((await getOwnRefusedExcuses()).map(sheet => sheet.localId)).toEqual(['r1'])
+    expect((await wipeInventory()).rounds).toBe(1)
+
+    await updateLogSheet('r1', { excuseRequest: request({ clientActionId: 'say-2' }) })
+    expect(await getOwnRefusedExcuses()).toHaveLength(0)
+    expect(await getOwnPendingExcuses()).toHaveLength(1)
+
+    await updateLogSheet('r1', { excuseRequest: request({ state: 'refused' }), status: 'submitted', syncStatus: 'synced' })
+    expect(await getOwnRefusedExcuses()).toHaveLength(0)
   })
 
   it('is counted before a sign-out and before a wipe', async () => {
@@ -154,6 +172,29 @@ describe('a reason not yet sent is work', () => {
     const sheet = (await getLogSheet('r1'))!
     expect(holdsUndeliveredReadings(sheet)).toBe(false)
     expect(holdsUndeliveredWork(sheet)).toBe(true)
+  })
+})
+
+describe('a shared tablet', () => {
+  // Issue S-30: a colleague's waiting reason brought the read of every round back on every tick.
+  it('reads the rounds once per change, whoever has a reason waiting', async () => {
+    await saveLogSheet(round({ excuseRequest: request() }))
+    await signIn(8)
+    const reads = vi.spyOn(db.logSheets, 'toArray')
+
+    for (let tick = 0; tick < 3; tick++) expect(await getOwnPendingExcuses()).toHaveLength(0)
+    expect(reads).toHaveBeenCalledTimes(1)
+
+    // The owner back on the tablet finds it, with no change to the rounds in between.
+    await signIn(7)
+    expect(await getOwnPendingExcuses()).toHaveLength(1)
+    expect(reads).toHaveBeenCalledTimes(1)
+
+    // A change is seen at the next look.
+    await saveLogSheet(round({ id: 'r2', localId: 'r2', serverId: '56', excuseRequest: request({ clientActionId: 'say-2' }) }))
+    expect(await getOwnPendingExcuses()).toHaveLength(2)
+    expect(reads).toHaveBeenCalledTimes(2)
+    reads.mockRestore()
   })
 })
 

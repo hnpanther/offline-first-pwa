@@ -11,6 +11,7 @@ import {
   isStale,
   newClientActionId,
   scanSourcesOf,
+  stageAssetHint,
   unionOfMethods,
   verdictText
 } from './formVerification'
@@ -151,5 +152,12 @@ describe('stage fields of the form\'s own types (2026-12-20)', () => {
     }
     expect(missingStageFields(stage, draft)).toEqual([])
     expect(stageValuesPayload(stage, draft)).toEqual({ f1: ['P-1', 'P-2'], f2: { assetId: 42 }, f3: ['sig-1'] })
+  })
+})
+
+describe('stageAssetHint', () => {
+  it('names the whole plant unless the field is limited to the issuing unit', () => {
+    expect(stageAssetHint({})).toContain('کل کارخانه')
+    expect(stageAssetHint({ unitAssetsOnly: true })).toContain('واحد صادرکنندهٔ فرم')
   })
 })

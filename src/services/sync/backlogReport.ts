@@ -14,7 +14,7 @@ import { db } from '@/services/storage/db'
 import { getAllLogSheets } from '@/services/storage'
 import { getAuthSession } from '@/services/auth'
 import { reportSyncBacklog } from '@/services/api'
-import { computeUndeliveredBacklog, holdsUndeliveredAnswers, holdsUndeliveredReadings, holdsUndeliveredWork, type UndeliveredBacklog } from '@/services/sync/undelivered'
+import { computeUndeliveredBacklog, holdsUndeliveredAnswers, holdsUndeliveredFile, holdsUndeliveredReadings, holdsUndeliveredWork, type UndeliveredBacklog } from '@/services/sync/undelivered'
 import type { LogSheet } from '@/types'
 import { serverNow } from '@/services/clock/serverClock'
 import { localWorkVersion } from '@/services/storage/localWorkVersion'
@@ -109,7 +109,7 @@ export async function wipeInventory() {
       if (holdsUndeliveredReadings(sheet) && !(sheet.clientActionId && liveActions.has(sheet.clientActionId))) archives++
     })
     const forms = await db.formSubmissions.filter(row => !!row.pendingDiscard || holdsUndeliveredAnswers(row)).count()
-    const files = await db.attachments.filter(row => !!row.pendingDelete || row.syncStatus !== 'synced').count()
+    const files = await db.attachments.filter(holdsUndeliveredFile).count()
     const nfc = await db.nfcFaultReports.where('syncStatus').notEqual('synced').count()
     const editors = await db.syncMeta.where('key').startsWith('form-editor:').count()
     return { rounds, archives, forms, files, nfc, editors }

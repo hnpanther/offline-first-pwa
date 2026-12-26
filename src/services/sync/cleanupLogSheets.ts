@@ -3,9 +3,9 @@ import { getAllLogSheets, getSettings } from '@/services/storage'
 import type { LogSheet } from '@/types'
 import { isReopenedAfterSync, SYNC_OUTCOME_MESSAGES } from '@/utils/logSheetStatus'
 import { resolveRetentionWindows, type RetentionWindows } from '@/services/sync/deviceRetention'
-import { isUndeliveredRound } from '@/services/sync/undelivered'
+import { holdsUndeliveredFile, isUndeliveredRound } from '@/services/sync/undelivered'
 import { serverNow } from '@/services/clock/serverClock'
-import { hasPendingExcuse } from '@/utils/roundExcuse'
+import { hasPendingExcuse, hasRefusedExcuse } from '@/utils/roundExcuse'
 
 function syncedRetentionAnchor(sheet: LogSheet): number {
   return sheet.syncedAt ?? sheet.submittedAt ?? sheet.updatedAt ?? sheet.createdAt
@@ -52,8 +52,9 @@ export function isEligibleForLocalPurge(
   const deadlineNow = serverNow(now)
   if (isReopenedAfterSync(sheet, deadlineNow)) return false
 
-  // «نتوانستم انجام دهم» not yet sent: the supervisor has not heard it, and only this row holds it.
-  if (hasPendingExcuse(sheet)) return false
+  // «نتوانستم انجام دهم» not yet sent, or refused and not yet seen by the operator: the supervisor
+  // has not heard it, and only this row holds it.
+  if (hasPendingExcuse(sheet) || hasRefusedExcuse(sheet)) return false
 
   // A draft past its deadline. Purged only when an administrator has switched that on — or, on a
   // device that has never heard from a server that knows the setting, on the shipped constant —
@@ -96,7 +97,7 @@ export function isEligibleForLocalPurge(
  * | Synced (accepted by the server) | after `device.synced_retention_hours` (default 24 h) |
  * | Failed, or a draft past its deadline, **whose readings the server holds** (kept for review) | **never** — unless `device.unsynced_purge_enabled` is on; then after `device.unsynced_retention_hours` (default 168 h) |
  * | Any of the above on a device that never received a policy | the shipped constants: 24 h / 7 d / 24 h |
- * | Active draft · submitted, waiting to sync · reopened inside its new deadline · a reason not yet sent (`hasPendingExcuse`) · **undelivered** (`isUndeliveredRound`: the readings are only on this tablet) | never, whatever the settings |
+ * | Active draft · submitted, waiting to sync · reopened inside its new deadline · a reason not yet sent, or refused and not yet dealt with (`hasPendingExcuse`, `hasRefusedExcuse`) · **undelivered** (`isUndeliveredRound`: the readings are only on this tablet) | never, whatever the settings |
  *
  * A queued upload or delete pins the parent. The final check and acknowledged-file cleanup
  * share a transaction with the parent deletion and policy read.
@@ -137,7 +138,7 @@ export async function purgeLocalLogSheets(sheets: LogSheet[], now = Date.now()):
       const policy = resolveRetentionWindows((await getSettings()).deviceRetention)
       if (!isEligibleForLocalPurge(current, now, policy)) return current
       const files = db.attachments.where('logSheetLocalId').equals(current.localId)
-      if (await files.clone().filter(file => file.syncStatus !== 'synced' || !!file.pendingDelete).count()) return current
+      if (await files.clone().filter(holdsUndeliveredFile).count()) return current
       await files.delete()
       await db.logSheets.delete(current.id!)
       return undefined

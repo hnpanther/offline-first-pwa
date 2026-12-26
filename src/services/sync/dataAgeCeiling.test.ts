@@ -99,6 +99,51 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
+describe('a deletion the server has not been told of (issue S-27)', () => {
+  const removedPhoto = (over: Partial<LocalAttachment> = {}) => photo('p1', { syncStatus: 'synced', pendingDelete: true, ...over })
+
+  it('is announced and reported like other undelivered work, on an unfinished round', async () => {
+    await db.logSheets.add(draft('r1', { ...delivered, dueAt: START + DAY_MS }))
+    await db.attachments.add(removedPhoto())
+    await applyDataAgeCeiling()
+
+    at(START + 31 * DAY_MS)
+    expect(await applyDataAgeCeiling()).toMatchObject({ deleted: 0, expiring: 1 })
+    expect(await db.attachments.count()).toBe(1)
+
+    at(START + 33 * DAY_MS)
+    expect(await applyDataAgeCeiling()).toMatchObject({ deleted: 1 })
+    // Its readings arrived and no file was lost, so none is claimed to be.
+    expect(await waiting()).toMatchObject([{ kind: 'FILE', logSheetId: 501, fileCount: 0 }])
+  })
+
+  it.each([
+    ['a filing still a draft', { status: 'draft' as const, serverId: '9' }, 1],
+    ['a filing already delivered', { status: 'submitted' as const, syncStatus: 'synced' as const, serverId: '9' }, 0]
+  ])('on %s', async (_name, over, reported) => {
+    await db.formSubmissions.add(form('f1', { draftSyncStatus: 'synced', ...over }))
+    await db.attachments.add(removedPhoto({
+      logSheetLocalId: undefined, logSheetServerId: undefined, assetId: undefined, formSubmissionLocalId: 'f1', formSubmissionId: '9'
+    }))
+    await applyDataAgeCeiling()
+    at(START + 31 * DAY_MS)
+    await applyDataAgeCeiling()
+    at(START + 33 * DAY_MS)
+    await applyDataAgeCeiling()
+    expect(await db.attachments.count()).toBe(0)
+    expect(await waiting()).toHaveLength(reported)
+  })
+
+  it('has nothing to tell once the round is delivered: the copy on the server is evidence', async () => {
+    await db.logSheets.add(draft('r1', { ...delivered, status: 'submitted', syncStatus: 'synced', serverStatus: 'SUBMITTED' }))
+    await db.attachments.add(removedPhoto())
+    await applyDataAgeCeiling()
+    at(START + 31 * DAY_MS)
+    expect(await applyDataAgeCeiling()).toMatchObject({ deleted: 1, expiring: 0 })
+    expect(await waiting()).toHaveLength(0)
+  })
+})
+
 describe('when it does nothing', () => {
   it.each([
     ['switched off', { maxDataAgeEnabled: false }],

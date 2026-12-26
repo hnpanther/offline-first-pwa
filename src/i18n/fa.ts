@@ -280,6 +280,8 @@ const fa = {
     pendingCount: '{{count}} رکورد در انتظار',
     // Finished work the server refused: nothing sends it again until the operator opens it.
     refusedCount: '{{count}} مورد پذیرفته نشد',
+    // Work that waits here because this account may no longer send its kind.
+    blockedCount: '{{count}} مورد بدون مجوز ارسال',
     manualSync: 'همگام‌سازی دستی',
     online: 'آنلاین',
     offline: 'آفلاین',

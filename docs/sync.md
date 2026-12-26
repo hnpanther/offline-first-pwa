@@ -626,7 +626,10 @@ the submissions, so the readings taken before giving up are already there when t
 It works offline and waits on the round as `excuseRequest`.
 
 - **It never holds back or fails anything else.** A refusal is written on the request (`state: 'refused'`), not on the round.
+- **A refused reason is not finished until its author has seen it** (issue S-28). It counts as refused work in the header, it
+  keeps the round on the tablet whatever the retention says (`hasRefusedExcuse`), and «متوجه شدم» on the round's page removes it.
 - **It belongs to its author.** On a shared tablet a colleague neither sees nor sends it.
+- **The table is read for it only after local work changed** (`localWorkVersion`, issue S-30), not on every 30-second tick.
 - **It is undelivered work** to the age ceiling and the pre-wipe inventory (`holdsUndeliveredWork`), and is removed by a wipe.
 - **A repeat is harmless.** Every attempt carries one `clientActionId`; `DUPLICATE` counts as delivered, `RETRY_LATER` waits.
 - **An older bundle cannot take it back.** `excuseDeliveredAfterRead` ignores what a bundle read before the delivery says about the reason; the rest
@@ -725,6 +728,17 @@ Fault reports go through the same function. Results are keyed by `localId`, so n
 result handling had to change; it now lives in named steps (`applyLogSheetResult`,
 `markLogSheetDelivered`, `markLogSheetRefused`, `markLogSheetTooLarge`). Tests:
 `submitChunks.test.ts` (pure), `submitBatchFailures.test.ts` (through `SyncManager`).
+
+**What a status means is decided in one place** (`services/sync/failureClassifier.ts`, issue SA-04): `unreachable`,
+`server-fault`, `session`, `too-large`, `payload`, `upgrade`, `forbidden`, `missing`, `conflict`, `refused`, `unknown`. Every
+push lane asks it and then decides for itself what to do. Before, each lane had a list of its own, and the one that uploads a
+form's draft and files before its final submit had no branch for 403, 404 and 409: such a form was tried again every thirty
+seconds without a word (issue S-25). It is now marked refused, with the server's message.
+
+**What ends a pass is narrower than what fails an item** (`stopsThePass`, issue S-31): only `unreachable` and `session`. A form,
+a draft, a discard or a file removal the server answers with a fault stays queued and the ones behind it are still sent. The
+form lane reports it as a refusal without marking the form: after three passes in a row the header shows it, and the form goes by
+itself once the server can take it.
 
 ### 6c. One read of the table per pass (issue P-08)
 
@@ -1001,6 +1015,7 @@ its rule is narrow: **update what the server owns, never destroy what the operat
 | A supervisor **cancelled** the round | The sheet leaves the inbox and the draft is blocked. The readings stay — a cancel is reopenable |
 | A cancelled round was later **extended** | Same as the extension row: it comes back editable, with the work still in it |
 | A completion was rejected as `EXPIRED` but finished **in time** | Re-queued with a **fresh `clientActionId`** — the old one was already answered, so reusing it would read as a replay |
+| A completion is **still queued**, and the bundle names another assignee or an open round | Nothing in the row changes (`isQueuedCompletion`, issue S-24): only the submission's own answer decides it. Who may send it is its owner, so a hand-over on the server cannot strand it |
 | A completion genuinely finished **late** | Left refused. Reviving it would push work the server has already ruled on, on every pass, forever |
 | A completion was submitted but never sent, and the deadline passed | Marked failed/`EXPIRED`, data kept, available as a void submission when it is pushed |
 | A supervisor **approved** the completed round | The local row takes `serverStatus: 'APPROVED'` and stays delivered. Nothing else changes: the readings are the record of what happened at the equipment, and a review is not a reason to touch them |
@@ -1222,7 +1237,8 @@ unreadable one, a first run: the count starts now.
    there), the later of that and the last server contact: it would only be downloaded again.
 2. Shortening N adds three days (`graceUntil`) before the new value can delete anything.
 3. **At risk** — deleting it would lose something: `holdsUndeliveredReadings` / `holdsUndeliveredAnswers`
-   (`undelivered.ts`, shared with the pre-wipe inventory), an unsent file, unsaved input. Such an item is
+   (`undelivered.ts`, shared with the pre-wipe inventory), an unsent file, unsaved input, or a file the operator
+   removed and the server has not been told about (issue S-27). Such an item is
    announced from three days before, and goes no sooner than 24 hours after `warnedAt`, the first
    announcement. New activity withdraws the announcement.
 4. A row being sent right now is skipped, except at app start, where «syncing» means a killed app.
@@ -1361,6 +1377,11 @@ and `mobilePolicy`; an offline tablet keeps the last values it saw. Regression t
 was visible only inside «سوابق فرم‌ها»: the header said nothing and the dashboard counted rounds. `isRefusedForm` now
 decides it, the header's count includes it, and the dashboard shows «… فرم به سرور نرسیده» with a way to it. Regression:
 [`refusedCount.test.ts`](../src/services/sync/refusedCount.test.ts).
+
+**The header's numbers come from one list of work** (`services/sync/localWork.ts`, issue SA-01): rounds, files, forms, NFC
+fault reports and reasons for missed rounds, each with what is waiting, what was refused and which permission it needs. Work
+whose permission the user no longer has is neither: the pass skips it, and the header says «… مورد بدون مجوز ارسال» instead of
+«همگام‌سازی شد» (issue S-25). A new kind of local work is added there, or nobody counts it.
 
 The dashboard counts the viewer's rounds. The device-check page and legacy report count undelivered rounds across the tablet. The separate `inventory` object reports live rounds, archives, forms, NFC reports, files and editor recovery records at risk in a wipe. A reported zero describes the observation time. A missing inventory means the client supplied only the legacy metric.
 

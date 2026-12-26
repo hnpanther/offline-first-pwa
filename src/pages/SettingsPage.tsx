@@ -20,6 +20,7 @@ import { t } from '@/i18n'
 import { DEFAULT_SETTINGS } from '@/services/storage/db'
 import { isOrientationLockSupported } from '@/services/device/screenOrientation'
 import { clampSyncInterval, fromSeconds, toSeconds } from '@/services/settings/syncInterval'
+import { withDeviceSettings } from '@/services/settings/deviceSettings'
 import { checkServerUrl, requiresReauthentication } from '@/services/settings/serverUrl'
 import { applyServerUrlChange, type ServerUrlChangeOutcome } from '@/services/settings/applyServerUrlChange'
 import { deviceServerFollowsPage } from '@/services/settings/deliveryServerUrl'
@@ -124,26 +125,17 @@ export function SettingsPage() {
         verify: () => probeServer(resolveBaseUrl(serverUrl)),
         stopSync: () => syncManager.stop(),
         clearSession: clearAuthSession,
-        save: () => updateSettings({
-          ...data,
+        // Only the device's own choices come from this form; every server-owned value stays as it is
+        // stored now, whatever it was when the page was opened.
+        save: () => updateSettings(withDeviceSettings(stored, {
           serverUrl,
           // Already milliseconds: the field converts on the way in and out (see below).
           // Converting again here multiplied the interval by 1000 on every save — including a
           // save where nobody touched the field — so 30 seconds silently became 30,000 and grew
           // from there.
           syncIntervalMs: clampSyncInterval(data.syncIntervalMs),
-          // None of these are written from this screen; the device is not their owner.
-          attachmentLimits: stored.attachmentLimits ?? DEFAULT_SETTINGS.attachmentLimits,
-          nfcStrictSerialMatch: stored.nfcStrictSerialMatch,
-          imageAnnotationEnabled: stored.imageAnnotationEnabled,
-          // Was missing from this list, so a form opened before a bootstrap could write the
-          // manual-entry policy it remembered back over the one the server had since sent.
-          nfcManualEntryEnabled: stored.nfcManualEntryEnabled,
-          // Backend roadmap §41. Taken from the stored row for the same reason — a stale form
-          // writing back an old retention would bring back a purge an administrator turned off.
-          // `undefined` is kept as `undefined`: it means "never received", not a value to invent.
-          deviceRetention: stored.deviceRetention
-        }),
+          screenOrientation: data.screenOrientation
+        })),
         reload: () => window.location.reload()
       })
     } finally {

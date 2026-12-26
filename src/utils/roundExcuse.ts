@@ -34,6 +34,15 @@ export function hasPendingExcuse(sheet: Pick<LogSheet, 'excuseRequest'>): boolea
   return sheet.excuseRequest?.state === 'pending'
 }
 
+/**
+ * Whether the server refused this round's reason and the operator has not dealt with it: they say
+ * it again, or say they have seen it. Counted and kept until then, because the supervisor holds
+ * nothing of it (issue S-28). A round that has since been completed needs no reason any more.
+ */
+export function hasRefusedExcuse(sheet: Pick<LogSheet, 'excuseRequest' | 'status'>): boolean {
+  return sheet.status === 'draft' && sheet.excuseRequest?.state === 'refused'
+}
+
 /** What to show about the round's reason, to the person signed in. */
 export type ExcuseView =
   | { stage: 'waiting'; reasonLabel: string; comment?: string }

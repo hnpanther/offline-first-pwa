@@ -4,6 +4,7 @@ import {
   getAllFormSubmissions
 } from '@/services/storage/formSubmissions'
 import { resolveRetentionWindows, type RetentionWindows } from '@/services/sync/deviceRetention'
+import { holdsUndeliveredFile } from '@/services/sync/undelivered'
 import {
   isCompletedFormServerStatus,
   type LocalFormSubmission
@@ -77,7 +78,7 @@ export async function purgeLocalFormSubmissions(
       const policy = resolveRetentionWindows((await getSettings()).deviceRetention)
       if (!isEligibleForFormLocalPurge(current, now, policy)) return current
       const files = db.attachments.where('formSubmissionLocalId').equals(current.localId)
-      if (await files.clone().filter(file => file.syncStatus !== 'synced' || !!file.pendingDelete).count()) return current
+      if (await files.clone().filter(holdsUndeliveredFile).count()) return current
       await files.delete()
       await db.formSubmissions.delete(current.id!)
       return undefined

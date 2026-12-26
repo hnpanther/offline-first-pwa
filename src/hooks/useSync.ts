@@ -14,6 +14,7 @@ export function useSyncManager(): void {
   const setPendingCount = useAppStore(s => s.setPendingCount)
   const setFailedCount = useAppStore(s => s.setFailedCount)
   const setRefusedCount = useAppStore(s => s.setRefusedCount)
+  const setBlockedCount = useAppStore(s => s.setBlockedCount)
   const setSyncError = useAppStore(s => s.setSyncError)
   const isOnline = useAppStore(s => s.isOnline)
   const authSession = useAppStore(s => s.authSession)
@@ -37,8 +38,11 @@ export function useSyncManager(): void {
 
   useEffect(() => {
     const refreshCount = () => {
-      void syncManager.getPendingCount().then(setPendingCount)
-      void syncManager.getRefusedCount().then(setRefusedCount)
+      void syncManager.getOwnWorkCounts().then(counts => {
+        setPendingCount(counts.waiting)
+        setRefusedCount(counts.refused)
+        setBlockedCount(counts.blocked)
+      })
     }
     const handleEvent = (event: SyncEvent) => {
       switch (event.type) {
@@ -86,7 +90,7 @@ export function useSyncManager(): void {
       clearInterval(countInterval)
       syncManager.stop()
     }
-  }, [setSyncing, setLastSyncAt, setPendingCount, setFailedCount, setRefusedCount, setSyncError])
+  }, [setSyncing, setLastSyncAt, setPendingCount, setFailedCount, setRefusedCount, setBlockedCount, setSyncError])
 }
 
 export function useManualSync(): () => Promise<void> {

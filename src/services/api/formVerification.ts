@@ -59,6 +59,8 @@ export interface StageFieldDto {
   options?: string[]
   /** The reference list's code, for `lookup` / `lookupmulti`. */
   list?: string
+  /** An `asset` field that finds only the issuing unit's assets; absent means the whole plant. */
+  unitAssetsOnly?: boolean
 }
 
 /** A reference-list item a stage field may choose (`StageListItem`). */

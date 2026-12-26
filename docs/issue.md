@@ -1387,8 +1387,9 @@ the card.
 A read-only code audit of both repositories covering security, data leakage, offline/online sync,
 data loss/corruption, and performance — focused especially on features added after the December 6/7
 review (backend `V53`–`V80`: data-age ceiling, round excuses, offline session limits, form media
-submission, and shared-tablet handovers). Nothing here has been fixed yet; no tests or builds were
-executed in this pass.
+submission, and shared-tablet handovers). The audit itself ran no tests or
+builds. Every finding was then checked against the code and, except S-26, fixed on 2026-12-26: see
+[Outcome](#outcome-2026-12-26) for what each one turned out to be.
 
 The server half is R-48 to R-56 (and architectural items A-01 to A-06) in the
 [backend register](../../backend-offline-first/docs/issue.md#december-25-review).
@@ -1401,17 +1402,62 @@ fix risk, and estimated implementation effort (including regression tests).
 
 | Priority | Id | Category | Severity | Fix Risk | Est. Effort | Title | Status |
 |---|---|---|---|---|---|---|---|
-| **P0** | [S-24](#s-24) | **Data Loss / Sync** | High | **Low** (guarded by Vitest merge tests) | 0.5 d | `mergeAssignedBundle` overwrites metadata/assignee on `submitted + pending` rounds; `reset-draft` runs outside a Dexie transaction without re-reading `current` | Open |
-| **P0** | [S-25](#s-25) | **Data Loss / Sync** | High | **Low** (localized error classification) | 0.5 d | `ensureDraftAndUploadMedia` returns `'held'` on `403`/`404`/`409` (infinite silent 30 s retry loop); revoking submit permissions hides queued offline rows from badges | Open |
-| **P1** | [S-26](#s-26) | **Security** | Medium–High | **Medium** (APK rebuild + live CA test) | 0.5–1 d | Any operator can change `serverUrl` in Settings on a shared APK, and `network_security_config.xml` trusts system CAs alongside `@raw/plant_ca` | Open |
-| **P1** | [S-27](#s-27) | **Data Loss / Sync** | Medium–High | **Low** | 0.25–0.5 d | `dataAgeCeiling` treats `pendingDelete` attachments as not at risk and deletes them locally without draining `DELETE /api/attachments/{id}` | Open |
-| **P1** | [S-28](#s-28) | **Data Loss / Sync** | Medium | **Low** | 0.25–0.5 d | A refused offline round excuse (`excuseRequest.state === 'refused'`) is invisible to `getRefusedCount()` / backlog and can be purged without warning | Open |
-| **P1** | [S-29](#s-29) | **Security** | Medium | **Very Low** | <0.25 d | `SettingsPage.onSubmit` omits `offlineSessionLimit` and `excuseReasons` when preserving server-owned settings from `stored` | Open |
-| **P1** | [SA-01](#sa-01) | **Architecture** | — | **Medium** (touches sync/retention wiring) | 2–3 d | Unify offline work queues behind one `LocalWorkAdapter` / Delivery Ledger contract | Open |
-| **P1** | [SA-02](#sa-02) | **Architecture** | — | **Medium** (incremental UI/service split) | 3–5 d | Break up oversized pages/files (`LogSheetFillPage` 2,252 LOC, `services/api/index.ts`, `types/index.ts`) and remove direct API calls from pages | Open |
-| **P2** | [S-30](#s-30) | **Performance** | Low–Medium | **Very Low** | <0.25 d | `getOwnPendingExcuses` rescans the full `logSheets` table every 30 s on a shared tablet when another operator has a pending excuse | Open |
-| **P2** | [SA-04](#sa-04) | **Architecture** | — | **Low** | 0.5–1 d | Consolidate HTTP/outcome retry vs refusal classification into one `failureClassifier.ts` backed by server `ErrorCode`s | Open |
+| **P0** | [S-24](#s-24) | **Data Loss / Sync** | High | **Low** (guarded by Vitest merge tests) | 0.5 d | `mergeAssignedBundle` overwrites metadata/assignee on `submitted + pending` rounds; `reset-draft` runs outside a Dexie transaction without re-reading `current` | **Fixed (2026-12-26)** |
+| **P0** | [S-25](#s-25) | **Data Loss / Sync** | High | **Low** (localized error classification) | 0.5 d | `ensureDraftAndUploadMedia` returns `'held'` on `403`/`404`/`409` (infinite silent 30 s retry loop); revoking submit permissions hides queued offline rows from badges | **Fixed (2026-12-26)** |
+| **P1** | [S-26](#s-26) | **Security** | Medium–High | **Medium** (APK rebuild + live CA test) | 0.5–1 d | Any operator can change `serverUrl` in Settings on a shared APK, and `network_security_config.xml` trusts system CAs alongside `@raw/plant_ca` | **Not a defect**; the APK half is open |
+| **P1** | [S-27](#s-27) | **Data Loss / Sync** | Medium–High | **Low** | 0.25–0.5 d | `dataAgeCeiling` treats `pendingDelete` attachments as not at risk and deletes them locally without draining `DELETE /api/attachments/{id}` | **Fixed (2026-12-26)** |
+| **P1** | [S-28](#s-28) | **Data Loss / Sync** | Medium | **Low** | 0.25–0.5 d | A refused offline round excuse (`excuseRequest.state === 'refused'`) is invisible to `getRefusedCount()` / backlog and can be purged without warning | **Fixed (2026-12-26)** |
+| **P1** | [S-29](#s-29) | **Security** | Medium | **Very Low** | <0.25 d | `SettingsPage.onSubmit` omits `offlineSessionLimit` and `excuseReasons` when preserving server-owned settings from `stored` | **Fixed (2026-12-26)** |
+| **P1** | [SA-01](#sa-01) | **Architecture** | — | **Medium** (touches sync/retention wiring) | 2–3 d | Unify offline work queues behind one `LocalWorkAdapter` / Delivery Ledger contract | **Fixed (2026-12-26)** |
+| **P1** | [SA-02](#sa-02) | **Architecture** | — | **Medium** (incremental UI/service split) | 3–5 d | Break up oversized pages/files (`LogSheetFillPage` 2,252 LOC, `services/api/index.ts`, `types/index.ts`) and remove direct API calls from pages | Open: when a file is next changed |
+| **P2** | [S-30](#s-30) | **Performance** | Low–Medium | **Very Low** | <0.25 d | `getOwnPendingExcuses` rescans the full `logSheets` table every 30 s on a shared tablet when another operator has a pending excuse | **Fixed (2026-12-26)** |
+| **P2** | [SA-04](#sa-04) | **Architecture** | — | **Low** | 0.5–1 d | Consolidate HTTP/outcome retry vs refusal classification into one `failureClassifier.ts` backed by server `ErrorCode`s | **Fixed (2026-12-26)** |
 | **P2 (Long-term)** | [SA-03](#sa-03) | **Architecture** | — | **High** (live tablet Dexie migration) | ~5 d + field test | Split `logSheets.entries[]` into a dedicated Dexie store (`logSheetEntries`) | Deferred (long-term) |
+
+### Outcome (2026-12-26)
+
+Each finding was read again in the code before anything was changed. The descriptions further down are the
+audit's own text, kept as written; where the two differ, this table is right.
+
+| Id | Real severity | What was found, and what was done |
+|---|---|---|
+| S-24 | High | True, and in one more place: `ensureLocalLogSheet` also rewrote a queued round. `isQueuedCompletion` now guards every write from a server bundle, and `reset-draft` re-reads the round inside the transaction that resets it. A round stranded by the old code, owned by one user and assigned to another, is delivered again after the update, because who may send a round is decided by its owner alone |
+| S-25 | High | True. A form whose draft or files are refused with 403, 404 or 409 is now marked refused with the server's reason, and work that waits for a permission the user no longer has is counted: «{{count}} مورد بدون مجوز ارسال». The note about `PASSWORD_CHANGE_REQUIRED` is wrong: only a sign-in answers that |
+| S-26 | None for the address, low for the APK | The main claim is wrong. The settings page is open only to a user with plant-wide scope (`PermissionRoute`), not to any operator. What remains is that the APK trusts the system's certificate authorities beside the plant's own; that needs a rebuild and a test on a real tablet, and is still open |
+| S-27 | Low | Only an undelivered *deletion* was dropped, and the server's own copy stayed: nothing the operator recorded was lost. A waiting deletion now counts as unsent work, with its warning and its report |
+| S-28 | Medium | True. A refused reason for a missed round is unsent work until the operator has seen it: it is counted, it keeps the round on the tablet, and «متوجه شدم» closes it |
+| S-29 | Low | True, but the next sync restored the values. Every server-owned setting now comes from one list, `withDeviceSettings` |
+| S-30 | Low | The scan is kept until local work changes |
+| SA-01 | — | `services/sync/localWork.ts` lists every kind of local work once, with its permission; the header's counters and its badge read it |
+| SA-04 | — | `services/sync/failureClassifier.ts` gives each HTTP status one meaning; every push lane asks it |
+| S-31 | High | Found by a second review on the same day, not by the audit. One form the server failed on (a 500 that repeats for that form), or one file whose removal it refused, ended the pass: every form, draft and file behind it stayed on the tablet, pass after pass, without a word. Only a dead connection or an ended session stops a pass now; the item stays queued, the others go, and after three such passes the header says «سرور یکی از فرم‌ها را پردازش نکرد. فرم در صف مانده و دوباره ارسال می‌شود.» |
+
+**Left as they are, on purpose.** SA-02 is refactoring with no fault behind it, done when one of those files is
+next changed. SA-03 changes how unsent rounds are stored on tablets in the field and waits for a reason.
+
+**Verification (2026-12-26).** Vitest: 2,073 passed and 14 skipped in 160 files. Types, ESLint without warnings and the production
+build are clean.
+
+Then live, in a browser, with the production build and the real server, whose process was stopped twice while the app was in use:
+
+- a round, a draft, a form and their photographs were made while the server was down, survived a full reload, and arrived 22
+  seconds after it was back, once each, with no button pressed;
+- S-24: a round completed offline was given to another operator meanwhile. The completion was still sent, the server kept it for
+  review, and the second operator continued from the server's values on the same tablet;
+- S-25: a form whose unit had been removed was shown as refused with its reason, counted in the header and on the dashboard, and
+  was delivered by itself when the unit was back;
+- S-28: a refused reason stayed with its message until «متوجه شدم».
+
+**After the second review, the same day.** Vitest: 2,078 passed and 14 skipped; types, lint and the build are clean. Live again:
+
+- S-31: two forms were submitted with the server down, and the server was made to answer 500 for the first of them only. The
+  second arrived 14 seconds after the server was back, the header said «خطا در همگام‌سازی», and the first arrived by itself 12
+  seconds after the fault was removed;
+- in a headless Edge with **nothing** reachable, not even the web host: the app reloaded from its service worker, a claimed round
+  was completed, and two forms, one with a photograph, were submitted. They survived another reload and all arrived within 11 seconds
+  of the connection, once each. The browser pane of the desktop app does not run service workers, so this check needs a real browser.
+
+**Not tested:** the APK on a real tablet, an NFC chip, the camera (a generated picture was used), and the age ceiling over real days.
 
 ### Classification by category (both repositories)
 
@@ -1579,9 +1625,9 @@ currently has to be wired manually into six independent places, and `LogSheet` r
 
 | Priority | Id | Category | Area | Fix Risk | Est. Effort | Title | Status |
 |---|---|---|---|---|---|---|---|
-| **P1** | [SA-01](#sa-01) | **Architecture** | Sync architecture | **Medium** (touches sync/retention wiring) | 2–3 d | Unify offline work queues behind one `LocalWorkAdapter` / Delivery Ledger contract | Open |
-| **P1** | [SA-02](#sa-02) | **Architecture** | Modularity / Layering | **Medium** (incremental UI/service split) | 3–5 d | Break up oversized pages/files (`LogSheetFillPage` 2,252 LOC, `services/api/index.ts` 1,250 LOC, `types/index.ts` 1,142 LOC) and remove direct API calls from pages | Open |
-| **P2** | [SA-04](#sa-04) | **Architecture** | Error classification | **Low** | 0.5–1 d | Consolidate HTTP/outcome retry vs refusal classification into one `failureClassifier.ts` backed by server `ErrorCode`s | Open |
+| **P1** | [SA-01](#sa-01) | **Architecture** | Sync architecture | **Medium** (touches sync/retention wiring) | 2–3 d | Unify offline work queues behind one `LocalWorkAdapter` / Delivery Ledger contract | **Fixed (2026-12-26)** |
+| **P1** | [SA-02](#sa-02) | **Architecture** | Modularity / Layering | **Medium** (incremental UI/service split) | 3–5 d | Break up oversized pages/files (`LogSheetFillPage` 2,252 LOC, `services/api/index.ts` 1,250 LOC, `types/index.ts` 1,142 LOC) and remove direct API calls from pages | Open: when a file is next changed |
+| **P2** | [SA-04](#sa-04) | **Architecture** | Error classification | **Low** | 0.5–1 d | Consolidate HTTP/outcome retry vs refusal classification into one `failureClassifier.ts` backed by server `ErrorCode`s | **Fixed (2026-12-26)** |
 | **P2 (Long-term)** | [SA-03](#sa-03) | **Architecture** | IndexedDB schema | **High** (live tablet Dexie migration) | ~5 d + field test | Split `logSheets.entries[]` into a dedicated Dexie store (`logSheetEntries`) | Deferred (long-term) |
 
 #### SA-01

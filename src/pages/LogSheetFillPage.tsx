@@ -59,7 +59,7 @@ import { DynamicClassForm } from '@/components/forms/DynamicClassForm'
 import { SheetQuestionsCard } from '@/components/logsheet/SheetQuestionsCard'
 import { ExcuseReasonDialog, type ExcuseDialogKind, type GivenReason } from '@/components/logsheet/ExcuseReasonDialog'
 import { RoundExcuseNotice } from '@/components/logsheet/RoundExcuseNotice'
-import { maySayNotDone } from '@/utils/roundExcuse'
+import { hasRefusedExcuse, maySayNotDone } from '@/utils/roundExcuse'
 import { roundQuestionProblems, type RoundQuestionProblems } from '@/utils/roundQuestions'
 import { AssetAlarmChip, AssetCardPanel } from '@/components/logsheet/AssetCardPanel'
 import { ReferenceDocumentList } from '@/components/common/ReferenceDocumentList'
@@ -1262,6 +1262,19 @@ export function LogSheetFillPage() {
     }
   }
 
+  const handleRefusedReasonSeen = async () => {
+    if (!localId) return
+    try {
+      // Only the refusal that was on screen: a new reason given meanwhile is still to be sent.
+      await updateLogSheetFrom(localId, current =>
+        hasRefusedExcuse(current) ? { excuseRequest: undefined } : {})
+      const stored = await getLogSheet(localId)
+      if (stored) setLogSheet(shown => shown && { ...shown, excuseRequest: stored.excuseRequest })
+    } catch (err) {
+      setSaveError(errorMessageFa(err, 'خطا در ثبت'))
+    }
+  }
+
   const handleRevertToDraft = async () => {
     if (!logSheet || !localId) return
     const check = canRevertSubmittedLogSheetToDraft(logSheet, effectivelyOffline)
@@ -1628,7 +1641,7 @@ export function LogSheetFillPage() {
         </Alert>
       )}
 
-      <RoundExcuseNotice sheet={logSheet} sessionUserId={sessionUserId} />
+      <RoundExcuseNotice sheet={logSheet} sessionUserId={sessionUserId} onSeen={handleRefusedReasonSeen} />
 
       {canRevertToDraft && (
         <Box sx={{ mb: 2 }}>

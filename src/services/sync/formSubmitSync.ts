@@ -1,6 +1,6 @@
 import { submitFormFinal, type FormSubmitResult } from '@/services/api'
 import { formSchemaEvidence } from '@/services/forms/mapFormFields'
-import { ApiError } from '@/services/api/client'
+import { isPayloadRefusal, isRetriedUnchanged, stopsThePass } from '@/services/sync/failureClassifier'
 import { getSessionUserId } from '@/services/auth/sessionContext'
 import {
   applyFormFinalSyncResult,
@@ -21,8 +21,13 @@ import type { LocalFormSubmission } from '@/types'
 export interface FormSubmitSyncResult {
   synced: number
   failed: number
+  /** Why the pass stopped early; what was not sent is still queued. */
   transientError?: string
+  /** The server failed on a filing. It is still queued, and the others went. */
+  refusedError?: string
 }
+
+const SERVER_FAULT_MESSAGE = 'سرور یکی از فرم‌ها را پردازش نکرد. فرم در صف مانده و دوباره ارسال می‌شود.'
 
 /**
  * Final-submit lane for ad-hoc forms — the batch-submit twin.
@@ -40,6 +45,7 @@ export async function pushPendingFormFinals(signal?: AbortSignal): Promise<FormS
   const pending = await getPendingFormFinals(userId)
   let synced = 0
   let failed = 0
+  let refusedError: string | undefined
 
   for (const row of pending) {
     if (signal?.aborted) break
@@ -60,6 +66,7 @@ export async function pushPendingFormFinals(signal?: AbortSignal): Promise<FormS
       }
     }
     if (ready === 'refused') { failed++; continue }
+    if (ready === 'server-fault') { failed++; refusedError = SERVER_FAULT_MESSAGE; continue }
     if (ready === 'held') continue
 
     await setFormSubmissionSyncStatus(row.localId, 'syncing')
@@ -87,30 +94,38 @@ export async function pushPendingFormFinals(signal?: AbortSignal): Promise<FormS
       if (result.outcome === 'OK' || result.outcome === 'DUPLICATE') synced++
       else failed++
     } catch (err) {
-      if (err instanceof ApiError && (err.status === 0 || [401, 408, 425, 429].includes(err.status) || err.status >= 500)) {
+      if (isRetriedUnchanged(err)) {
         await setFormSubmissionSyncStatus(row.localId, 'pending')
+        if (!stopsThePass(err)) { failed++; refusedError = SERVER_FAULT_MESSAGE; continue }
         return {
           synced,
           failed,
-          transientError: err.message || 'ارتباط با سرور برقرار نشد'
+          transientError: (err instanceof Error && err.message) || 'ارتباط با سرور برقرار نشد'
         }
       }
       failed++
-      await applyFormFinalSyncResult(row.localId, {
-        outcome: isRejectedPayload(err) ? 'VALIDATION_ERROR' : 'DENIED',
-        message: err instanceof Error ? err.message : 'خطا در ارسال فرم'
-      })
+      await markFinalRefused(row.localId, err)
     }
   }
 
-  return { synced, failed }
+  return { synced, failed, ...(refusedError ? { refusedError } : {}) }
 }
 
-function isRejectedPayload(error: unknown): error is ApiError {
-  return error instanceof ApiError && [400, 413, 422].includes(error.status)
+/**
+ * Records why the server would not take this filing, whichever request it said so to.
+ *
+ * `VALIDATION_ERROR` waits for the operator's correction. Every other refusal is `DENIED`: shown as
+ * refused with its reason, and still tried on each pass, because a permission given back or an
+ * updated app makes the same filing deliverable.
+ */
+async function markFinalRefused(localId: string, err: unknown): Promise<void> {
+  await applyFormFinalSyncResult(localId, {
+    outcome: isPayloadRefusal(err) ? 'VALIDATION_ERROR' : 'DENIED',
+    message: err instanceof Error && err.message ? err.message : 'خطا در ارسال فرم'
+  })
 }
 
-type MediaGate = 'ready' | 'held' | 'transient' | 'refused'
+type MediaGate = 'ready' | 'held' | 'transient' | 'server-fault' | 'refused'
 
 /**
  * Makes sure the server still has a DRAFT, uploads this form's files, and refuses to
@@ -151,12 +166,11 @@ async function ensureDraftAndUploadMedia(
         serverStatus: row.serverStatus ?? 'DRAFT'
       })
     } catch (err) {
-      if (err instanceof ApiError && (err.status === 0 || [401, 408, 425, 429].includes(err.status) || err.status >= 500)) return 'transient'
-      if (isRejectedPayload(err)) {
-        await applyFormFinalSyncResult(row.localId, { outcome: 'VALIDATION_ERROR', message: err.message })
-        return 'refused'
-      }
-      return 'held'
+      if (isRetriedUnchanged(err)) return stopsThePass(err) ? 'transient' : 'server-fault'
+      // 403, 404 and 409 used to fall through to «held», which records nothing: the filing was
+      // tried again every pass for ever, and the operator was never told (issue S-25).
+      await markFinalRefused(row.localId, err)
+      return 'refused'
     }
   }
 

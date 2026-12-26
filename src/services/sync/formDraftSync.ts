@@ -1,6 +1,6 @@
 import { discardFormDraft, discardFormDraftByLocalId, upsertFormDraft, type FormSubmitResult } from '@/services/api'
 import { formSchemaEvidence } from '@/services/forms/mapFormFields'
-import { ApiError } from '@/services/api/client'
+import { isRetriedUnchanged, stopsThePass } from '@/services/sync/failureClassifier'
 import { getSessionUserId } from '@/services/auth/sessionContext'
 import {
   applyFormDraftSyncResult,
@@ -45,7 +45,8 @@ export async function pushPendingFormDrafts(signal?: AbortSignal): Promise<FormD
       if (result.outcome === 'OK') pushed++
       else refused++
     } catch (err) {
-      if (err instanceof ApiError && (err.status === 0 || err.status >= 500 || [401, 408, 425, 429].includes(err.status))) break
+      if (stopsThePass(err)) break
+      if (isRetriedUnchanged(err)) continue
       refused++
       await applyFormDraftSyncResult(row.localId, {
         outcome: 'DENIED',
@@ -99,7 +100,8 @@ async function pushPendingFormDiscards(userId: string | null, signal?: AbortSign
           })
         }
       } catch (err) {
-        if (err instanceof ApiError && (err.status === 0 || err.status >= 500 || [401, 408, 425, 429].includes(err.status))) return
+        if (stopsThePass(err)) return
+        if (isRetriedUnchanged(err)) continue
         await updateFormSubmission(row.localId, {
           pendingDiscard: true,
           draftSyncError: err instanceof Error ? err.message : 'لغو پیش‌نویس به سرور نرسید.'
@@ -123,7 +125,8 @@ async function pushPendingFormDiscards(userId: string | null, signal?: AbortSign
         })
       }
     } catch (err) {
-      if (err instanceof ApiError && (err.status === 0 || err.status >= 500 || [401, 408, 425, 429].includes(err.status))) return
+      if (stopsThePass(err)) return
+      if (isRetriedUnchanged(err)) continue
       await updateFormSubmission(row.localId, {
         pendingDiscard: false,
         draftSyncError: err instanceof Error ? err.message : 'لغو پیش‌نویس به سرور نرسید.'
@@ -153,7 +156,7 @@ async function settleDraft(
           await updateFormSubmission(row.localId, { pendingDiscard: false, syncConflict: true, draftSyncError: discarded.message ?? undefined })
         }
       } catch (err) {
-        if (!(err instanceof ApiError) || !(err.status === 0 || err.status >= 500 || [401, 408, 425, 429].includes(err.status))) {
+        if (!isRetriedUnchanged(err)) {
           await updateFormSubmission(row.localId, {
             pendingDiscard: false,
             draftSyncError: err instanceof Error ? err.message : 'لغو پیش‌نویس به سرور نرسید.'

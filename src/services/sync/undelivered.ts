@@ -18,7 +18,7 @@
  *   edited since.
  */
 
-import type { LocalFormSubmission, LogSheet } from '@/types'
+import type { LocalAttachment, LocalFormSubmission, LogSheet } from '@/types'
 import {
   isArchivedSessionSnapshot,
   isInvalidLocalLogSheet,
@@ -27,7 +27,7 @@ import {
   isRevokedAssignment
 } from '@/utils/logSheetStatus'
 import { serverNow } from '@/services/clock/serverClock'
-import { hasPendingExcuse } from '@/utils/roundExcuse'
+import { hasPendingExcuse, hasRefusedExcuse } from '@/utils/roundExcuse'
 
 /** Outcomes the server has always answered after keeping the payload as a void submission. */
 const KEPT_BY_SERVER_OUTCOMES = new Set(['SUPERSEDED', 'CANCELLED'])
@@ -80,9 +80,14 @@ export function holdsUndeliveredReadings(sheet: LogSheet): boolean {
   return marker != null && marker > (sheet.lateProgressKeptMarker ?? -1)
 }
 
-/** The same, counting a reason the operator gave («نتوانستم انجام دهم») that has not been sent. */
+/** The same, counting a reason the operator gave («نتوانستم انجام دهم») that no supervisor holds. */
 export function holdsUndeliveredWork(sheet: LogSheet): boolean {
-  return holdsUndeliveredReadings(sheet) || hasPendingExcuse(sheet)
+  return holdsUndeliveredReadings(sheet) || hasPendingExcuse(sheet) || hasRefusedExcuse(sheet)
+}
+
+/** The same question for a file: its bytes, or its deletion, have not reached the server. */
+export function holdsUndeliveredFile(file: Pick<LocalAttachment, 'syncStatus' | 'pendingDelete'>): boolean {
+  return file.syncStatus !== 'synced' || !!file.pendingDelete
 }
 
 /** The same question for a form filing. */

@@ -292,7 +292,15 @@ export function isLogSheetAccessibleToUser(
   return false
 }
 
-/** Outbound sync queue: only sheets submitted by the current assignee on this device. */
+/**
+ * Outbound sync queue: only rounds this operator completed on this device.
+ *
+ * The owner alone decides. A completion stamps its owner and its assignee together, and nothing
+ * read from the server may change either while it waits — but an earlier build did change the
+ * assignee, and a rule that then refused on the disagreement left the round undeliverable by
+ * everybody (issue S-24). Sent by its owner, it is the server that says whether it was taken over,
+ * and keeps it if so.
+ */
 export function isLogSheetOutboundOwnedByUser(
   sheet: Pick<LogSheet, 'assigneeUserId' | 'localOwnerUserId' | 'status' | 'syncStatus'>,
   userId: string | null
@@ -301,9 +309,7 @@ export function isLogSheetOutboundOwnedByUser(
   if (sheet.status !== 'submitted') return false
   if (sheet.syncStatus === 'synced' || sheet.syncStatus === 'failed') return false
   const owner = resolveLocalWorkOwner(sheet)
-  if (!owner || owner !== userId) return false
-  if (sheet.assigneeUserId && sheet.assigneeUserId !== userId) return false
-  return true
+  return owner != null && owner === userId
 }
 
 export function filterLogSheetsForUser(

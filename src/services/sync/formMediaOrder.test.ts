@@ -18,12 +18,13 @@ const order: string[] = []
 const upsertFormDraft = vi.fn()
 const submitFormFinal = vi.fn()
 const uploadAttachment = vi.fn()
+const deleteRemoteAttachment = vi.fn()
 
 vi.mock('@/services/api', () => ({
   upsertFormDraft: (...args: unknown[]) => upsertFormDraft(...args),
   submitFormFinal: (...args: unknown[]) => submitFormFinal(...args),
   uploadAttachment: (...args: unknown[]) => uploadAttachment(...args),
-  deleteRemoteAttachment: vi.fn()
+  deleteRemoteAttachment: (...args: unknown[]) => deleteRemoteAttachment(...args)
 }))
 
 vi.mock('@/services/auth/sessionContext', () => ({
@@ -51,6 +52,7 @@ beforeEach(async () => {
   upsertFormDraft.mockReset()
   submitFormFinal.mockReset()
   uploadAttachment.mockReset()
+  deleteRemoteAttachment.mockReset()
   upsertFormDraft.mockImplementation(async () => {
     order.push('draft')
     return { outcome: 'OK', submissionId: 12, status: 'DRAFT' }
@@ -67,6 +69,119 @@ beforeEach(async () => {
   await db.formSubmissions.clear()
   await db.attachments.clear()
   await db.logSheets.clear()
+})
+
+describe('a refusal met while preparing the filing (issue S-25)', () => {
+  async function queuedWithSignature(): Promise<string> {
+    const row = await createLocalFormDraft({
+      formDefinitionId: '10', reporterUnitId: '1', subjectUnitId: '1',
+      fieldDefinitionsSnapshot: [], formData: { operatorSig: 'sig-1' }
+    })
+    await saveAttachment(signature(row.localId))
+    await markFormSubmissionLocallyFinal(row.localId, { operatorSig: 'sig-1' })
+    return row.localId
+  }
+  const stored = async (localId: string) => (await db.formSubmissions.where('localId').equals(localId).first())!
+
+  // Each of these left the filing «در انتظار ارسال» for ever, with nothing said.
+  it.each([
+    ['403', new ApiError(403, 'دسترسی ندارید'), 'DENIED'],
+    ['404', new ApiError(404, 'یافت نشد'), 'DENIED'],
+    ['409 for an old app', new ApiError(409, 'نسخهٔ برنامه قدیمی است', { code: 'CLIENT_UPGRADE_REQUIRED' }), 'DENIED'],
+    ['422', new ApiError(422, 'مقدار نامعتبر'), 'VALIDATION_ERROR'],
+    ['a fault on this device', new Error('خراب'), 'DENIED']
+  ])('%s is recorded with its reason, and nothing is lost', async (_name, error, outcome) => {
+    const localId = await queuedWithSignature()
+    upsertFormDraft.mockRejectedValue(error)
+
+    expect(await pushPendingFormFinals()).toEqual({ synced: 0, failed: 1 })
+
+    expect(await stored(localId)).toMatchObject({
+      status: 'submitted', syncStatus: 'failed', lastSubmitOutcome: outcome, syncError: error.message,
+      formData: { operatorSig: 'sig-1' }
+    })
+    expect((await getAttachment('sig-1'))?.blob).toBeDefined()
+    expect(submitFormFinal).not.toHaveBeenCalled()
+  })
+
+  it.each([0, 401, 408, 425, 429, 503])('%s says nothing about the filing, which stays queued', async status => {
+    const localId = await queuedWithSignature()
+    upsertFormDraft.mockRejectedValue(new ApiError(status, 'بعداً'))
+    expect((await pushPendingFormFinals()).transientError).toBeTruthy()
+    expect(await stored(localId)).toMatchObject({ syncStatus: 'pending' })
+    expect((await stored(localId)).syncError).toBeUndefined()
+  })
+
+  async function queuedPlain(note: string): Promise<string> {
+    const row = await createLocalFormDraft({
+      formDefinitionId: '10', reporterUnitId: '1', subjectUnitId: '1',
+      fieldDefinitionsSnapshot: [], formData: { note }
+    })
+    await markFormSubmissionLocallyFinal(row.localId, { note })
+    return row.localId
+  }
+
+  it('a filing the server fails on stays queued and does not hold back the ones behind it (S-31)', async () => {
+    const poisoned = await queuedPlain('poisoned')
+    const behind = await queuedPlain('behind')
+    submitFormFinal.mockImplementation(async (request: { formData: { note: string } }) => {
+      if (request.formData.note === 'poisoned') throw new ApiError(500, 'خطای داخلی')
+      return { outcome: 'OK', submissionId: 13, status: 'SUBMITTED' }
+    })
+
+    const result = await pushPendingFormFinals()
+
+    expect(result).toMatchObject({ synced: 1, failed: 1 })
+    expect(result.transientError).toBeUndefined()
+    expect(result.refusedError).toBeTruthy()
+    expect(await stored(poisoned)).toMatchObject({ syncStatus: 'pending', formData: { note: 'poisoned' } })
+    expect(await stored(behind)).toMatchObject({ syncStatus: 'synced' })
+  })
+
+  it('the same when the server fails while its draft is prepared', async () => {
+    const poisoned = await queuedWithSignature()
+    const behind = await queuedPlain('behind')
+    upsertFormDraft.mockRejectedValue(new ApiError(500, 'خطای داخلی'))
+
+    expect(await pushPendingFormFinals()).toMatchObject({ synced: 1, failed: 1 })
+    expect(await stored(poisoned)).toMatchObject({ syncStatus: 'pending' })
+    expect((await getAttachment('sig-1'))?.blob).toBeDefined()
+    expect(await stored(behind)).toMatchObject({ syncStatus: 'synced' })
+  })
+
+  it.each([403, 500])('a removal answered %s does not keep the filing on the tablet (S-31)', async status => {
+    const localId = await queuedPlain('photo removed')
+    await db.formSubmissions.where('localId').equals(localId).modify({ serverId: '12', serverStatus: 'DRAFT', serverUpdatedAt: 5 })
+    await saveAttachment(signature(localId, 'old-photo', {
+      formSubmissionId: '12', syncStatus: 'synced', pendingDelete: true, blob: undefined
+    }))
+    deleteRemoteAttachment.mockRejectedValue(new ApiError(status, 'نشد'))
+
+    expect(await pushPendingFormFinals()).toMatchObject({ synced: 1, failed: 0 })
+    expect(deleteRemoteAttachment).toHaveBeenCalled()
+  })
+
+  it('a removal that meets a dead link stops the pass, with everything kept', async () => {
+    const localId = await queuedPlain('photo removed')
+    await db.formSubmissions.where('localId').equals(localId).modify({ serverId: '12', serverStatus: 'DRAFT', serverUpdatedAt: 5 })
+    await saveAttachment(signature(localId, 'old-photo', {
+      formSubmissionId: '12', syncStatus: 'synced', pendingDelete: true, blob: undefined
+    }))
+    deleteRemoteAttachment.mockRejectedValue(new ApiError(0, 'قطع'))
+
+    expect((await pushPendingFormFinals()).transientError).toBeTruthy()
+    expect(submitFormFinal).not.toHaveBeenCalled()
+    expect(await getAttachment('old-photo')).toBeDefined()
+  })
+
+  it('goes out by itself once the refusal no longer holds', async () => {
+    const localId = await queuedWithSignature()
+    upsertFormDraft.mockRejectedValueOnce(new ApiError(403, 'دسترسی ندارید'))
+    await pushPendingFormFinals()
+    expect(await pushPendingFormFinals()).toEqual({ synced: 1, failed: 0 })
+    expect(await stored(localId)).toMatchObject({ syncStatus: 'synced', serverId: '12' })
+    expect((await stored(localId)).syncError).toBeUndefined()
+  })
 })
 
 describe('form final waits for signature and other media', () => {

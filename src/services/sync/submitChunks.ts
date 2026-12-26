@@ -14,6 +14,7 @@
  */
 
 import { ApiError } from '@/services/api/client'
+import { classifyDeliveryFailure } from '@/services/sync/failureClassifier'
 
 export interface SubmitLimits {
   maxItems: number
@@ -37,14 +38,19 @@ export const DEFAULT_SUBMIT_LIMITS: SubmitLimits = {
  */
 export type SubmitFailureKind = 'transient' | 'too-large' | 'refused'
 
-const TRANSIENT_STATUSES = new Set([0, 408, 429, 502, 503, 504])
-
 export function classifySubmitFailure(err: unknown): SubmitFailureKind {
-  // Not an ApiError: an abort, or something below the API layer. Treated as the old code treated
-  // everything — retry later — because nothing about it is known to be the payload's fault.
-  if (!(err instanceof ApiError)) return 'transient'
-  if (err.status === 413) return 'too-large'
-  return TRANSIENT_STATUSES.has(err.status) ? 'transient' : 'refused'
+  switch (classifyDeliveryFailure(err)) {
+    // Not an answer: an abort, or something below the API layer. Retried later, because nothing
+    // about it is known to be the payload's fault.
+    case 'unknown':
+    case 'unreachable':
+      return 'transient'
+    case 'too-large':
+      return 'too-large'
+    // A 500 is here on purpose: it repeats for one bad round, and must not hold back the others.
+    default:
+      return 'refused'
+  }
 }
 
 const encoder = new TextEncoder()

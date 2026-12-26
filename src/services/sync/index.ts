@@ -5,7 +5,6 @@ import { db } from '@/services/storage/db'
 
 import {
   getAllLogSheets,
-  getLogSheetsByStatus,
   updateLogSheet,
 } from '@/services/storage'
 import {
@@ -20,25 +19,25 @@ import {
 } from '@/services/api'
 import { toBatchPayload } from '@/services/sync/logSheetSync'
 import { noteRoundDelivered } from '@/services/sync/deliveryOrder'
-import { getOwnPendingAttachments, syncPendingAttachments } from '@/services/sync/attachmentSync'
+import { syncPendingAttachments } from '@/services/sync/attachmentSync'
 import { pushPendingLogSheetProgress } from '@/services/sync/progressSync'
-import { getOwnPendingExcuses, pushPendingExcuses } from '@/services/sync/excuseSync'
+import { pushPendingExcuses } from '@/services/sync/excuseSync'
 import { pushPendingFormDrafts } from '@/services/sync/formDraftSync'
 import { pushPendingFormFinals } from '@/services/sync/formSubmitSync'
 import { pullOwnFormHistory } from '@/services/sync/formHistorySync'
+import { countOwnWork, type OwnWorkCounts } from '@/services/sync/localWork'
+import { getOwnPendingRounds } from '@/services/sync/roundQueue'
 import { bindAttachmentsToServerSheet } from '@/services/storage/attachments'
-import { getPendingFormFinals, getRefusedForms } from '@/services/storage/formSubmissions'
+import { getPendingFormFinals } from '@/services/storage/formSubmissions'
 import { getAuthSession } from '@/services/auth'
 import {
   ensureSessionUserId,
-  getSessionUserId,
-  isLogSheetOutboundOwnedByUser
+  getSessionUserId
 } from '@/services/auth/sessionContext'
 import {
   removeArchivedLogSheet,
   getArchivedLogSheetByViewId,
   archivedLogSheetViewId,
-  getArchivedSubmissionsPendingServerOutcome,
   updateArchivedLogSheetSnapshot,
   parseArchivedLogSheetViewId
 } from '@/services/storage/logSheetArchive'
@@ -57,9 +56,7 @@ import {
 } from '@/utils/logSheetStatus'
 import type { LogSheet, NfcFaultReport } from '@/types'
 import { toIdString } from '@/utils/ids'
-import { clearLocalEditMarkers, resolveLocalWorkOwner } from '@/utils/logSheetLocalData'
-import { isUndeliveredRound } from '@/services/sync/undelivered'
-import { serverNow } from '@/services/clock/serverClock'
+import { clearLocalEditMarkers } from '@/utils/logSheetLocalData'
 import { purgeLocalLogSheets } from '@/services/sync/cleanupLogSheets'
 import { cleanupLocalFormSubmissions } from '@/services/sync/cleanupFormSubmissions'
 import { purgeOrphanEditorRecovery } from '@/services/storage/editorRecovery'
@@ -70,7 +67,6 @@ import {
   submitInChunks,
   type ChunkedSubmitOutcome
 } from '@/services/sync/submitChunks'
-import { v4 as uuidv4 } from 'uuid'
 
 export type SyncEventType = 'start' | 'progress' | 'complete' | 'error'
 
@@ -246,7 +242,7 @@ class SyncManager {
     const canSyncFormFinals = hasPermission(session, PERM_FORMS_SUBMIT)
 
     const [pendingLogSheets, pendingFaultReports, pendingFormFinals] = await Promise.all([
-      this.getPendingLogSheets(),
+      getOwnPendingRounds(sessionUserId),
       canSyncFaultReports ? this.getPendingFaultReports() : Promise.resolve([]),
       canSyncFormFinals ? getPendingFormFinals(sessionUserId) : Promise.resolve([]),
     ])
@@ -276,13 +272,14 @@ class SyncManager {
         ? {}
         : await this.submitFaultReports(pendingFaultReports, tally)
 
+      let formsRefusedError: string | undefined
       // Form finals upload their own media (signature included) while the server row is
       // still a draft, inside the form lane. Log-sheet submit stays ahead of this. A
       // transport miss in the form lane leaves that form pending and must not skip the
       // log-sheet purge or the shared attachment pass below, which still delivers a
       // round's photos.
       if (!sheetsOutcome.transientError && !reportsOutcome.transientError) {
-        await this.submitFormFinals(pendingFormFinals, tally)
+        formsRefusedError = (await this.submitFormFinals(pendingFormFinals, tally)).refusedError
       }
 
       const transientError = sheetsOutcome.transientError ?? reportsOutcome.transientError
@@ -301,7 +298,7 @@ class SyncManager {
       await purgeOrphanEditorRecovery()
       this.emit({ type: 'complete', syncedCount: tally.synced, failedCount: tally.failed, pendingCount: remaining })
       this.noteRefusals(
-        sheetsOutcome.refusedError ?? reportsOutcome.refusedError,
+        sheetsOutcome.refusedError ?? reportsOutcome.refusedError ?? formsRefusedError,
         tally,
         remaining
       )
@@ -644,7 +641,7 @@ class SyncManager {
   private async submitFormFinals(
     pending: Awaited<ReturnType<typeof getPendingFormFinals>>,
     tally: PassTally
-  ): Promise<{ transientError?: string }> {
+  ): Promise<{ transientError?: string; refusedError?: string }> {
     if (pending.length === 0) return {}
     try {
       const result = await pushPendingFormFinals(this.abortController?.signal)
@@ -657,8 +654,7 @@ class SyncManager {
           console.warn('Form history pull after submit failed', err)
         }
       }
-      if (result.transientError) return { transientError: result.transientError }
-      return {}
+      return { transientError: result.transientError, refusedError: result.refusedError }
     } catch (err) {
       return {
         transientError: err instanceof Error ? err.message : 'خطا در ارسال فرم'
@@ -734,28 +730,14 @@ class SyncManager {
   // The queue
   // ---------------------------------------------------------------------------------------------
 
+  /** What the header shows, in one read: see `localWork.ts`. */
+  async getOwnWorkCounts(): Promise<OwnWorkCounts> {
+    return countOwnWork(await getAuthSession(), await getSessionUserId())
+  }
+
+  /** This operator's work the next pass will send. */
   async getPendingCount(): Promise<number> {
-    const session = await getAuthSession()
-    const canSyncFaultReports = session
-      ? hasPermission(session, PERM_NFC_FAULT_REPORT)
-      : false
-    const canSyncFormFinals = session ? hasPermission(session, PERM_FORMS_SUBMIT) : false
-    const canSendExcuses = session ? hasPermission(session, PERM_ROUND_EXCUSE) : false
-    const sessionUserId = await getSessionUserId()
-    const [logSheets, faultReports, formFinals, attachments, excuses] = await Promise.all([
-      this.getPendingLogSheets(),
-      canSyncFaultReports ? this.getPendingFaultReports() : Promise.resolve([]),
-      // Final submits only — draft upserts are progress-like and stay out of the badge.
-      canSyncFormFinals ? getPendingFormFinals(sessionUserId) : Promise.resolve([]),
-      // Counted too: the badge means "work not yet on the server", and a submitted sheet
-      // whose photos are still queued is exactly that. Only uploadable rows count — an
-      // attachment whose sheet has not synced yet is represented by that sheet instead, and
-      // one belonging to another operator's work on this shared tablet is not this user's to
-      // deliver, so counting it would show a badge that never drains.
-      getOwnPendingAttachments(),
-      canSendExcuses ? getOwnPendingExcuses() : Promise.resolve([]),
-    ])
-    return logSheets.length + faultReports.length + formFinals.length + attachments.length + excuses.length
+    return (await this.getOwnWorkCounts()).waiting
   }
 
   /**
@@ -763,62 +745,7 @@ class SyncManager {
    * without its own number the header read «همگام‌سازی شد» over a filing nobody had received.
    */
   async getRefusedCount(): Promise<number> {
-    const userId = await getSessionUserId()
-    if (!userId) return 0
-    const [submitted, forms] = await Promise.all([getLogSheetsByStatus('submitted'), getRefusedForms(userId)])
-    const now = serverNow()
-    return forms.length +
-      submitted.filter(sheet => resolveLocalWorkOwner(sheet) === userId && isUndeliveredRound(sheet, now)).length
-  }
-
-  private async getPendingLogSheets(): Promise<LogSheet[]> {
-    const userId = await getSessionUserId()
-    const live = await this.getPendingLiveLogSheets(userId)
-    const archived = await this.getPendingArchivedLogSheets(userId, live)
-    return [...live, ...archived]
-  }
-
-  private async getPendingLiveLogSheets(userId: string | null): Promise<LogSheet[]> {
-    return db.transaction('rw', db.logSheets, async () => {
-      // Only `submitted` rows can be queued (`isLogSheetOutboundOwnedByUser`), so only those are
-      // read — through the status index, on every tick and every badge refresh (issue P-08).
-      const submitted = await getLogSheetsByStatus('submitted')
-      // No deadline filter any more (issue P-02). A completion finished after its deadline goes out
-      // once like any other; the server answers EXPIRED and — from backend V25 — keeps it, and the
-      // row then leaves this queue as `failed` (`isLogSheetOutboundOwnedByUser` never takes a failed
-      // row back). An on-time completion the scheduler expired meanwhile is accepted by the server
-      // on its `completedAt`, as it always was.
-      const pending = submitted.filter(ls => isLogSheetOutboundOwnedByUser(ls, userId) && ls.serverId)
-      // Issue P-07: a queued completion must carry ONE idempotency key for every attempt. The fill
-      // page stamps it at completion, but a row without one used to get a fresh key per pass from
-      // `toBatchPayload`'s fallback — so the server's replay check could never match, and a retry
-      // after a lost response to a refused round was kept as a second void row. Persisted here,
-      // before the first send, so every retry carries the same key.
-      for (const ls of pending) {
-        if (ls.clientActionId) continue
-        const clientActionId = uuidv4()
-        await updateLogSheet(ls.localId, { clientActionId })
-        ls.clientActionId = clientActionId
-      }
-      return pending
-    })
-  }
-
-  /**
-   * Completions this user made that were archived when someone else took the sheet over
-   * on this device. They are no longer reachable from `logSheets`, but the server still
-   * has to see them — otherwise the work vanishes with no void record. A live row for the
-   * same sheet always wins, so nothing is ever submitted twice.
-   */
-  private async getPendingArchivedLogSheets(
-    userId: string | null,
-    live: LogSheet[]
-  ): Promise<LogSheet[]> {
-    if (!userId) return []
-    const archived = await getArchivedSubmissionsPendingServerOutcome(userId)
-    if (archived.length === 0) return []
-    const liveServerIds = new Set(live.map(ls => toIdString(ls.serverId!)))
-    return archived.filter(a => !liveServerIds.has(toIdString(a.serverId!)))
+    return (await this.getOwnWorkCounts()).refused
   }
 
   /**

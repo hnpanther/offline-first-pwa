@@ -30,6 +30,7 @@ import {
 } from '@/services/sync/mergeLogSheetBundle'
 import {
   alignLocalWorkflowWithServer,
+  isQueuedCompletion,
   shouldPreserveLocalFormData,
   shouldArchiveBeforeServerOverwrite,
   revivalUpdatesAfterReassign,
@@ -106,7 +107,7 @@ export async function applyLogSheetBundle(
   // doing so silently discards the operator's completed work with no error and no void
   // record, since the batch-submit endpoint never gets a chance to see it. Leave it exactly
   // as the operator left it; the outbound sync queue resolves it on its own.
-  if (existing && existing.status === 'submitted' && existing.syncStatus === 'pending') {
+  if (existing && isQueuedCompletion(existing)) {
     return existing
   }
   // Read from the server before this page delivered the round: it shows the round as it was
@@ -190,16 +191,21 @@ export async function applyLogSheetBundle(
   // from the row as it stands inside the write's transaction (see below).
   const valuesFrom = (row: LogSheet | undefined) =>
     mergeValuesFromRow(row, bundle, serverSheet, bundleSheetFields, sessionUserId, workflow)
-  const { entries, sheetFormPatch, signaturePatch } = valuesFrom(existing)
 
   if (existing) {
     if (workflow === 'reset-draft') {
-      await archiveLocalWorkBeforeClear(existing)
-      await resetLogSheetToOpenDraft(existing.localId, { clearEntryFormData: true })
-      const reset = await getLogSheetByServerId(serverId)
-      if (reset) {
-        await updateLogSheet(reset.localId, {
-          ...serverSheetMetadataPatch(serverSheet, reset),
+      // Read, archived and cleared as one step, from the row as it stands now. Read earlier, a
+      // save or a final submit landing in between was archived in its old state and then emptied
+      // (issue S-24).
+      const reset = await db.transaction('rw', db.logSheets, db.logSheetUserArchives, async () => {
+        const current = await getLogSheetByServerId(serverId)
+        if (!current || alignLocalWorkflowWithServer(current, serverSheet) !== 'reset-draft') return null
+        await archiveLocalWorkBeforeClear(current)
+        await resetLogSheetToOpenDraft(current.localId, { clearEntryFormData: true })
+        const cleared = (await getLogSheetByServerId(serverId)) ?? current
+        const { entries, sheetFormPatch, signaturePatch } = valuesFrom(current)
+        await updateLogSheet(cleared.localId, {
+          ...serverSheetMetadataPatch(serverSheet, cleared),
           entries,
           ...fieldDefinitionsPatch,
           ...fieldOverridesPatch,
@@ -216,13 +222,16 @@ export async function applyLogSheetBundle(
           localOwnerUserId: undefined,
           ...(scopeDisplayLabel ? { scopeDisplayLabel } : {})
         })
-        const updated = await getLogSheetByServerId(serverId)
-        if (updated) return updated
-      }
+        return (await getLogSheetByServerId(serverId)) ?? cleared
+      })
+      if (reset) return reset
+      // The operator finished or saved the round meanwhile, so it is no longer one to clear.
+      // Decided again from the start, on what the device holds now.
+      return applyLogSheetBundle(bundle, options)
     } else if (workflow === 'mark-synced') {
       return db.transaction('rw', db.logSheets, db.logSheetUserArchives, async () => {
         const current = await getLogSheetByServerId(serverId)
-        if (!current || (current.status === 'submitted' && current.syncStatus === 'pending')) return current ?? existing
+        if (!current || isQueuedCompletion(current)) return current ?? existing
         const { entries, sheetFormPatch, signaturePatch } = valuesFrom(current)
         if (current?.evidenceOnly) return current
         if (current?.status === 'draft' && shouldPreserveLocalFormData(current, serverSheet, sessionUserId)
@@ -289,6 +298,8 @@ export async function applyLogSheetBundle(
     // inside the write's own transaction — the save is either before it, and seen, or after
     // it, and untouched.
     await updateLogSheetFrom(existing.localId, current => {
+      // Finished by the operator while this bundle was on its way.
+      if (isQueuedCompletion(current)) return {}
       const values = valuesFrom(current)
       return {
         ...serverSheetMetadataPatch(serverSheet, current),
@@ -311,6 +322,7 @@ export async function applyLogSheetBundle(
     return existing
   }
 
+  const { entries, sheetFormPatch, signaturePatch } = valuesFrom(undefined)
   const fallbackOperatorName = await currentUserDisplayName()
   const now = Date.now()
   const localId = serverSheet.localId ?? uuidv4()
@@ -489,7 +501,8 @@ export async function ensureLocalLogSheet(
 
   const existing = await getLogSheetByServerId(serverId)
   if (existing) {
-    await updateLogSheet(existing.localId, serverSheetMetadataPatch(serverSheet, existing))
+    await updateLogSheetFrom(existing.localId, current =>
+      isQueuedCompletion(current) ? {} : serverSheetMetadataPatch(serverSheet, current))
     const updated = await getLogSheetByServerId(serverId)
     if (updated) return updated
     return existing
@@ -578,7 +591,8 @@ async function mergeAssignedBundle(bundle: LogSheetBundleDto, now: number, readM
   await applyLogSheetBundle(bundle, { readMark })
 
   const local = await getLogSheetByServerId(serverId)
-  if (!local) return
+  // The merge above left a queued completion as it was; so does this half (issue S-24).
+  if (!local || isQueuedCompletion(local)) return
 
   const dueAt = bundle.sheet.dueAt ?? local.dueAt
   const serverStatus = bundle.sheet.status ?? local.serverStatus

@@ -137,6 +137,22 @@ function isUnsentFile(file: LocalAttachment): boolean {
   return file.syncStatus !== 'synced' && !file.pendingDelete
 }
 
+/**
+ * A deletion the operator made that the server has not been told of, and would still act on: the
+ * round or filing is not finished. Forgotten here, the file stays on the server and keeps its place
+ * in the field, and the next photo is refused for a full field (issue S-27). Once the work is
+ * delivered the server's copy is evidence and stays, so there is nothing left to tell.
+ */
+function isUnsentDeletion(
+  file: LocalAttachment,
+  sheet: LogSheet | undefined,
+  form: LocalFormSubmission | undefined
+): boolean {
+  if (!file.pendingDelete) return false
+  if (form) return form.status === 'draft' && !form.pendingDiscard && !!file.formSubmissionId
+  return sheet?.status === 'draft' && !!file.logSheetServerId
+}
+
 function roundTitle(sheet: LogSheet): string {
   return [sheet.templateName, sheet.scopeSummary].filter(Boolean).join(' — ')
 }
@@ -150,7 +166,10 @@ function roundMarker(sheet: LogSheet): unknown[] {
 }
 
 function filesMarker(files: LocalAttachment[]): unknown[] {
-  return [files.length, latest(...files.map(file => file.createdAt))]
+  // Deleting a file is work on the round too. Added only when there is one, so that rows without
+  // any keep the marker, and with it the count, they already have.
+  const deletions = files.filter(file => file.pendingDelete).length
+  return [files.length, latest(...files.map(file => file.createdAt)), ...(deletions > 0 ? [deletions] : [])]
 }
 
 interface EditorRow {
@@ -230,7 +249,8 @@ function collectItems(stores: Stores, formTitles: Map<string, string>, now: numb
     items.push({
       key,
       marker: digest([roundMarker(sheet), filesMarker(own), drafts.map(row => [row.key, row.value])]),
-      atRisk: readings || unsent.length > 0 || drafts.length > 0,
+      atRisk: readings || unsent.length > 0 || drafts.length > 0 ||
+        own.some(file => isUnsentDeletion(file, sheet, undefined)),
       openOnServer: isReopenedAfterSync(sheet, now) ||
         (sheet.status === 'draft' && !isLogSheetExpired(sheet, now) && !isLogSheetCancelled(sheet)),
       sending: sheet.syncStatus === 'syncing' || sheet.progressSyncStatus === 'syncing' ||
@@ -285,7 +305,8 @@ function collectItems(stores: Stores, formTitles: Map<string, string>, now: numb
         form.locallyEditedAt, form.status, form.submittedAt, form.serverStatus, form.createdByUserId,
         form.createdAt, form.pendingDiscard, filesMarker(own), drafts.map(row => [row.key, row.value])
       ]),
-      atRisk: answers || (!form.pendingDiscard && (unsent.length > 0 || drafts.length > 0)),
+      atRisk: answers || (!form.pendingDiscard && (unsent.length > 0 || drafts.length > 0)) ||
+        own.some(file => isUnsentDeletion(file, undefined, form)),
       openOnServer: form.status === 'draft',
       sending: isFormSending(form) || own.some(file => file.syncStatus === 'syncing'),
       report: {
@@ -305,14 +326,16 @@ function collectItems(stores: Stores, formTitles: Map<string, string>, now: numb
     items.push({
       key: `file:${file.id}`,
       marker: digest([file.createdAt]),
-      atRisk: isUnsentFile(file),
+      atRisk: isUnsentFile(file) || isUnsentDeletion(file,
+        file.logSheetLocalId ? sheetsById.get(file.logSheetLocalId) : undefined,
+        file.formSubmissionLocalId ? formsById.get(file.formSubmissionLocalId) : undefined),
       openOnServer: false,
       sending: file.syncStatus === 'syncing',
       report: {
         kind: 'FILE',
         logSheetId: numericId(file.logSheetServerId),
         formSubmissionId: numericId(file.formSubmissionId),
-        fileCount: 1,
+        fileCount: isUnsentFile(file) ? 1 : 0,
         ownerUserId: numericId(file.createdByUserId),
         lastActivityAt: asServerTime(file.createdAt)
       },

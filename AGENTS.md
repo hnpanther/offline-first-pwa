@@ -134,8 +134,8 @@ There is **no** `pullMasterData` / full plant dump in the current design. Do not
   `409` on every sync pass for the rest of the round.<br><br>
   This is safe only because the server's `DELETE` is idempotent (`204` for an id it has never
   seen) and `drainPendingDeletes` treats `404`/`204` as the desired end state. Anything else there
-  leaves the row queued and **stops the pass**, so one undeliverable deletion wedges every
-  deletion behind it. Regression tests: `attachmentDelete.test.ts`.
+  leaves the row queued. Since S-31 the deletions behind it still go; only a dead connection or an
+  ended session stops the pass. Regression tests: `attachmentDelete.test.ts`, `formMediaOrder.test.ts`.
 
 ### Captured media
 
@@ -1938,3 +1938,25 @@ refused a question the operator was looking at the answer of, and without the re
 
 Keep its id and send it with the next one (`unansweredDraftIds`). Without it, one dropped connection during a draft save made
 the operator's own next save a conflict with themself.
+
+### A queued completion belongs to the submit queue alone (issue S-24, 2026-12-26)
+
+Every path that writes a round from a server answer checks `isQueuedCompletion` **inside its transaction**, on the row as it is
+then. The merge after the bundle did not, and it gave a finished, unsent round to the new assignee: nobody's queue sent it any
+more. Ownership of outbound work is `ownerUserId` only, never the assignee the server names now.
+
+### A status has one meaning, and a new lane does not get its own list (issues S-25, SA-04, 2026-12-26)
+
+Ask `failureClassifier.ts`. A `catch` that names a few statuses and lets the rest fall through turns a refusal into a silent retry
+every thirty seconds. Decide in every lane what `forbidden`, `missing` and `conflict` do, and test one of them.
+
+### One item never ends the pass for the others (issue S-31, 2026-12-26)
+
+Leave the loop only when `stopsThePass(err)` says so. A 500 may belong to one form alone and repeat for ever: a `break` there
+kept every later form on the tablet, with nothing on the screen. Test each lane with a bad item **followed by a good one**.
+
+### A new kind of local work is added to `localWork.ts` (issue SA-01, 2026-12-26)
+
+The queue may be right and the header still say «همگام‌سازی شد». The list there also carries the permission, so work that waits
+for one the user has lost is shown as blocked and not as nothing. Ask as well whether the two purges
+(`holdsUndeliveredWork`, `dataAgeCeiling.ts`) and the pre-wipe inventory know it.

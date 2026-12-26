@@ -1,5 +1,6 @@
 import { deleteRemoteAttachment, uploadAttachment } from '@/services/api'
 import { ApiError } from '@/services/api/client'
+import { classifyDeliveryFailure, stopsThePass } from '@/services/sync/failureClassifier'
 import {
   attachmentIdsOf,
   deleteAttachment,
@@ -55,8 +56,8 @@ export interface AttachmentSyncResult {
  * 4xx here means the server examined the request and refused it: the field is not an
  * attachment field, the type is not accepted, the sheet is gone. Re-sending identical bytes
  * gets an identical refusal. 401 is excluded because that is a session problem, not a payload
- * problem — the unauthorized handler deals with it and the file stays retryable. 408 likewise
- * describes the connection, not the file.
+ * problem — the unauthorized handler deals with it and the file stays retryable. 408, 425 and 429
+ * likewise describe the connection, not the file.
  *
  * **409 is excluded too, and that one was learned the hard way.** The server answers 409 for a
  * refusal about *state* rather than payload — today that is "this field already holds its
@@ -70,16 +71,25 @@ export interface AttachmentSyncResult {
  * refused file on every pass for the rest of the tablet's life.
  */
 function isPermanentFailure(err: unknown): boolean {
-  if (!(err instanceof ApiError)) return false
-  if (err.status === 401 || err.status === 408 || err.status === 409) return false
-  // 403 joins them, and for the same reason. On a shared tablet it means "the operator signed in
-  // right now may not touch this sheet" — a fact about who is holding the device, not about the
-  // file, and one that stops being true when the owner signs back in. Parking those is how a
-  // whole round's photographs were lost when a colleague picked the tablet up: the queue never
-  // offered them again. The owner filter below should make this unreachable; it stays because
-  // being wrong in this direction costs retries, and being wrong the other way costs evidence.
-  if (err.status === 403) return false
-  return err.status >= 400 && err.status < 500
+  switch (classifyDeliveryFailure(err)) {
+    case 'payload':
+    case 'too-large':
+    case 'missing':
+    case 'refused':
+      return true
+    // `forbidden` is retryable for the same reason as `conflict`. On a shared tablet it means "the
+    // operator signed in right now may not touch this sheet" — a fact about who is holding the
+    // device, not about the file, and one that stops being true when the owner signs back in.
+    // Parking those is how a whole round's photographs were lost when a colleague picked the tablet
+    // up: the queue never offered them again. The owner filter below should make this unreachable;
+    // it stays because being wrong in this direction costs retries, and being wrong the other way
+    // costs evidence.
+    //
+    // `unreachable` includes 425 and 429: a limit reached while a full tablet empties itself says
+    // nothing about the file, and used to park it for good.
+    default:
+      return false
+  }
 }
 
 /**
@@ -167,9 +177,10 @@ export async function syncPendingFormAttachments(
   signal?: AbortSignal
 ): Promise<'ok' | 'aborted'> {
   const userId = await getSessionUserId()
-  await drainPendingDeletes(userId, signal, formSubmissionLocalId)
+  // A removal the server refuses does not hold the filing back: its answers no longer name the file,
+  // and once it is delivered the row is dropped here and the server keeps its copy (issue S-31).
+  if ((await drainPendingDeletes(userId, signal, formSubmissionLocalId)).stopped) return 'aborted'
   const rows = await db.attachments.where('formSubmissionLocalId').equals(formSubmissionLocalId).toArray()
-  if (rows.some(row => row.pendingDelete)) return 'aborted'
   const pending = rows.filter(
     r =>
       r.blob != null &&
@@ -193,7 +204,7 @@ export async function syncPendingAttachments(signal?: AbortSignal): Promise<Atta
   // Deletions first, and deliberately so: each one frees a slot against the server's per-field
   // ceiling, so a capture that replaced a deleted file is accepted on this same pass instead of
   // being refused and having to wait for the next one.
-  const deleted = await drainPendingDeletes(userId, signal)
+  const { removed: deleted } = await drainPendingDeletes(userId, signal)
 
   const pending = await ownWork(await getPendingAttachments(), userId)
   let uploaded = 0
@@ -240,14 +251,18 @@ async function drainPendingDeletes(
   userId: string | null,
   signal?: AbortSignal,
   formLocalId?: string
-): Promise<number> {
+): Promise<{ removed: number; stopped: boolean }> {
   const rows = formLocalId
     ? (await db.attachments.where('formSubmissionLocalId').equals(formLocalId).toArray()).filter(r => r.pendingDelete)
     : await getPendingAttachmentDeletes()
   let removed = 0
+  let stopped = false
 
   for (const row of rows) {
-    if (signal?.aborted) break
+    if (signal?.aborted) {
+      stopped = true
+      break
+    }
 
     // Form-owned: only DRAFT submissions accept deletes on the server. A local final keeps
     // evidence (mirror submitted log sheets) — drop the local row, leave the server copy.
@@ -279,8 +294,10 @@ async function drainPendingDeletes(
           removed++
           continue
         }
-        if (err instanceof ApiError && err.status === 0) break
-        break
+        if (stopsThePass(err)) {
+          stopped = true
+          break
+        }
       }
       continue
     }
@@ -313,8 +330,9 @@ async function drainPendingDeletes(
         removed++
         continue
       }
-      if (err instanceof ApiError && err.status === 0) {
+      if (stopsThePass(err)) {
         // Offline. The row stays marked and the next pass tries again.
+        stopped = true
         break
       }
       if (err instanceof ApiError && err.status === 409) {
@@ -333,12 +351,12 @@ async function drainPendingDeletes(
         continue
       }
       // Anything else (403, a 5xx): leave it queued rather than dropping the row, or the
-      // deletion would be forgotten and the slot stay consumed with nothing left to retry.
-      break
+      // deletion would be forgotten and the slot stay consumed with nothing left to retry. The
+      // others go on: one refused removal used to stop every removal behind it.
     }
   }
 
-  return removed
+  return { removed, stopped }
 }
 
 type UploadOutcome = 'uploaded' | 'failed' | 'aborted'

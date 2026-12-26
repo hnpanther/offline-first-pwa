@@ -9,6 +9,16 @@ import {
 import { isOwnershipReassignError, SYNC_OUTCOME_MESSAGES } from '@/utils/logSheetStatus'
 import { serverNow } from '@/services/clock/serverClock'
 
+/**
+ * A completed round the server has not answered yet. Until it does, nothing read from the server
+ * may change it: not its readings, not its state and not whose it is. Its owner and its assignee
+ * are what the outbound queue sends it by, so changing one of them alone leaves a completion that
+ * nobody on this tablet can deliver (issue S-24).
+ */
+export function isQueuedCompletion(sheet: Pick<LogSheet, 'status' | 'syncStatus'>): boolean {
+  return sheet.status === 'submitted' && (sheet.syncStatus === 'pending' || sheet.syncStatus === 'syncing')
+}
+
 /** Drop stale local completion when the server still has the sheet open. */
 export function alignLocalWorkflowWithServer(
   existing: LogSheet,
@@ -21,7 +31,7 @@ export function alignLocalWorkflowWithServer(
   // that actually contacts the submit endpoint and can record a server-side void on
   // conflict. Resolving it via a bundle refresh instead would silently discard the
   // operator's completed work with no error and no void record.
-  if (existing.status === 'submitted' && existing.syncStatus === 'pending') {
+  if (isQueuedCompletion(existing)) {
     return null
   }
 

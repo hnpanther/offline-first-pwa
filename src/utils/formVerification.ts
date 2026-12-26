@@ -243,3 +243,9 @@ export function formFilingGate(
   return { panelOnly, mayStart: true, mayFinalSubmit: true, reason: null }
 }
 
+/** Where a stage's asset field searches; the server applies the limit, this only says it. */
+export function stageAssetHint(field: Pick<StageFieldDto, 'unitAssetsOnly'>): string {
+  return field.unitAssetsOnly
+    ? 'جستجو فقط میان تجهیزات واحد صادرکنندهٔ فرم و زیرواحدهایش، با اتصال به سرور.'
+    : 'جستجوی تجهیز در کل کارخانه، با اتصال به سرور.'
+}

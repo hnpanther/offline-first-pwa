@@ -139,6 +139,10 @@ order being carried out (`wiping`) or awaiting its signed confirmation (`confirm
 confirmation (one store, one schema version, as before — a second row is not a schema change). The
 app stores nothing else in either storage area.
 
+The Settings page changes only the device's own three values (server address, sync interval,
+orientation) on the row as it is stored at that moment (`withDeviceSettings`, issue S-29); a page left open can no longer write
+an older server value back.
+
 `settings` never syncs. Some of it is device-specific by nature (screen orientation depends on
 how *that* tablet is mounted), and a shared account must not drag one device's choice onto
 another.

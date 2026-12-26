@@ -3,12 +3,13 @@ import {
   type RoundExcuseItem,
   type RoundExcuseResult
 } from '@/services/api'
+import { db } from '@/services/storage/db'
 import { getAllLogSheets, updateLogSheetFrom } from '@/services/storage'
 import { getSessionUserId } from '@/services/auth/sessionContext'
 import { localWorkVersion } from '@/services/storage/localWorkVersion'
 import { payloadBytes, submitInChunks } from '@/services/sync/submitChunks'
 import { noteExcuseDelivered } from '@/services/sync/deliveryOrder'
-import { hasPendingExcuse } from '@/utils/roundExcuse'
+import { hasPendingExcuse, hasRefusedExcuse } from '@/utils/roundExcuse'
 import type { LogSheet } from '@/types'
 
 /**
@@ -21,21 +22,51 @@ import type { LogSheet } from '@/types'
  * Every attempt carries the same `clientActionId`; the server answers a repeat with DUPLICATE.
  */
 
-/**
- * The local-work counter at the last look that found nothing to send. Until something is written
- * the answer is the same, and looking means reading every round on the tablet (issue P-08).
- */
-let emptyAtVersion: number | null = null
+/** Where a reason is, without the round that carries it. */
+interface ExcuseHolder {
+  localId: string
+  userId: string
+}
 
-/** This user's rounds with a reason still to deliver. A colleague's waits for them to sign in. */
-export async function getOwnPendingExcuses(): Promise<LogSheet[]> {
+/**
+ * The rounds on this device that carry a reason not dealt with, whoever gave it, as of one value of
+ * the local-work counter. Finding them means reading every round on the tablet (issue P-08), so it
+ * is done once per change. It used to be remembered only when there was nothing at all, so one
+ * colleague's waiting reason brought the full read back on every tick of a shared tablet (issue S-30).
+ */
+let holdersAt: { version: number; holders: ExcuseHolder[] } | null = null
+
+const isUnsettled = (sheet: LogSheet) => hasPendingExcuse(sheet) || hasRefusedExcuse(sheet)
+
+async function excuseHolders(): Promise<ExcuseHolder[]> {
+  // Read before the rounds: a write during the read moves it, and the next call looks again.
   const version = localWorkVersion()
-  if (emptyAtVersion === version) return []
-  const pending = (await getAllLogSheets()).filter(hasPendingExcuse)
-  emptyAtVersion = pending.length === 0 ? version : null
-  if (pending.length === 0) return []
+  if (holdersAt?.version === version) return holdersAt.holders
+  const holders = (await getAllLogSheets())
+    .filter(sheet => !!sheet.serverId && isUnsettled(sheet))
+    .map(sheet => ({ localId: sheet.localId, userId: sheet.excuseRequest!.userId }))
+  holdersAt = { version, holders }
+  return holders
+}
+
+/** The signed-in operator's rounds with a reason in this state. A colleague's waits for them. */
+async function ownExcuses(matches: (sheet: LogSheet) => boolean): Promise<LogSheet[]> {
   const userId = await getSessionUserId()
-  return pending.filter(sheet => !!sheet.serverId && !!userId && sheet.excuseRequest?.userId === userId)
+  if (!userId) return []
+  const own = (await excuseHolders()).filter(holder => holder.userId === userId)
+  if (own.length === 0) return []
+  const rounds = await db.logSheets.where('localId').anyOf(own.map(holder => holder.localId)).toArray()
+  return rounds.filter(sheet => !!sheet.serverId && matches(sheet) && sheet.excuseRequest?.userId === userId)
+}
+
+/** This user's rounds with a reason still to deliver. */
+export function getOwnPendingExcuses(): Promise<LogSheet[]> {
+  return ownExcuses(hasPendingExcuse)
+}
+
+/** This user's rounds whose reason the server refused. */
+export function getOwnRefusedExcuses(): Promise<LogSheet[]> {
+  return ownExcuses(hasRefusedExcuse)
 }
 
 function toItem(sheet: LogSheet): RoundExcuseItem {
