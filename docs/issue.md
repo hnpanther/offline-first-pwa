@@ -1701,3 +1701,88 @@ A code-verified assessment of the PWA and Capacitor Android APK against **OWASP 
 | **MASVS-AUTH (Session & offline policy)** | Good (one regression) | Origin change stops sync and clears the session before saving (`applyServerUrlChange`); offline-session ceiling locks stale sessions without deleting queued work (V28); session-generation guards prevent stale in-flight pulls from leaking across user switches (`R-28`). | **[S-29](#s-29)**: `SettingsPage.onSubmit` omits `offlineSessionLimit` from the preserved `stored` fields, letting a stale Settings form silently overwrite or disable the offline-session lock policy. |
 | **MASVS-PLATFORM (WebView, IPC, NFC bridge)** | Strong | `MainActivity` is `singleTask`; `FileProvider` is `exported="false"`; [NfcPlugin.java](../android/app/src/main/java/com/hnp/mfdcs/NfcPlugin.java) uses `enableReaderMode` (preventing intent hijacking / tag re-dispatch to external apps) and normalizes only well-known NDEF text/URI payloads before handing raw bytes to TypeScript; `debuggable` is off in shipping APK builds. | Hardware permissions are optional (`required="false"`), keeping attack surface minimal. |
 | **MASVS-RESILIENCE / OWASP A06 & A08** | Moderate | Workbox precaches only bundled local assets (`pdfjs`, `zxing_reader.wasm`, fonts) — zero external CDN calls. | APK is still signed with the `debug` keystore (`docs/apk.md §3`); no SRI attributes on nginx-served `dist/index.html` (`roadmap.md §1`); build-toolchain `npm audit` advisories (`roadmap.md §5`). |
+
+---
+
+## December 26 review (V81, V82 and follow-up)
+
+A read-only code audit of commits `ab87102`, `0a4e184`, and `a9785d5` (PWA) plus `5755cc5`,
+`4d020b5`, and `9b31dc0` (backend), verifying the December 25 fixes (`S-24`–`S-31`, `SA-01`,
+`SA-04`, `A-05`) and auditing the newly added **V81 tablet clock warning/evidence** and **V82
+one-time sign-in code (OTP)** flow. Nothing here has been fixed yet; no tests or builds were
+executed in this pass.
+
+The server half is R-61 to R-64 in the
+[backend register](../../backend-offline-first/docs/issue.md#december-26-review-v81-v82-and-follow-up).
+
+### Summary (ordered by priority)
+
+| Priority | Id | Category | Severity | Fix Risk | Est. Effort | Title | Status |
+|---|---|---|---|---|---|---|---|
+| **P1** | [S-32](#s-32) | **Security** | Medium | **Very Low** | <0.25 d | `LoginPage` hides the login form when entering `SignInCodeForm` without clearing `password`, leaving the previous user's plaintext password pre-filled on a shared tablet | Open |
+| **P2** | [S-33](#s-33) | **Data Loss / Sync** | Low–Medium | **Very Low** | <0.25 d | `attachmentSync.ts` `uploadOne` checks only `err.status === 0` instead of `stopsThePass(err)`, hammering the server and marking media `failed` on `401`/`408`/`429`/`502`/`503`/`504` | Open |
+| **P2** | [S-34](#s-34) | **Security** | Low | **Very Low** | <0.25 d | Non-Docker nginx deployment guide (`docs/deployment.md`) omits `location ^~ /api/auth/otp` rate-limiting added in Docker's `default.conf.template` | Open |
+
+### Classification by category (both repositories — December 26 follow-up)
+
+| Category | PWA / APK items | Backend items | Highest priority | Overall fix risk |
+|---|---|---|---|---|
+| **Security** | [S-32](#s-32) (P1, Very Low), [S-34](#s-34) (P2, Very Low) | [R-61](../../backend-offline-first/docs/issue.md#r-61) (P2, Very Low), [R-62](../../backend-offline-first/docs/issue.md#r-62) (P2, Very Low), [R-63](../../backend-offline-first/docs/issue.md#r-63) (P2, Very Low) | **P1** | **Very Low** (localized fixes + nginx doc parity) |
+| **Data Loss / Sync** | [S-33](#s-33) (P2, Very Low) | [R-64](../../backend-offline-first/docs/issue.md#r-64) (P2, Very Low) | **P2** | **Very Low** (reuses existing `stopsThePass` helper) |
+
+### Effort and risk summary (PWA / APK half)
+
+- **All December 26 follow-up items (`S-32`–`S-34`):** **~0.25–0.5 working day**, **Very Low risk** (combined with backend `R-61`–`R-64`: **~0.5–1 working day total**).
+- **Previously recorded items intentionally still open:** APK system-CA pinning ([S-26](#s-26), requires rebuild and live tablet TLS verification against `@raw/plant_ca`), opportunistic file splits ([SA-02](#sa-02)), and deferred `logSheetEntries` Dexie store migration ([SA-03](#sa-03)).
+
+---
+
+### S-32
+
+**Category: Security (Shared tablet credential hygiene · OWASP A07 / MASVS-AUTH) · Priority: P1 · Severity: Medium · Fix Risk: Very Low (clears `password` in React Hook Form while keeping `username`) · Est. Effort: <0.25 d — `LoginPage` leaves the previous operator's plaintext password inside the hidden form when moving to the one-time code step.**
+
+*Where.* [LoginPage.tsx](../src/pages/LoginPage.tsx) (`:147–149` `useForm`, `:168–175` `onSubmit`, `:285–345` `SignInCodeForm` + hidden login `<form>`).
+
+*What.* When `signIn` returns `result.codeRequired` (HTTP `202 OTP_REQUIRED`), `LoginPage` sets `awaitedCode` and hides the username/password form with `sx={{ display: awaitedCode ? 'none' : 'flex' }}` (comment: *"Kept mounted, so going back from the code finds the name still typed"*). Because `password` is never cleared, the plaintext password remains stored in React Hook Form state and in the hidden `<input type="password">` element.
+
+*Why it matters.* On a shared plant tablet, if Operator A enters their password, reaches the OTP screen, and either taps «بازگشت» ("Back") or walks away and Operator B picks up the tablet (tapping «بازگشت» or arriving back after `OTP_ENDED`), Operator A's plaintext password is still pre-filled in the form — allowing Operator B to submit Operator A's credentials with a single tap (triggering OTP requests as Operator A) or inspect the field value.
+
+*Fix.* Destructure `setValue` (or `resetField`) from `useForm<LoginForm>()` and clear only the password field (`setValue('password', '')`) immediately when `result.codeRequired` is received and inside `SignInCodeForm`'s `onBack` callback, preserving `username` as intended.
+
+*Verify.* Component/unit test on `LoginPage` simulating a `codeRequired` response followed by clicking «بازگشت» (and `codeEnded`), asserting `username` is preserved while `password` is empty (`''`).
+
+---
+
+### S-33
+
+**Category: Data Loss / Sync (Transient outage handling / Queue reliability) · Priority: P2 · Severity: Low–Medium · Fix Risk: Very Low (replaces `status === 0` with existing `stopsThePass(err)`) · Est. Effort: <0.25 d — `attachmentSync.ts` `uploadOne` checks only `err.status === 0` instead of `stopsThePass(err)`.**
+
+*Where.*
+- [attachmentSync.ts](../src/services/sync/attachmentSync.ts) — `uploadOne` (`:424–445`), compared with `drainPendingDeletes` (`:310`, `:344`).
+- [failureClassifier.ts](../src/services/sync/failureClassifier.ts) (`:81–84` `stopsThePass`).
+
+*What.* After `SA-04` and `S-31` introduced `failureClassifier.ts`, `drainPendingDeletes` and `formSubmitSync` were updated to abort the current pass via `stopsThePass(err)` (covering `0`, `401`, `408`, `425`, `429`, `502`, `503`, `504`). However, `uploadOne` still checks only `if (err instanceof ApiError && err.status === 0) return 'aborted'`. When an upload receives `502`/`503`/`504` (server restart or S3 outage), `401` (session expired mid-pass), `408` (timeout), or `429` (rate limit), `uploadOne` calls `markAttachmentFailed(attachment.id, message, false, err.status)` and returns `'failed'`, so `syncPendingAttachments` and `syncPendingFormAttachments` continue uploading every remaining queued photo/video (potentially dozens of 5–20 MB files) into the failing server instead of stopping the pass.
+
+*Why it matters.* Wastes plant Wi-Fi bandwidth and battery during server restarts or brief storage outages, floods the server/proxy with doomed uploads, and stamps every queued attachment with a transient error message instead of leaving them cleanly queued for the next pass.
+
+*Fix.* Replace `if (err instanceof ApiError && err.status === 0)` in `uploadOne` with `if (stopsThePass(err)) return 'aborted'`. Leave genuine per-file `500` (`server-fault`) and non-permanent `403`/`409` on the existing `markAttachmentFailed(..., false, status)` path so one bad file does not block healthy files behind it (`S-31`).
+
+*Verify.* Unit test in `attachmentSync` tests mocking `uploadAttachment` with `ApiError(503)` and `ApiError(401)` across two queued files, asserting the second file is not attempted and the first file is not marked `failed`.
+
+---
+
+### S-34
+
+**Category: Security / Operations (Rate limiting parity · OWASP A07) · Priority: P2 · Severity: Low · Fix Risk: Very Low (documentation update for systemd/WinSW nginx configs) · Est. Effort: <0.25 d — Non-Docker nginx deployment guide omits `location ^~ /api/auth/otp` rate-limiting.**
+
+*Where.*
+- [default.conf.template](../docker/nginx/templates/default.conf.template) (`:186–192`).
+- [deployment.md](deployment.md) (systemd / WinSW nginx configuration example).
+
+*What.* Commit `a9785d5` added `location ^~ /api/auth/otp` under `limit_req zone=pwa_auth` in the Docker nginx template (`default.conf.template`), and backend `docs/deployment.md` notes that installations with custom nginx configs should add the two OTP paths beside `/api/auth/login`. However, the standalone nginx configuration snippet in `offline-first-pwa/docs/deployment.md` does not yet include the `/api/auth/otp` `limit_req` block.
+
+*Why it matters.* Native systemd/WinSW installations configured by copying `docs/deployment.md` leave `/api/auth/otp` and `/api/auth/otp/resend` outside nginx's per-IP auth rate limit (still protected by 192-bit `challengeId` and per-user `MAX_PER_HOUR`, but without proxy-level flood protection).
+
+*Fix.* Add the `location ^~ /api/auth/otp` rate-limited proxy block (matching `default.conf.template`) to the nginx configuration reference in `docs/deployment.md`.
+
+*Verify.* Diff `docs/deployment.md` auth location blocks against `docker/nginx/templates/default.conf.template`.
