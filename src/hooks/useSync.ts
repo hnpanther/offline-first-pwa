@@ -78,14 +78,17 @@ export function useSyncManager(): void {
 
     const unsubscribe = syncManager.subscribe(handleEvent)
 
+    // Signed out before the settings were read: nothing may start again behind the login page.
+    let ended = false
     getSettings().then(settings => {
-      syncManager.start(settings.syncIntervalMs)
+      if (!ended) syncManager.start(settings.syncIntervalMs)
     })
 
     refreshCount()
     const countInterval = setInterval(refreshCount, 15_000)
 
     return () => {
+      ended = true
       unsubscribe()
       clearInterval(countInterval)
       syncManager.stop()

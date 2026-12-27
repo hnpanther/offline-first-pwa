@@ -41,7 +41,7 @@ export async function pushPendingFormDrafts(signal?: AbortSignal): Promise<FormD
     const editedAt = fresh.locallyEditedAt
     try {
       const result = await sendFormDraft(fresh, signal)
-      await settleDraft(fresh, result, editedAt)
+      await settleDraft(fresh, result, editedAt, signal)
       if (result.outcome === 'OK') pushed++
       else refused++
     } catch (err) {
@@ -138,7 +138,8 @@ async function pushPendingFormDiscards(userId: string | null, signal?: AbortSign
 async function settleDraft(
   row: LocalFormSubmission,
   result: FormSubmitResult,
-  editedAt: number | undefined
+  editedAt: number | undefined,
+  signal: AbortSignal | undefined
 ): Promise<void> {
   const serverId =
     result.submissionId != null ? String(result.submissionId) : undefined
@@ -149,7 +150,7 @@ async function settleDraft(
     if (result.outcome === 'OK' && serverId) {
       await updateFormSubmission(row.localId, { serverId, serverUpdatedAt: result.updatedAt ?? undefined, pendingDiscard: true, status: 'draft' })
       try {
-        const discarded = await discardFormDraft(serverId, undefined, { expectedUpdatedAt: result.updatedAt ?? undefined, draftClientActionId: row.draftClientActionId })
+        const discarded = await discardFormDraft(serverId, signal, { expectedUpdatedAt: result.updatedAt ?? undefined, draftClientActionId: row.draftClientActionId })
         if (discarded.outcome === 'OK' || discarded.outcome === 'NOT_FOUND') {
           await deleteLocalFormDraft(row.localId)
         } else {

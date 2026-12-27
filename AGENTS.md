@@ -975,12 +975,21 @@ close it — editing a sheet nobody can submit is wasted work.
 `resetLogSheetToOpenDraft` **deletes `clientActionId`**, so the corrected resubmission is a new
 action rather than a replay; the submit path mints a fresh one. It also clears `syncError` and
 `lastSubmitOutcome` so the operator is not fixing fields under a red banner. Entry data and
-`serverId` are kept — they are correcting one field, not repeating the round.
+`serverId` are kept — they are correcting one field, not repeating the round. **So are the
+`locallyEditedAt` markers, unless the round was `synced`** (S-36): cleared, the next bundle replaced
+every reading of a round walked offline with the server's empty one.
 
 The other three outcomes stay supervisor territory, and `SUPERSEDED` / `EXPIRED` / `CANCELLED` /
 `REVOKED` / `REASSIGNED` remain non-recoverable exactly as before.
 
 ## Recently hardened (do not undo)
+
+### Whose work a request carries, and what an archive may replace (S-37, S-39, 2026-12-27)
+A request reads the token when it leaves, not when its pass began. Every lane of `SyncManager`
+therefore takes the pass's `signal` as a parameter; a lane that reads it from the manager, or has
+none, sends a signed-out operator's queue as the next operator's. And `logSheetUserArchives` has one
+row per round and operator, so `archiveLogSheetForUser` merges: a plain `put` drops the readings of
+the first archive when the round is taken a second time.
 
 ### A calculated field is shown, never sent (backend roadmap §64, 2026-12-17)
 `CalculatedFieldPreview` registers nothing with react-hook-form, so no value is ever sent under a

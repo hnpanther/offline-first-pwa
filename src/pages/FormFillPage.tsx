@@ -320,8 +320,18 @@ export function FormFillPage() {
     }
     if (submission) {
       const saved = await saveLocalFormDraft(submission.localId, values, reporterUnitId, recordedAt, saverName, submission)
-      if (saved) { await clearRecovery(); rebaseRecovery(saved); setSubmission(saved) }
-      return saved ?? null
+      if (!saved) return null
+      if (saved.status !== 'draft') {
+        // Finalised elsewhere (a second window) and not delivered yet: nothing was saved, so what
+        // was typed stays in the recovery row.
+        setSubmission(saved)
+        setError('این فرم پیش‌تر ثبت نهایی شده و این تغییر ذخیره نشد. صفحه را دوباره باز کنید.')
+        return null
+      }
+      await clearRecovery()
+      rebaseRecovery(saved)
+      setSubmission(saved)
+      return saved
     }
     if (!definition) return null
     const created = await createLocalFormDraft({

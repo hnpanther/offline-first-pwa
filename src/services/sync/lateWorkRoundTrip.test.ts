@@ -438,3 +438,22 @@ describe('the backlog report', () => {
     expect((await row()).syncStatus).toBe('synced')
   })
 })
+
+// =============================================================================================
+// S-38 — a passing server fault is not an answer about the readings
+// =============================================================================================
+
+describe('late readings the server could not store just now (S-38)', () => {
+  it('are sent again on the next pass, and kept then', async () => {
+    await saveLogSheet(expiredDraft())
+    progressAnswer({ outcome: 'RETRY_LATER', error: 'خطای موقت' })
+    await syncManager.sync()
+    expect((await row()).lateProgressSentMarker).toBeUndefined()
+
+    progressAnswer({ outcome: 'EXPIRED', kept: true, savedAt: NOW })
+    await syncManager.sync()
+
+    expect(pushLogSheetProgressBatch).toHaveBeenCalledTimes(2)
+    expect(computeUndeliveredBacklog([await row()], NOW).count).toBe(0)
+  })
+})

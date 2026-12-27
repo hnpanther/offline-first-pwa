@@ -1178,25 +1178,30 @@ export function LogSheetFillPage() {
       const completedAt = serverNow()
       const clientActionId = logSheet.clientActionId ?? uuidv4()
       const typedAnswers = draftCache.read(QUESTIONS_DRAFT)
-      await updateLogSheet(localId, {
-        ...(typedAnswers
-          ? { sheetFormData: typedAnswers, sheetFormLocallyEditedAt: Math.max(Date.now(), (logSheet.sheetFormLocallyEditedAt ?? 0) + 1) }
-          : {}),
-        // Whatever was said about the round not being done is over; the server ends it as well.
-        excuseRequest: undefined,
-        unfinishedReason: unfinished && { reasonCode: unfinished.reasonCode, comment: unfinished.comment },
-        excuse: unfinished && { ...unfinished, kind: 'UNFINISHED', state: 'REQUESTED', requestedAt: completedAt },
-        status: 'submitted',
-        syncStatus: 'pending',
-        submittedAt: completedAt,
-        completedAt,
-        completionClockOffsetMs: clockOffsetMs(),
-        // Named even when undefined: a round finished again must not keep what its first finish said.
-        completionClockBehindMs: clockBehindMs(),
-        clientActionId,
-        ...(sessionUserId
-          ? { assigneeUserId: sessionUserId, localOwnerUserId: sessionUserId }
-          : {})
+      await updateLogSheetFrom(localId, current => {
+        // The row as it is now: given to somebody else or finished on the panel meanwhile, it holds
+        // their readings, and finishing it here would send them under this operator's name.
+        assertStillEditable(current)
+        return {
+          ...(typedAnswers
+            ? { sheetFormData: typedAnswers, sheetFormLocallyEditedAt: Math.max(Date.now(), (current.sheetFormLocallyEditedAt ?? 0) + 1) }
+            : {}),
+          // Whatever was said about the round not being done is over; the server ends it as well.
+          excuseRequest: undefined,
+          unfinishedReason: unfinished && { reasonCode: unfinished.reasonCode, comment: unfinished.comment },
+          excuse: unfinished && { ...unfinished, kind: 'UNFINISHED', state: 'REQUESTED', requestedAt: completedAt },
+          status: 'submitted',
+          syncStatus: 'pending',
+          submittedAt: completedAt,
+          completedAt,
+          completionClockOffsetMs: clockOffsetMs(),
+          // Named even when undefined: a round finished again must not keep what its first finish said.
+          completionClockBehindMs: clockBehindMs(),
+          clientActionId,
+          ...(sessionUserId
+            ? { assigneeUserId: sessionUserId, localOwnerUserId: sessionUserId }
+            : {})
+        }
       })
       draftCache.forget(QUESTIONS_DRAFT)
       const refreshed = await getLogSheet(localId)

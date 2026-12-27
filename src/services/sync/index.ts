@@ -141,7 +141,14 @@ class SyncManager {
   private syncInFlight: Promise<void> | null = null
   private intervalId: ReturnType<typeof setInterval> | null = null
   private intervalMs = 30_000
-  private abortController: AbortController | null = null
+  /**
+   * Ends every request of the signed-in session (issue S-39). A request takes the token stored when
+   * it leaves, so a pass that outlived its operator would send the rest of their queue under the next
+   * one's name. Each pass keeps the signal it began with.
+   */
+  private session = new AbortController()
+  /** The signal of the pass in flight, to tell one that belongs to an ended session. */
+  private passSignal: AbortSignal | null = null
   /**
    * Progress pushes, one after another. The timer's pass and an immediate request
    * (`pushProgressNow`) both join this lane, so two passes never build payloads from the same
@@ -154,6 +161,7 @@ class SyncManager {
 
   start(intervalMs?: number): void {
     if (intervalMs) this.intervalMs = intervalMs
+    if (this.session.signal.aborted) this.session = new AbortController()
     this.setupOnlineListener()
     this.scheduleInterval()
     void this.sync()
@@ -170,7 +178,7 @@ class SyncManager {
       clearInterval(this.intervalId)
       this.intervalId = null
     }
-    this.abortController?.abort()
+    this.session.abort()
     window.removeEventListener('online', this.handleOnline)
   }
 
@@ -191,16 +199,21 @@ class SyncManager {
 
   async sync(): Promise<void> {
     if (!navigator.onLine) return
-    if (this.syncInFlight) return this.syncInFlight
+    if (this.syncInFlight) {
+      // The pass of a session that has ended delivers nothing for this one: wait it out, then run.
+      return this.passSignal?.aborted ? this.syncInFlight.then(() => this.sync()) : this.syncInFlight
+    }
 
-    this.syncInFlight = this.executeSync().finally(() => {
+    const signal = this.session.signal
+    this.passSignal = signal
+    this.syncInFlight = this.executeSync(signal).finally(() => {
       this.syncInFlight = null
     })
     return this.syncInFlight
   }
 
-  private async executeSync(): Promise<void> {
-    if (this.isSyncing) return
+  private async executeSync(signal: AbortSignal): Promise<void> {
+    if (this.isSyncing || signal.aborted) return
 
     const session = await getAuthSession()
     if (!session) return
@@ -227,16 +240,17 @@ class SyncManager {
     // will refuse leaves a queue that never drains. It is its own permission on the server, so
     // holding POST:/api/log-sheets/batch does not imply it.
     if (hasPermission(session, PERM_LOG_SHEET_PROGRESS)) {
-      await this.pushProgress()
+      await this.pushProgress(signal)
     }
     // After progress: what was read before the operator gave up is there when the reason arrives.
     if (hasPermission(session, PERM_ROUND_EXCUSE)) {
-      await this.pushExcuses()
+      await this.pushExcuses(signal)
     }
     // Carrier 3 draft upsert — best-effort, isolated like progress; never fails submit lanes.
     if (hasPermission(session, PERM_FORMS_DRAFT)) {
-      await this.pushFormDrafts()
+      await this.pushFormDrafts(signal)
     }
+    if (signal.aborted) return
 
     const canSyncFaultReports = hasPermission(session, PERM_NFC_FAULT_REPORT)
     const canSyncFormFinals = hasPermission(session, PERM_FORMS_SUBMIT)
@@ -252,25 +266,24 @@ class SyncManager {
     if (totalPending === 0) {
       // Nothing to submit — but attachments queue independently of sheets, and a sheet that
       // synced on an earlier pass can still be waiting on its photos.
-      await this.syncAttachments()
+      await this.syncAttachments(signal)
       await this.refreshPendingCount()
-      await this.applyDataAge()
-      await this.reportBacklog()
+      await this.applyDataAge(signal)
+      await this.reportBacklog(signal)
       return
     }
 
     this.isSyncing = true
-    this.abortController = new AbortController()
     this.emit({ type: 'start', pendingCount: totalPending })
 
     const tally: PassTally = { synced: 0, failed: 0 }
 
     try {
-      const sheetsOutcome = await this.submitLogSheets(pendingLogSheets, tally)
+      const sheetsOutcome = await this.submitLogSheets(pendingLogSheets, tally, signal)
       // A dead link stops the pass: the fault reports would only meet the same dead link.
       const reportsOutcome = sheetsOutcome.transientError
         ? {}
-        : await this.submitFaultReports(pendingFaultReports, tally)
+        : await this.submitFaultReports(pendingFaultReports, tally, signal)
 
       let formsRefusedError: string | undefined
       // Form finals upload their own media (signature included) while the server row is
@@ -279,7 +292,7 @@ class SyncManager {
       // log-sheet purge or the shared attachment pass below, which still delivers a
       // round's photos.
       if (!sheetsOutcome.transientError && !reportsOutcome.transientError) {
-        formsRefusedError = (await this.submitFormFinals(pendingFormFinals, tally)).refusedError
+        formsRefusedError = (await this.submitFormFinals(pendingFormFinals, tally, signal)).refusedError
       }
 
       const transientError = sheetsOutcome.transientError ?? reportsOutcome.transientError
@@ -302,9 +315,9 @@ class SyncManager {
         tally,
         remaining
       )
-      await this.reportBacklog(survivors)
-      await this.syncAttachments()
-      await this.applyDataAge()
+      await this.reportBacklog(signal, survivors)
+      await this.syncAttachments(signal)
+      await this.applyDataAge(signal)
     } catch (err) {
       await this.emitTransientFailure(
         err instanceof Error ? err.message : 'خطا در ارتباط با سرور',
@@ -312,7 +325,6 @@ class SyncManager {
       )
     } finally {
       this.isSyncing = false
-      this.abortController = null
     }
   }
 
@@ -350,14 +362,17 @@ class SyncManager {
   // Completed rounds
   // ---------------------------------------------------------------------------------------------
 
-  private async submitLogSheets(sheets: LogSheet[], tally: PassTally): Promise<ChunkedSubmitOutcome> {
+  private async submitLogSheets(
+    sheets: LogSheet[],
+    tally: PassTally,
+    signal: AbortSignal
+  ): Promise<ChunkedSubmitOutcome> {
     if (sheets.length === 0) return {}
     sheets = sheets.filter(sheet => !sheet.deliveryRetry ||
       sheet.deliveryRetry.actionId !== sheet.clientActionId || sheet.deliveryRetry.after <= Date.now())
     if (!sheets.length) return {}
     const items = sheets.map(sheet => ({ sheet, payload: toBatchPayload(sheet) }))
     const byLocalId = new Map(sheets.map(sheet => [sheet.localId, sheet]))
-    const signal = this.abortController?.signal
 
     return submitInChunks(items, {
       send: chunk => submitLogSheetsBatch(chunk.map(item => item.payload), signal),
@@ -509,11 +524,11 @@ class SyncManager {
 
   private async submitFaultReports(
     reports: NfcFaultReport[],
-    tally: PassTally
+    tally: PassTally,
+    signal: AbortSignal
   ): Promise<ChunkedSubmitOutcome> {
     if (reports.length === 0) return {}
     const byId = new Map(reports.map(report => [report.id, report]))
-    const signal = this.abortController?.signal
 
     return submitInChunks(reports, {
       send: chunk => submitNfcFaultReportsBatch(chunk.map(toFaultReportPayload), signal),
@@ -565,10 +580,10 @@ class SyncManager {
    * regardless. Nothing it does touches `syncStatus`, so a failure here cannot show up as
    * undelivered work.
    */
-  private async pushProgress(): Promise<void> {
+  private async pushProgress(signal: AbortSignal): Promise<void> {
     const pass = this.progressLane.then(async () => {
       try {
-        await pushPendingLogSheetProgress(this.abortController?.signal)
+        if (!signal.aborted) await pushPendingLogSheetProgress(signal)
       } catch (err) {
         console.warn('Log sheet progress pass failed', err)
       }
@@ -580,10 +595,10 @@ class SyncManager {
   /** The reasons given for rounds not done. Isolated like progress, and one pass at a time. */
   private excuseLane: Promise<void> = Promise.resolve()
 
-  private async pushExcuses(): Promise<void> {
+  private async pushExcuses(signal: AbortSignal): Promise<void> {
     const pass = this.excuseLane.then(async () => {
       try {
-        await pushPendingExcuses(this.abortController?.signal)
+        if (!signal.aborted) await pushPendingExcuses(signal)
       } catch (err) {
         console.warn('Round excuse pass failed', err)
       }
@@ -595,12 +610,13 @@ class SyncManager {
   /** A reason just given goes out now, behind the readings it speaks about. Never throws. */
   async pushExcusesNow(): Promise<void> {
     if (!navigator.onLine) return
+    const signal = this.session.signal
     await this.pushProgressNow()
     try {
       const session = await getAuthSession()
       if (!session || !hasPermission(session, PERM_ROUND_EXCUSE)) return
       if (!(await ensureSessionUserId())) return
-      await this.pushExcuses()
+      await this.pushExcuses(signal)
     } catch (err) {
       console.warn('Immediate round excuse push failed', err)
     }
@@ -613,10 +629,10 @@ class SyncManager {
    */
   private formDraftLane: Promise<void> = Promise.resolve()
 
-  private async pushFormDrafts(): Promise<void> {
+  private async pushFormDrafts(signal: AbortSignal): Promise<void> {
     const pass = this.formDraftLane.then(async () => {
       try {
-        await pushPendingFormDrafts(this.abortController?.signal)
+        if (!signal.aborted) await pushPendingFormDrafts(signal)
       } catch (err) {
         console.warn('Form draft pass failed', err)
       }
@@ -628,11 +644,12 @@ class SyncManager {
   /** Immediate draft push after a deliberate save — mirrors `pushProgressNow`. */
   async pushFormDraftsNow(): Promise<void> {
     if (!navigator.onLine) return
+    const signal = this.session.signal
     try {
       const session = await getAuthSession()
       if (!session || !hasPermission(session, PERM_FORMS_DRAFT)) return
       if (!(await ensureSessionUserId())) return
-      await this.pushFormDrafts()
+      await this.pushFormDrafts(signal)
     } catch (err) {
       console.warn('Immediate form draft push failed', err)
     }
@@ -640,16 +657,17 @@ class SyncManager {
 
   private async submitFormFinals(
     pending: Awaited<ReturnType<typeof getPendingFormFinals>>,
-    tally: PassTally
+    tally: PassTally,
+    signal: AbortSignal
   ): Promise<{ transientError?: string; refusedError?: string }> {
     if (pending.length === 0) return {}
     try {
-      const result = await pushPendingFormFinals(this.abortController?.signal)
+      const result = await pushPendingFormFinals(signal)
       tally.synced += result.synced
       tally.failed += result.failed
       if (result.synced > 0) {
         try {
-          await pullOwnFormHistory(this.abortController?.signal)
+          await pullOwnFormHistory(signal)
         } catch (err) {
           console.warn('Form history pull after submit failed', err)
         }
@@ -676,11 +694,12 @@ class SyncManager {
    */
   async pushProgressNow(): Promise<void> {
     if (!navigator.onLine) return
+    const signal = this.session.signal
     try {
       const session = await getAuthSession()
       if (!session || !hasPermission(session, PERM_LOG_SHEET_PROGRESS)) return
       if (!(await ensureSessionUserId())) return
-      await this.pushProgress()
+      await this.pushProgress(signal)
     } catch (err) {
       console.warn('Immediate progress push failed', err)
     }
@@ -693,9 +712,9 @@ class SyncManager {
    * submission that already succeeded. The readings are the record of work; the media is
    * supporting context, and it retries on the next pass regardless.
    */
-  private async syncAttachments(): Promise<void> {
+  private async syncAttachments(signal: AbortSignal): Promise<void> {
     try {
-      await syncPendingAttachments(this.abortController?.signal)
+      if (!signal.aborted) await syncPendingAttachments(signal)
     } catch (err) {
       console.warn('Attachment sync pass failed', err)
     }
@@ -709,9 +728,9 @@ class SyncManager {
    *
    * @param sheets every local round, when this pass has just read them (issue P-08)
    */
-  private async reportBacklog(sheets?: LogSheet[]): Promise<void> {
+  private async reportBacklog(signal: AbortSignal, sheets?: LogSheet[]): Promise<void> {
     try {
-      await reportUndeliveredBacklogIfChanged(this.abortController?.signal, Date.now(), sheets)
+      if (!signal.aborted) await reportUndeliveredBacklogIfChanged(signal, Date.now(), sheets)
     } catch (err) {
       console.warn('Backlog report failed', err)
     }
@@ -721,9 +740,9 @@ class SyncManager {
    * The age ceiling (backend V77), after this pass has tried to deliver everything, then the report
    * of what the ceiling has removed. Neither throws.
    */
-  private async applyDataAge(): Promise<void> {
+  private async applyDataAge(signal: AbortSignal): Promise<void> {
     await applyDataAgeCeiling()
-    await sendDataPurgeReports(this.abortController?.signal)
+    if (!signal.aborted) await sendDataPurgeReports(signal)
   }
 
   // ---------------------------------------------------------------------------------------------

@@ -1810,3 +1810,108 @@ The server half is R-61 to R-64 in the
 *Verify.* A file whose upload always times out, followed by a good one, in both lanes.
 
 *Resolution (2026-12-27).* As proposed. `multipart` now reports its timeout with the code `CLIENT_TIMEOUT`, also on an older WebView that rejects with a plain `AbortError`; a cancelled pass and a dead link do not carry it. The upload is counted on the file, which goes behind the others on the next pass, and in the form lane only its own filing waits. No file is parked or dropped by it. **What stays as it was:** the 120 seconds themselves, so a file too heavy for the link is not delivered until the link is faster. Tests: `uploadTimeout.test.ts`, `attachmentSync.test.ts`, `formMediaOrder.test.ts`; the rule is in [sync.md](sync.md).
+
+---
+
+## December 27 review before production (data loss, corruption and sync)
+
+One more read of the whole data path, tablet to database, for rounds and forms, before the first production
+installation. Every item below was first proven by a test that failed, then fixed on the same day. No Dexie
+version bump and no migration. The server half of S-38 is [R-65](../../backend-offline-first/docs/issue.md#r-65).
+
+Checked and left as it is: receipts and `DUPLICATE`, kept submissions, late readings, form drafts and finals
+with a lost answer, file ownership and quarantine, the retention and age-ceiling purges, the remote wipe, the
+database-version guard, and every delete the server can run.
+
+**Run, not only read.** The built app in a real browser against a server and database of its own: a round and
+a form with photographs filled with the server gone, the app restarted in between, every answer of the server
+lost at least once after it had committed, a completion undone, and two operators on one tablet. One
+`COMPLETE`, one filing, one file each, nothing kept twice and nothing missing. The schema was upgraded to V82
+from V30, V45, V60, V72 and V78 with those rows in it: no row of field data changed. **Not run:** the APK, a
+real tablet, an NFC chip.
+
+| Priority | Id | Category | Severity | Title | Status |
+|---|---|---|---|---|---|
+| **P0** | [S-36](#s-36) | **Data Loss** | High | «بازگشت به پیش‌نویس» on an undelivered completion empties the round at the next contact with the server | **Fixed 2026-12-27** |
+| **P1** | [S-37](#s-37) | **Data Loss** | Medium | A second archive of a round replaces the first | **Fixed 2026-12-27** |
+| **P1** | [S-38](#s-38) | **Data Loss / Sync** | Medium | Late readings are not sent again after a passing fault on the server | **Fixed 2026-12-27** |
+| **P1** | [S-39](#s-39) | **Data Corruption / Sync** | Medium | A pass goes on after the operator signs out and sends their work under the next one's name | **Fixed 2026-12-27** |
+| **P2** | [S-40](#s-40) | **Data Corruption** | Low | Finishing a round, or saving a form, that changed behind the open page | **Fixed 2026-12-27** |
+
+### S-36
+
+**«بازگشت به پیش‌نویس» on an undelivered completion empties the round at the next contact with the server.**
+
+*What.* `resetLogSheetToOpenDraft` cleared every `locallyEditedAt`, on the reasoning that the work had already
+reached the server. That is true of a delivered round the supervisor reopened, and false of the other two ways
+in: a completion undone while offline, and one refused with `VALIDATION_ERROR` and opened for correction. An
+entry without the marker loses to the server's copy in the bundle merge, so an operator who walked a round
+offline, finished it, took it back to change one value and then came back into range lost every reading. The
+progress queue was cleared too, so nothing had gone out before the merge.
+
+*Fix.* The markers go only when the row was `synced`. Otherwise they stay and the readings are queued as
+progress. What the server had said about keeping the earlier attempt (`serverKeptAt`, `serverKeepRefusedAt`) is
+dropped, because it does not speak for the corrected round. The read and the write are one transaction.
+
+*Tests.* `undoneCompletion.test.ts`; also run in the browser.
+
+### S-37
+
+**A second archive of a round replaces the first.**
+
+*What.* `logSheetUserArchives` holds one row per round and operator, written with a plain `put`. A round is
+taken from an operator with unsent readings (archived), comes back to them, they read some more without
+restoring, and it is taken again or another operator signs in on the tablet: the second snapshot had only the
+later readings, and the earlier ones were gone. It could also replace a completion still waiting for the
+server's answer with a draft, which is never sent.
+
+*Fix.* `archiveLogSheetForUser` merges in one transaction. Readings and round answers that only the earlier
+archive holds are carried over; this device's own later reading of the same asset wins, a value that came from
+the server does not. A completion still waiting stays a completion and gets a new `clientActionId`, because the
+server may hold the first one under the old id without the additions. An archive the server already holds is
+replaced as before.
+
+*Tests.* `archiveKeepsEarlierWork.test.ts`.
+
+### S-38
+
+**Late readings are not sent again after a passing fault on the server.**
+
+*What.* An expired draft is pushed once per edit, whatever the answer (`lateProgressSentMarker`). The server
+answered `ERROR` for a deadlock or a lost database connection as it does for a real refusal, so a fault of one
+second was the last it heard of those readings. They stayed on the tablet, counted under «ارسال‌نشده».
+
+*Fix.* The server answers `RETRY_LATER` ([R-65](../../backend-offline-first/docs/issue.md#r-65)); the tablet records nothing for
+it and sends again on the next pass. An older server or an older app behaves as before.
+
+*Tests.* `lateWorkRoundTrip.test.ts` («S-38»).
+
+### S-39
+
+**A pass goes on after the operator signs out and sends their work under the next one's name.**
+
+*What.* A request takes the token stored when it leaves. `SyncManager.stop()` aborted only the submit part of a
+pass; progress, reasons, form drafts, the files of a pass with nothing to submit, and the immediate pushes had
+no signal. With a slow request in flight at sign-out, the next operator signed in and the rest of the first
+one's form drafts were created on the server as the second one's. The first operator's own final submit was
+then refused for good, because the draft was not theirs.
+
+*Fix.* One signal for the signed-in session, aborted by `stop()` and renewed by `start()`. Every pass and every
+immediate push keeps the signal it began with, and the next operator's first pass runs when the old one has
+ended.
+
+*Tests.* `sessionEndsMidPass.test.ts`.
+
+### S-40
+
+**Finishing a round, or saving a form, that changed behind the open page.**
+
+*What.* «ثبت نهایی» wrote `submitted` without looking at the stored row. If the round had been completed on the
+panel or given to somebody else while the page was open, their readings were queued as this operator's
+completion; the server would have kept them for review under the wrong name. And a form finalised in a second
+window answered «ذخیره شد» to a save that had stored nothing, and removed what had been typed.
+
+*Fix.* The final submit checks the stored row inside its write, as every other save on the page already does. The
+form says the change was not saved and keeps the typed input.
+
+*Tests.* None of its own: both are one check inside an existing write.

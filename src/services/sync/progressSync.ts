@@ -223,6 +223,10 @@ async function applyProgressOutcome(
   pushedMarkers: Map<string, number | undefined>,
   pushedSheetFormMarker?: number
 ): Promise<'pushed' | 'refused'> {
+  // Nothing was judged, so nothing is recorded: stamped as answered, the readings of an expired
+  // round would never be sent again (issue S-38).
+  if (result.outcome === 'RETRY_LATER') return 'refused'
+
   const accepted = result.outcome === 'SAVED' || result.outcome === 'NO_CHANGE'
 
   // The deadline had passed (issue P-01). Not applied either way; `kept` says whether the server

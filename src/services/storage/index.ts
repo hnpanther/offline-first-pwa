@@ -11,6 +11,7 @@ import type {
   LogSheet
 } from '@/types'
 import { clearLocalEditMarkers } from '@/utils/logSheetLocalData'
+import { latestEditMarker } from '@/services/sync/undelivered'
 
 // ---------------------------------------------------------------------------
 // Asset Classes (was Asset Types)
@@ -195,23 +196,28 @@ export async function resetLogSheetToOpenDraft(
   localId: string,
   options?: { clearEntryFormData?: boolean }
 ): Promise<void> {
-  const existing = await db.logSheets.where('localId').equals(localId).first()
-  if (!existing?.id) throw new Error(`LogSheet not found: ${localId}`)
+  await db.transaction('rw', db.logSheets, async () => {
+    const existing = await db.logSheets.where('localId').equals(localId).first()
+    if (!existing?.id) throw new Error(`LogSheet not found: ${localId}`)
+    await db.logSheets.put(asOpenDraft(existing, options?.clearEntryFormData === true))
+  })
+}
 
+function asOpenDraft(existing: LogSheet, clearEntryFormData: boolean): LogSheet {
+  // A completion the server never applied is still this tablet's own work (issue S-36).
+  const undelivered = !clearEntryFormData && existing.syncStatus !== 'synced'
   const next: LogSheet = {
     ...existing,
     status: 'draft',
     syncStatus: 'pending',
     updatedAt: Date.now(),
-    // Markers go in BOTH branches, including the one that keeps the operator's readings.
+    // The markers of a DELIVERED completion go: left standing, they would win every entry against
+    // the server for the rest of the sheet's life and hide what a supervisor changed while it was
+    // reopened. The work they described has reached the server, and the next save re-stamps.
     //
-    // The reopen-and-continue path resets without `clearEntryFormData` — deliberately, because
-    // that is the same operator carrying on with their own work. But it turns a delivered row
-    // back into a draft, which re-arms `localEditsPending`; any marker left standing would then
-    // win every entry against the server for the rest of the sheet's life, hiding whatever a
-    // supervisor changed while it was reopened. Nothing is lost by clearing them here: the work
-    // they described has already reached the server, and the operator's next save re-stamps.
-    entries: options?.clearEntryFormData
+    // The markers of an undelivered one stay (issue S-36): the server has the round empty or older,
+    // and without them its next bundle replaced every reading of the round.
+    entries: clearEntryFormData
       ? existing.entries.map(e => ({
           ...e,
           formData: {},
@@ -220,7 +226,7 @@ export async function resetLogSheetToOpenDraft(
           filledVia: undefined,
           locallyEditedAt: undefined
         }))
-      : clearLocalEditMarkers(existing.entries)
+      : undelivered ? existing.entries : clearLocalEditMarkers(existing.entries)
   }
   delete next.submittedAt
   delete next.evidenceOnly
@@ -234,21 +240,24 @@ export async function resetLogSheetToOpenDraft(
   // would keep a failure banner up while the operator fixes the very thing it names.
   delete next.syncError
   delete next.lastSubmitOutcome
+  // What the server kept was the attempt before the correction, never the corrected round.
+  delete next.serverKeptAt
+  delete next.serverKeepRefusedAt
   // Whatever was said about the round belonged to the state it just left; the next bundle brings
   // back what the server still holds.
   delete next.unfinishedReason
   delete next.excuseRequest
   delete next.excuse
   delete next.syncedAt
-  // The progress queue is reset with everything else, and it is safe to do so: the markers it
-  // reads were just cleared above, so the row has nothing to report until the operator's next
-  // save re-stamps one. Leaving a stale «آخرین ارسال پیشرفت» on a row that is starting over
-  // would tell them the server had already seen work it has not.
+  // The progress queue starts over. With nothing marked there is nothing to report, and a stale
+  // «آخرین ارسال پیشرفت» would claim the server had seen work it has not; with undelivered
+  // readings on the row they are due, so that the server holds them before the round is finished
+  // again.
   delete next.progressSyncStatus
   delete next.progressSyncedAt
   delete next.progressError
-
-  await db.logSheets.put(next)
+  if (undelivered && latestEditMarker(next) != null) next.progressSyncStatus = 'pending'
+  return next
 }
 
 export async function getAllLogSheets(): Promise<LogSheet[]> {

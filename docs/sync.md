@@ -573,6 +573,8 @@ with `kept: true` and stores the readings without applying them. The device reco
 `lateProgressSentMarker` (the newest marker the push covered, kept or not) and, when kept,
 `lateProgressKeptMarker` / `lateProgressKeptAt`; the row is not pushed again until something newer
 is edited or the round is reopened. **The edit markers stay** — see «Deadlines, offline» for why.
+`RETRY_LATER` (a passing fault on the server, R-65) is the one answer that records nothing: the same
+push goes out on the next pass (S-38).
 
 **A separate queue from the submissions, and the separation is the whole design.** A submit
 delivers work the operator has finished and must never be lost; a progress report is a live
@@ -592,6 +594,10 @@ question about `formData` can answer that). Since an accepted push clears the ma
 marker" is exactly "changed since the last accepted report". A cleared answer is dirty too: an
 emptying save stamps the marker, so a deliberate clear is reported like any other edit and the
 server's `wouldBlankUnseenAnswer` decides whether to honour it.
+
+**«بازگشت به پیش‌نویس» keeps the markers of a completion the server never applied** (S-36), and
+queues the readings as progress. Only a delivered round that was reopened loses them. Without its
+marker a reading loses to the server's copy, and the server's copy of that round is empty.
 
 **The marker is cleared conditionally**, and both simplifications fail:
 
@@ -1213,6 +1219,13 @@ it into the live round. Until the owner comes back, it stays.
 | Settings (server address, sync interval, orientation, the server-owned policies) | never — a wipe keeps only the server address |
 | The device key (`mfdcs-device-identity`) | when its device is revoked and this device asks to enrol again («درخواست ثبت تازه»), or once a wipe's confirmation has reached the server; never at sign-out |
 
+### What sign-out does to a pass under way
+
+`SyncManager.stop()` aborts the session's signal, and every pass and immediate push carries the signal it
+began with (S-39). A request takes the token stored when it leaves, so a lane without that signal
+would send the rest of one operator's queue as the next operator's. A new lane takes the signal as a
+parameter and never reads it from the manager.
+
 ### What removes everything at once
 
 | Event | What goes | What stays |
@@ -1500,6 +1513,10 @@ moves, the row has to be cleared — otherwise the next operator opens it and fi
 one's readings. `alignLocalWorkflowWithServer` returns `reset-draft`, and `applyLogSheetBundle`
 calls `archiveLocalWorkBeforeClear` **before** clearing: the operator's values are copied into
 `logSheetUserArchives`, keyed by `(serverId, userId)`.
+
+A round can be taken from the same operator twice. The second archive is **merged into the first**
+(S-37): what only the earlier one holds is kept, this device's later reading of an asset wins, and a
+completion still waiting for the server's answer stays a completion. Never go back to a plain `put`.
 
 `loadLogSheetsForSessionUser` then merges those archives back into what the operator sees, as
 read-only cards with a synthetic `archive:{serverId}:{userId}` id.

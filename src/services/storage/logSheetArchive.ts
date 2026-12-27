@@ -8,6 +8,8 @@ import {
   isSupersededSyncError
 } from '@/utils/logSheetStatus'
 import { serverNow } from '@/services/clock/serverClock'
+import { isRefusalHeldByServer } from '@/services/sync/undelivered'
+import { hasEntryFormData } from '@/utils/entryTimestamps'
 
 function archiveId(serverId: string, userId: string): string {
   return `${serverId}:${userId}`
@@ -64,14 +66,52 @@ export async function archiveLogSheetForUser(
       ? { syncStatus: 'failed' as const, syncError: SYNC_OUTCOME_MESSAGES.REASSIGNED }
       : {})
   }
-  const row: LogSheetUserArchive = {
-    id: archiveId(serverId, userId),
-    serverId,
-    userId,
-    sheet: snapshot,
-    archivedAt: Date.now()
+  const id = archiveId(serverId, userId)
+  await db.transaction('rw', db.logSheetUserArchives, async () => {
+    const earlier = (await db.logSheetUserArchives.get(id))?.sheet
+    const row: LogSheetUserArchive = {
+      id,
+      serverId,
+      userId,
+      sheet: earlier ? withEarlierWork(earlier, snapshot) : snapshot,
+      archivedAt: Date.now()
+    }
+    await db.logSheetUserArchives.put(row)
+  })
+}
+
+/**
+ * One archive per round and operator, so a second one must carry what only the first holds: the
+ * round came back to the operator, who read some more without restoring, and was taken again
+ * (issue S-37). Work the server already has stays out.
+ */
+function withEarlierWork(earlier: LogSheet, latest: LogSheet): LogSheet {
+  if (earlier.syncStatus === 'synced' || isRefusalHeldByServer(earlier)) return latest
+
+  const entries = new Map(latest.entries.map(entry => [toIdString(entry.assetId), entry]))
+  for (const kept of earlier.entries) {
+    if (!hasEntryFormData(kept.formData)) continue
+    const now = entries.get(toIdString(kept.assetId))
+    // Without this device's mark the later value came from the server: somebody else's reading.
+    const readAgain = now != null && (now.locallyEditedAt != null
+      || (kept.locallyEditedAt == null && hasEntryFormData(now.formData)))
+    if (!readAgain) entries.set(toIdString(kept.assetId), kept)
   }
-  await db.logSheetUserArchives.put(row)
+  const merged = {
+    entries: [...entries.values()],
+    sheetFormData: { ...earlier.sheetFormData, ...withoutBlanks(latest.sheetFormData) },
+    sheetFormLocallyEditedAt: latest.sheetFormLocallyEditedAt ?? earlier.sheetFormLocallyEditedAt
+  }
+  // A finished round the server has not answered goes on being sent; a later draft would end that.
+  // A new action, because the server may hold the first one under the old id without the additions.
+  return isArchivedSubmissionPendingServerOutcome(earlier) && latest.status !== 'submitted'
+    ? { ...earlier, ...merged, clientActionId: uuidv4() }
+    : { ...latest, ...merged }
+}
+
+function withoutBlanks(answers: Record<string, unknown> | undefined): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(answers ?? {}).filter(([key, value]) => hasEntryFormData({ [key]: value })))
 }
 
 /** Archive before clearing another user's local work (shared-tablet safety net). */

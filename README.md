@@ -1063,7 +1063,7 @@ The user does **not** need to open the sheet first. After one successful inbox s
 
 Submit is local only until sync succeeds.
 
-**Revert to draft (offline only):** If the sheet is locally submitted but not yet synced (`syncStatus: pending`), still before deadline, and the device is **effectively offline**, the operator may undo completion and return to editable draft (`revertLogSheetToDraft`). Not available after successful sync or while online.
+**Revert to draft (offline only):** If the sheet is locally submitted but not yet synced (`syncStatus: pending`), still before deadline, and the device is **effectively offline**, the operator may undo completion and return to editable draft (`revertLogSheetToDraft`). Its readings stay marked as this tablet's own and are reported as progress at the next contact, so the server's copy never replaces them (issue S-36). Not available after successful sync or while online.
 
 **Recheck assignment:** When sync failed with ownership/revoked errors, **Recheck assignment** refreshes inbox, retries outbound sync if needed, and updates local state (e.g. work returned to assignee after supervisor reassignment).
 

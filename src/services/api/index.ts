@@ -903,6 +903,8 @@ export interface LogSheetProgressResult {
     | 'CANCELLED'
     | 'EXPIRED'
     | 'VALIDATION_ERROR'
+    /** A passing fault on the server: it judged nothing, so the same push goes out again. */
+    | 'RETRY_LATER'
     | 'ERROR'
   /** Server time the progress was stamped, on an accepted push only — or, with `kept`, kept. */
   savedAt?: number | null
