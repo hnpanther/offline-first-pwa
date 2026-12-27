@@ -1837,6 +1837,7 @@ real tablet, an NFC chip.
 | **P1** | [S-38](#s-38) | **Data Loss / Sync** | Medium | Late readings are not sent again after a passing fault on the server | **Fixed 2026-12-27** |
 | **P1** | [S-39](#s-39) | **Data Corruption / Sync** | Medium | A pass goes on after the operator signs out and sends their work under the next one's name | **Fixed 2026-12-27** |
 | **P2** | [S-40](#s-40) | **Data Corruption** | Low | Finishing a round, or saving a form, that changed behind the open page | **Fixed 2026-12-27** |
+| **P0** | [S-41](#s-41) | **Data Loss** | High | A photograph the server holds leaves the answer when the asset is saved on a tablet without its own copy | **Fixed 2026-12-27** |
 
 ### S-36
 
@@ -1915,3 +1916,29 @@ window answered «ذخیره شد» to a save that had stored nothing, and remov
 form says the change was not saved and keeps the typed input.
 
 *Tests.* None of its own: both are one check inside an existing write.
+
+### S-41
+
+**A photograph the server holds leaves the answer when the asset is saved on a tablet without its own copy.**
+
+*What.* A media field of a round rebuilt its list of files from the rows this device held. A file with no row
+here was dropped from the answer the moment the asset was opened, and the next save sent the shorter list. The
+file stayed on the server with no reading naming it, and could later be reclaimed. It took nothing unusual: a
+second tablet, a round reopened by a supervisor after the tablet had purged it, a photo added in the panel, or a
+round handed over with a colleague's photo in it. The field also said «0 / 3» and «هنوز موردی ثبت نشده است.» for
+an answer that named a photo. Found by the live run after backend V83; the defect is older than V83. Forms were
+not affected, they already kept such files.
+
+*Fix.* The field keeps every file the answer names unless the operator removes it here
+(`fieldReferenceFor`). A file without a local copy is counted, an image is fetched and shown while the server can
+be reached, and without a connection the field says it is not on this tablet. Removing it queues the deletion for
+the server (`removeServerHeldAttachment`); a colleague's file that has not been sent yet is never touched. Forms
+show such a file the same way instead of its id.
+
+*Tests.* `attachmentCapture.test.ts` («S-41»). Live, in a real browser: a photo added beside one the server held, one
+deleted from a second tablet, and two rounds reopened twice each, on a new tablet and on the one that delivered
+them. Every photo stayed in its reading. A filing with a photo reopened from the panel was continued and sent from another
+tablet, with its photo shown and kept.
+
+*What it cannot repair.* An answer that lost a photo before this version is not rewritten. The file's row stays in
+the server's `attachments` table, under its round, asset and field, until it is reclaimed.

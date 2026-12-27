@@ -315,7 +315,7 @@ reference lists right after it) does **not** run on that interval. It runs only:
 
 | What | When |
 |---|---|
-| Bootstrap (units, ceilings, policies, `deviceRetention`, `offlineSession`, the clock) | at sign-in (forced), with the inbox pull, and when the app comes online — each time only if the last one is an hour old (`pullBootstrapIfStale`, on the server's clock) |
+| Bootstrap (units, ceilings, policies, `deviceRetention`, `offlineSession`, `tabletVisibility`, the clock) | at sign-in (forced), with the inbox pull, and when the app comes online — each time only if the last one is an hour old (`pullBootstrapIfStale`, on the server's clock) |
 | The «ارسال‌نشده» report to the panel | at the end of a push pass that reached the server — only when the count changed, an hour passed, or the session is another one |
 | The local round purge, the file-bytes purge | at the end of a push pass, and when the app comes online with a session («How long a round stays on this device») |
 | Reference-list expiry | at start-up with a session and at sign-in, online or not |
@@ -1700,8 +1700,9 @@ already-finished recorder returned the same blob again. `createCaptureGuard()` a
 save per recording; it is a closure in a ref because React state cannot see a second call in the
 same tick.
 
-**The reference is what the device holds.** `fieldReferenceFor(deviceRows, currentIds)` rebuilds a
-field's id list from `getAttachmentsForEntry` rather than adding to or subtracting from the `ids`
+**The reference is what the answer names plus what the device holds, less what was deleted here.**
+`fieldReferenceFor(deviceRows, currentIds, deleted)` builds a field's id list from the answer and
+`getAttachmentsForEntry` rather than adding to or subtracting from the `ids`
 the render closed over. Two writes in one tick otherwise read the same stale list and one row ends
 up named by nothing — and such a row is *invisible and countable at the same time*, because the
 item list is built from the reference while the ceiling is counted from the device. That is what
@@ -1711,6 +1712,11 @@ It also **adopts** an unreferenced row instead of ignoring it. That is deliberat
 way a tablet already carrying an orphan can be freed: opening the field repairs the reference, the
 row appears, and the operator can delete it. Narrow by construction — only rows for exactly this
 (sheet, asset, field), which are that field's own captures. Nothing is invented, nothing deleted.
+
+**A file with no row here is kept** (issue S-41): it came from another tablet, the panel, or a round this
+device purged and a supervisor reopened. It is shown from the server while there is a connection. Removing
+it writes a row that carries only the deletion, which `drainPendingDeletes` delivers. An id replaced by
+`attachmentIdTaken.ts` is not kept: the fresh row names it in `idRemintedFrom`.
 
 Both rules are exercised by `attachmentCapture.test.ts` and were verified in a browser against a
 real draft sheet, for audio and for video.
@@ -1853,6 +1859,24 @@ when the local answers win, and it can never move a reading, a marker or `syncSt
 An absent or `null` list (an older server) keeps what the device holds; an empty list means every
 document was withdrawn and is written. It is not in `toBatchPayload`. A form's list comes the same
 way with the catalogue (`formCatalogSync.ts`) into `formDefinitions`.
+
+<a id="tablet-visibility"></a>
+#### What this user's tablet shows (backend V83)
+
+Bootstrap carries `tabletVisibility` `{assetHistory, documents}`: the site's switch and the user's role, already combined by
+the server (backend `docs/security.md`, «What a tablet shows»). It is stored in the settings row **with the user it was given
+to**, because the next operator of a shared tablet may have another role. `utils/tabletVisibility.ts` reads it:
+
+- never received (a server older than V83) → both show, as before;
+- received for the signed-in user → that answer;
+- received for somebody else → the capabilities of this sign-in, `CAP:TABLET_ASSET_HISTORY` and `CAP:TABLET_DOCUMENTS`, until
+  the user's own answer arrives.
+
+The server also withholds the data, so a refreshed bundle has none. What is already stored is removed in the same transaction
+that stores the answer (`removeHiddenTabletData`): past rounds, filings and previous readings, or the documents list, from
+**this user's** rounds and archives. Answers, markers, `updatedAt` and the sync state are not touched, so a round waiting to be
+sent goes out as it was. A form's document list is replaced with the next catalogue. The pages check the rule as well when they
+draw. Open alarms, needs and the condition are never hidden. Tests: `services/sync/tabletVisibility.test.ts`.
 
 Opening a document is **online only** and stores nothing: `PdfViewerDialog` asks pdf.js to read
 `/api/log-sheets/{id}/documents/{docId}` (or `/api/forms/{id}/documents/{docId}`) with the session's

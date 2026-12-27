@@ -149,6 +149,9 @@ The backend has the same arrangement — see its `README.md`, `AGENTS.md` and `d
   float, a missing input never zero) — both run the same `calculation-vectors.json`. Nothing is
   sent for it: the server computes and stores the value, which the form shows after sync. It does
   not count toward «پر شده» and never blocks a submit
+- **What this tablet shows** (backend V83) — an administrator may close an asset's history or the reference documents for all
+  tablets or for some roles. The server then sends none, and the stored copy is removed
+  ([docs/sync.md](docs/sync.md#tablet-visibility)).
 - **The asset card** (backend V57–V58, V67) — above every asset form: criticality, operational status,
   live alarms, live maintenance needs, the asset's condition and its last accepted rounds and — since
   backend V67 — form filings that recorded readings on it (a «فرم» column, chosen with «همه / لاگ‌شیت /
@@ -1748,9 +1751,9 @@ page served over plain HTTP.
   **its own** copies for that asset and field, so a delete that never reached it left a file
   nobody could see occupying a slot: the app showed 2 / 3 and the next photo was refused. On
   audio and video fields, whose ceiling is 1, one retake was enough to lock the field for good.
-  The counter now reflects every attachment the device knows that field holds — including ones
-  added from the web panel or another tablet — so the number on screen is the one the server
-  will enforce. And a refusal for "this field is full" is no longer treated as final: it is a
+  The counter now reflects every file the answer names — including ones added from the web panel
+  or another tablet, which are shown from the server while there is a connection and are never
+  dropped from the answer because this tablet has no copy — and every file waiting here. And a refusal for "this field is full" is no longer treated as final: it is a
   state that changes, so the file stays queued and goes up as soon as a slot frees.
 - **Video is offered, and its ceiling is 1 — the same as audio.** Both are the fields the
   deletion rule above matters most for: with room for a single clip, retaking one *is* deleting

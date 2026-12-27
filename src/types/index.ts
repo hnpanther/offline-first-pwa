@@ -172,6 +172,11 @@ export interface AppSettings {
    */
   deviceRetention?: DeviceRetentionPolicy
   /**
+   * Whether this tablet shows an asset's history and the reference documents, for the user named
+   * in it (backend V83). Server-owned; read through `tabletVisibility()`, never directly.
+   */
+  tabletVisibility?: { userId: string; assetHistory: boolean; documents: boolean }
+  /**
    * How long a signed-in session may keep working without any answer from the server before the
    * app locks and asks for the password again (backend V28). Server-owned, delivered on bootstrap,
    * never edited on the device. Absent until a server has sent it — and absent means never lock,

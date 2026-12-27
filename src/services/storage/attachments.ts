@@ -163,6 +163,43 @@ export async function removeAttachment(id: string): Promise<'queued' | 'dropped'
   return 'dropped'
 }
 
+/** Which of these files the operator deleted here while the deletion still waits for the server. */
+export async function getDeletedAttachmentIds(ids: string[]): Promise<string[]> {
+  if (ids.length === 0) return []
+  const rows = await db.attachments.bulkGet(ids)
+  return rows.filter(r => r?.pendingDelete === true).map(r => r!.id)
+}
+
+/**
+ * Removes a file a round's answer names and this operator did not capture on this device: taken on
+ * another tablet, in the panel, or by a colleague whose round this was.
+ *
+ * <p>There is no row to mark, so one is written that carries nothing but the deletion. Without it the
+ * answer would drop the file while the server kept counting it against the field's ceiling, the dead
+ * end {@link removeAttachment} describes. A colleague's row on a shared tablet is replaced only when
+ * the server holds its bytes; one still waiting to be sent is their only copy and is left alone.
+ */
+export async function removeServerHeldAttachment(
+  file: Pick<LocalAttachment,
+    'id' | 'logSheetLocalId' | 'logSheetServerId' | 'assetId' | 'fieldKey' | 'kind' | 'lineRowId' | 'lineColumnKey'>,
+  ownerUserId: string | null
+): Promise<void> {
+  if (!file.logSheetServerId) return
+  await db.transaction('rw', db.attachments, async () => {
+    const existing = await db.attachments.get(file.id)
+    if (existing && existing.syncStatus !== 'synced') return
+    await db.attachments.put({
+      ...file,
+      ...(ownerUserId ? { createdByUserId: ownerUserId } : {}),
+      mimeType: existing?.mimeType ?? '',
+      sizeBytes: 0,
+      createdAt: Date.now(),
+      syncStatus: 'synced',
+      pendingDelete: true
+    })
+  })
+}
+
 /**
  * Deletions waiting to reach the server.
  *

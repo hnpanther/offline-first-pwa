@@ -11,7 +11,11 @@ import {
   buildAttachmentRef,
   getAttachmentsByIds,
   getAttachmentsForEntry,
+  getDeletedAttachmentIds,
+  getPendingAttachmentDeletes,
+  getPendingAttachments,
   removeAttachment,
+  removeServerHeldAttachment,
   saveAttachment
 } from '@/services/storage/attachments'
 import type { LocalAttachment } from '@/types'
@@ -85,7 +89,7 @@ function clip(id: string, overrides: Partial<LocalAttachment> = {}): LocalAttach
 /** What the component now publishes after a capture, and what it counts. */
 async function publishedReference(currentIds: string[]): Promise<string[]> {
   const onDevice = await getAttachmentsForEntry(SHEET, ASSET, FIELD, ME)
-  return fieldReferenceFor(onDevice, currentIds).ids
+  return fieldReferenceFor(onDevice, currentIds, await getDeletedAttachmentIds(currentIds)).ids
 }
 
 async function counterFor(value: unknown): Promise<number> {
@@ -194,16 +198,45 @@ describe('the published field reference', () => {
       .toBe(false)
   })
 
-  it('drops an id whose row is gone rather than keeping a dangling reference', async () => {
-    await saveAttachment(clip('a'))
+  it('keeps a file this device has no row for, instead of dropping it from the answer (S-41)', async () => {
+    // A second tablet, the panel, or a row purged here with the delivered round. Dropping it made
+    // opening an asset and saving it remove the photograph the server already held.
+    expect(fieldReferenceFor([], ['on-server'])).toEqual({ ids: ['on-server'], changed: false })
 
-    const repaired = fieldReferenceFor(
-      await getAttachmentsForEntry(SHEET, ASSET, FIELD, ME),
-      ['a', 'vanished']
-    )
+    await saveAttachment(clip('new'))
+    expect(await publishedReference(['on-server'])).toEqual(['on-server', 'new'])
+  })
 
-    expect(repaired.ids).toEqual(['a'])
-    expect(repaired.changed).toBe(true)
+  it('does not bring back an id that was taken and replaced while the field was open', async () => {
+    await saveAttachment(clip('fresh', { idRemintedFrom: 'taken' }))
+
+    expect(await publishedReference(['taken'])).toEqual(['fresh'])
+  })
+
+  it('keeps a colleague\'s file the round already names', async () => {
+    await saveAttachment(clip('theirs', { createdByUserId: '4', syncStatus: 'synced' }))
+
+    expect(await publishedReference(['theirs'])).toEqual(['theirs'])
+  })
+
+  it('removes a file held only by the server, and queues the deletion there', async () => {
+    await removeServerHeldAttachment(
+      { id: 'on-server', logSheetLocalId: SHEET, logSheetServerId: '7', assetId: ASSET, fieldKey: FIELD, kind: 'AUDIO' }, ME)
+
+    expect(await publishedReference(['on-server', 'other'])).toEqual(['other'])
+    const queued = await getPendingAttachmentDeletes()
+    expect(queued.map(r => [r.id, r.createdByUserId, r.logSheetServerId])).toEqual([['on-server', ME, '7']])
+    expect(await getPendingAttachments()).toEqual([])
+  })
+
+  it('never replaces a colleague\'s file that has not been sent yet', async () => {
+    await saveAttachment(clip('theirs', { createdByUserId: '4', syncStatus: 'pending' }))
+    await removeServerHeldAttachment(
+      { id: 'theirs', logSheetLocalId: SHEET, logSheetServerId: '7', assetId: ASSET, fieldKey: FIELD, kind: 'AUDIO' }, ME)
+
+    const row = await db.attachments.get('theirs')
+    expect(row?.pendingDelete).toBeUndefined()
+    expect(row?.blob).toBeDefined()
   })
 
   it('never names a row queued for deletion', async () => {

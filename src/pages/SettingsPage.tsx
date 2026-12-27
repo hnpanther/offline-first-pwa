@@ -12,6 +12,7 @@ import {
 import SaveIcon from '@mui/icons-material/Save'
 import { useForm, Controller } from 'react-hook-form'
 import { useState } from 'react'
+import { useTabletVisibility } from '@/hooks/useTabletVisibility'
 import { useSettings } from '@/hooks/useSettings'
 import { getSettings } from '@/services/storage'
 import { useAuth } from '@/hooks/useAuth'
@@ -41,6 +42,7 @@ import type { AppSettings } from '@/types'
 export function SettingsPage() {
   const { settings, updateSettings } = useSettings()
   const { authSession } = useAuth()
+  const shows = useTabletVisibility()
   const isAdmin = hasPlantWideScope(authSession ?? null)
   // The policy is an AND with the viewer's own permission, so the raw switch alone can mislead:
   // an admin reading «فعال» while their own account lacks the permission would go looking for a
@@ -282,6 +284,20 @@ export function SettingsPage() {
                   </Typography>
                 </Box>
               </Box>
+              {([
+                [t.settings.assetHistory, t.settings.assetHistoryHint, shows.assetHistory],
+                [t.settings.documentsShown, t.settings.documentsShownHint, shows.documents]
+              ] as const).map(([label, hint, shown]) => (
+                <Box key={label} sx={{ display: 'contents' }}>
+                  <Box component="dt">
+                    <Typography variant="body2" color="text.secondary">{label}</Typography>
+                    <Typography variant="caption" color="text.disabled" component="div">{hint}</Typography>
+                  </Box>
+                  <Typography component="dd" variant="body2" fontWeight={700} sx={{ m: 0 }}>
+                    {shown ? t.settings.policyOn : t.settings.policyOff}
+                  </Typography>
+                </Box>
+              ))}
               <Box sx={{ display: 'contents' }}>
                 <Box component="dt">
                   <Typography variant="body2" color="text.secondary">

@@ -12,6 +12,8 @@ import { useAppStore } from '@/store'
 import { toIdString } from '@/utils/ids'
 import { normalizeDeviceRetention } from '@/services/sync/deviceRetention'
 import { normalizeExcuseReasons } from '@/utils/roundExcuse'
+import { normalizeTabletVisibility } from '@/utils/tabletVisibility'
+import { removeHiddenTabletData } from '@/services/storage/hiddenTabletData'
 import { normalizeOfflineSessionLimit } from '@/services/auth/offlineSession'
 import {
   saveBootstrapUnitContext,
@@ -109,7 +111,9 @@ async function pullBootstrapBody(
       // one never locks); present is clamped before it is stored.
       const offlineSessionLimit = normalizeOfflineSessionLimit(data.offlineSession)
       const excuseReasons = normalizeExcuseReasons(data.excuseReasons)
-      if (data.attachmentLimits || data.mobilePolicy || deviceRetention || offlineSessionLimit || excuseReasons) {
+      // Backend V83, for the user this session belongs to: the answer already counts their roles.
+      const visibility = normalizeTabletVisibility(data.tabletVisibility, String(data.userId))
+      if (data.attachmentLimits || data.mobilePolicy || deviceRetention || offlineSessionLimit || excuseReasons || visibility) {
         const settings = await getSettings()
         const merged: AppSettings = {
           ...settings,
@@ -117,6 +121,7 @@ async function pullBootstrapBody(
           ...(deviceRetention ? { deviceRetention } : {}),
           ...(offlineSessionLimit ? { offlineSessionLimit } : {}),
           ...(excuseReasons ? { excuseReasons } : {}),
+          ...(visibility ? { tabletVisibility: visibility } : {}),
           ...(data.mobilePolicy
             ? {
                 imageAnnotationEnabled: data.mobilePolicy.imageAnnotationEnabled,
@@ -141,6 +146,7 @@ async function pullBootstrapBody(
         // with, so a save from that stale snapshot wrote the outdated policy straight back into
         // IndexedDB. One line here closes all three.
         useAppStore.getState().setSettings(merged)
+        if (visibility) await removeHiddenTabletData(visibility)
       }
 
       await setLastBootstrapAt(data.serverTime)

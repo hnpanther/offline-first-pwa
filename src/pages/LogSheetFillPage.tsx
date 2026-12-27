@@ -114,6 +114,8 @@ import { t } from '@/i18n'
 import { applyLogSheetBundle } from '@/services/sync/logSheetSync'
 import { markBeforeServerRead } from '@/services/sync/deliveryOrder'
 import { fetchLogSheetBundle } from '@/services/api'
+import { useTabletVisibility } from '@/hooks/useTabletVisibility'
+import { cardWithoutHistory } from '@/utils/tabletVisibility'
 import { syncManager } from '@/services/sync'
 import { isEffectivelyOffline, canReachServer } from '@/utils/connectivity'
 import { useInboxSync } from '@/hooks/useInboxSync'
@@ -209,6 +211,9 @@ function AssetFillDialog({
   onSave,
   draftCache
 }: AssetFillDialogProps) {
+  // Applied where it is drawn as well as removed from storage: a round read on another day, or a
+  // page open while the answer changed, still holds the copy (backend V83).
+  const shows = useTabletVisibility()
   // The shared per-class table is only the fallback: it holds whichever bundle merged last,
   // which for a device holding two sheets of the same class may not be this sheet's schema.
   const { fields: fallbackFields, loading: fieldsLoading, refresh: refreshFields } =
@@ -388,7 +393,7 @@ function AssetFillDialog({
                 next value is read, so it is seen before typing rather than after. */}
             <AssetCardPanel
               key={toIdString(entry.assetId)}
-              card={entry.assetCard}
+              card={entry.assetCard && !shows.assetHistory ? cardWithoutHistory(entry.assetCard) : entry.assetCard}
               fields={fields}
               logSheetServerId={logSheet?.serverId}
               assetId={toIdString(entry.assetId)}
@@ -396,7 +401,9 @@ function AssetFillDialog({
             {/* The asset's own manuals and its class's (backend V60). Opening one is a dialog
                 over this one: the answers being typed stay exactly as they are. */}
             <ReferenceDocumentList
-              documents={assetDocuments(logSheet?.referenceDocuments, entry.assetId, entry.classId)}
+              documents={shows.documents
+                ? assetDocuments(logSheet?.referenceDocuments, entry.assetId, entry.classId)
+                : []}
               source={logSheet?.serverId ? { kind: 'round', serverId: logSheet.serverId } : null}
               heading="مستندات تجهیز"
             />
@@ -428,7 +435,7 @@ function AssetFillDialog({
                 }
                 // Where this asset's signatures stand: the server's verdict from the last bundle,
                 // and this device's baseline (backend roadmap §32).
-                previousReadings={entry.previousReadings}
+                previousReadings={shows.assetHistory ? entry.previousReadings : undefined}
                 alarmedFields={alarmedFields(entry.assetCard)}
                 signatureContext={
                   logSheet
@@ -614,6 +621,7 @@ export function LogSheetFillPage() {
   // filing a report the user can't sync would just strand it locally forever, unsynced,
   // with no visible error.
   const canReportNfcFault = hasPermission(authSession, PERM_NFC_FAULT_REPORT)
+  const shows = useTabletVisibility()
   // Empty until a server that knows them has sent the reasons (backend V79).
   const excuseReasons = hasPermission(authSession, PERM_ROUND_EXCUSE) ? settings.excuseReasons ?? [] : []
 
@@ -1527,7 +1535,7 @@ export function LogSheetFillPage() {
 
       {/* The template's procedures (backend V60): how to walk this round. */}
       <ReferenceDocumentList
-        documents={templateDocuments(logSheet.referenceDocuments)}
+        documents={shows.documents ? templateDocuments(logSheet.referenceDocuments) : []}
         source={logSheet.serverId ? { kind: 'round', serverId: logSheet.serverId } : null}
         heading="مستندات قالب"
       />

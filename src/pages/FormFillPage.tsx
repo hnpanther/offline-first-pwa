@@ -57,6 +57,7 @@ import {
 import { useNFC } from '@/hooks/useNFC'
 import { offerTagToField, releaseFieldTagClaim } from '@/services/scan/nfcFieldCapture'
 import { useAppStore } from '@/store'
+import { useTabletVisibility } from '@/hooks/useTabletVisibility'
 import { canReachServer } from '@/utils/connectivity'
 import { formFilingGate } from '@/utils/formVerification'
 import { hasPlantWideScope } from '@/types/auth'
@@ -72,6 +73,7 @@ export function FormFillPage() {
   const { formId, localId } = useParams<{ formId?: string; localId?: string }>()
   const mode: Mode = localId ? 'edit' : 'new'
   const authSession = useAppStore(s => s.authSession)
+  const shows = useTabletVisibility()
   const saverName = authSession?.fullName?.trim() || authSession?.username
   const plantWide = hasPlantWideScope(authSession)
 
@@ -516,7 +518,7 @@ export function FormFillPage() {
       )}
       {/* The form's guides (backend V60), listed with the catalogue; opened online only. */}
       <ReferenceDocumentList
-        documents={definition?.referenceDocuments ?? []}
+        documents={shows.documents ? definition?.referenceDocuments ?? [] : []}
         source={definition ? { kind: 'form', formId: definition.id } : null}
         heading="مستندات فرم"
       />

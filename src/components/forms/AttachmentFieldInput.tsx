@@ -25,7 +25,10 @@ import {
   getAttachmentsByIds,
   getAttachmentsForEntry,
   getAttachmentsForFormField,
+  getDeletedAttachmentIds,
+  isAttachmentOwnedByUser,
   removeAttachment,
+  removeServerHeldAttachment,
   retryFailedAttachment,
   saveAttachment
 } from '@/services/storage/attachments'
@@ -107,19 +110,27 @@ export function createCaptureGuard() {
  *       item on screen to delete — a dead end the operator could not escape.</li>
  * </ul>
  *
- * <p>Answering from the device settles both: the reference becomes what the counter has always
- * measured, and an orphan is **adopted** rather than dropped — which is the only route by which
- * a tablet already carrying one can be freed. Deliberately narrow: the rows passed in are those
- * for exactly this (sheet, asset, field), which are this field's own captures by definition.
- * Nothing is invented and nothing is deleted.
+ * <p>Asking the device settles both: every row it holds is named, and an orphan is **adopted**
+ * rather than left out — which is the only route by which a tablet already carrying one can be
+ * freed. Deliberately narrow: the rows passed in are those for exactly this (sheet, asset, field),
+ * which are this field's own captures by definition.
  *
+ * <p><b>A file this device has no row for is kept</b> (issue S-41). It was captured on another
+ * tablet or in the panel, or its row was purged here with the delivered round. This used to drop
+ * it, so opening an asset on a second tablet and saving it removed the photograph from the answer.
+ * Only `deleted` leaves: what the operator removed here.
+ *
+ * @param deleted ids the operator removed on this device
  * @returns the ids to publish, and whether that differs from what the field names today
  */
 export function fieldReferenceFor(
-  deviceRows: Pick<LocalAttachment, 'id'>[],
-  currentIds: string[]
+  deviceRows: Pick<LocalAttachment, 'id' | 'idRemintedFrom'>[],
+  currentIds: string[],
+  deleted: readonly string[] = []
 ): { ids: string[]; changed: boolean } {
-  const ids = deviceRows.map(row => row.id)
+  // A file whose id was taken lives on under a new one (`attachmentIdTaken.ts`); the old id is somebody else's.
+  const gone = new Set([...deleted, ...deviceRows.flatMap(row => row.idRemintedFrom ?? [])])
+  const ids = [...new Set([...currentIds, ...deviceRows.map(row => row.id)])].filter(id => !gone.has(id))
   const changed =
     ids.length !== currentIds.length || ids.some((id, i) => id !== currentIds[i])
   return { ids, changed }
@@ -145,14 +156,16 @@ export function fieldReferenceFor(
  */
 export function fieldReferenceForOwner(
   ownerUserId: string | null,
-  deviceRows: Pick<LocalAttachment, 'id'>[],
+  deviceRows: Pick<LocalAttachment, 'id' | 'idRemintedFrom'>[],
   currentIds: string[],
-  edit: { add?: string; remove?: string } = {}
+  edit: { add?: string; remove?: string } = {},
+  deleted: readonly string[] = []
 ): { ids: string[]; changed: boolean } {
-  if (ownerUserId) return fieldReferenceFor(deviceRows, currentIds)
-  const ids = currentIds.filter(id => id !== edit.remove)
+  const gone = edit.remove ? [...deleted, edit.remove] : deleted
+  if (ownerUserId) return fieldReferenceFor(deviceRows, currentIds, gone)
+  const ids = currentIds.filter(id => !gone.includes(id))
   if (edit.add && !ids.includes(edit.add)) ids.push(edit.add)
-  return fieldReferenceFor(ids.map(id => ({ id })), currentIds)
+  return fieldReferenceFor(ids.map(id => ({ id })), currentIds, gone)
 }
 
 interface Props {
@@ -232,6 +245,11 @@ export function AttachmentFieldInput({
         }
 
   const [items, setItems] = useState<LocalAttachment[]>([])
+  /** Files the answer names that this device has no row for; the server (or another tablet) has them. */
+  const [serverHeld, setServerHeld] = useState<string[]>([])
+  /** Removed while this field is open. A drained deletion leaves no row to say so. */
+  const removedHere = useRef(new Set<string>())
+  const deletedIds = async () => [...removedHere.current, ...(await getDeletedAttachmentIds(ids))]
   /** Everything the device knows this field holds — the number the ceiling is judged against. */
   const [fieldCount, setFieldCount] = useState(0)
   /** Attachment id → object URL, for images, audio and video alike. */
@@ -283,6 +301,15 @@ export function AttachmentFieldInput({
   const refresh = useCallback(async () => {
     const rows = isFormOwner ? [] : await getAttachmentsByIds(ids)
     if (!isFormOwner) setItems(rows)
+    // Local files first, then the server's: a slow link must not hold back what is already here.
+    const showMedia = async (local: LocalAttachment[], remote: string[]) => {
+      const urls = await mediaUrls.current!.update(local)
+      if (!urls) return
+      setMediaSrc(urls)
+      if (remote.length === 0 || kind !== 'IMAGE') return
+      const all = await mediaUrls.current!.update([...local, ...remote.map(id => ({ id, kind }))])
+      if (all) setMediaSrc(all)
+    }
 
     // Counted separately from what is displayed, because the two answer different questions.
     // The list shows what this form value references; the ceiling is enforced by the server
@@ -300,10 +327,15 @@ export function AttachmentFieldInput({
       setItems(selected)
       setAvailable(forField.filter(file => !ids.includes(file.id)))
       setFieldCount(ids.length)
-      const urls = await mediaUrls.current!.update(selected)
-      if (urls) setMediaSrc(urls)
+      const remote = ids.filter(id => !selected.some(file => file.id === id))
+      setServerHeld(remote)
+      await showMedia(selected, remote)
       return
     }
+    const deleted = await deletedIds()
+    const remote = ids.filter(id => !deleted.includes(id) && !rows.some(row => row.id === id))
+    remote.forEach(id => counted.add(id))
+    setServerHeld(remote)
     setFieldCount(counted.size)
 
     // A row this device holds for this field that the form value does not name is **adopted**
@@ -318,17 +350,17 @@ export function AttachmentFieldInput({
     // person who captured it — and with no operator bound yet, nothing is adopted and nothing is
     // dropped: see {@link fieldReferenceForOwner}. `boundUserId` re-runs this once the session
     // binds, so an orphan left in the meantime is adopted without the field being reopened.
-    const repaired = fieldReferenceForOwner(owner, forField, ids)
-    const shown = repaired.changed && !readOnly ? forField : rows
+    const repaired = fieldReferenceForOwner(owner, forField, ids, {}, deleted)
+    let shown = rows
     if (repaired.changed && !readOnly) {
-      setItems(forField)
+      shown = [...rows, ...forField.filter(file => !rows.some(row => row.id === file.id))]
+      setItems(shown)
       onChange(buildAttachmentRef(repaired.ids))
     }
 
     // URLs for what is on screen, every kind. An image's reclaimed bytes are fetched back
-    // rather than shown as a gap. `null` means a newer refresh owns the URLs now.
-    const urls = await mediaUrls.current!.update(shown)
-    if (urls) setMediaSrc(urls)
+    // rather than shown as a gap.
+    await showMedia(shown, remote)
   }, [ids.join(','), logSheetLocalId, formSubmissionLocalId, assetId, fieldKey, boundUserId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
@@ -439,7 +471,7 @@ export function AttachmentFieldInput({
     if (isFormOwner) { editFormReference(attachment.id, true); return }
     const onDevice = await listForField(capturedBy)
     onChange(buildAttachmentRef(
-      fieldReferenceForOwner(capturedBy, onDevice, ids, { add: attachment.id }).ids))
+      fieldReferenceForOwner(capturedBy, onDevice, ids, { add: attachment.id }, await deletedIds()).ids))
   }
 
   /**
@@ -640,13 +672,17 @@ export function AttachmentFieldInput({
     // whether to carry it there (sheet not yet submitted) or keep the server's copy as
     // delivered evidence (sheet submitted).
     if (isFormOwner) { editFormReference(id, false); return }
-    await removeAttachment(id)
+    const sessionUser = await getSessionUserId()
+    const row = items.find(item => item.id === id)
+    if (row && (!sessionUser || isAttachmentOwnedByUser(row, sessionUser))) await removeAttachment(id)
+    else await removeServerHeldAttachment({ id, ...ownerKeys(), fieldKey, kind }, sessionUser)
+    removedHere.current.add(id)
     // Rebuilt from the device for the same reason as `persist`: subtracting from the id
     // list this render closed over means two deletes in quick succession disagree, and
     // the loser's list resurrects a reference to a row that is already gone.
     const owner = await getSessionUserId()
     const onDevice = await listForField(owner)
-    onChange(buildAttachmentRef(fieldReferenceForOwner(owner, onDevice, ids, { remove: id }).ids))
+    onChange(buildAttachmentRef(fieldReferenceForOwner(owner, onDevice, ids, { remove: id }, await deletedIds()).ids))
     await refresh()
   }
 
@@ -808,18 +844,37 @@ export function AttachmentFieldInput({
         />
       )}
 
-      {items.length === 0 && (
+      {items.length === 0 && serverHeld.length === 0 && (
         <Typography variant="caption" color="text.secondary">
           {t.attachments.none}
         </Typography>
       )}
 
       <Stack spacing={1}>
-        {isFormOwner && ids.filter(id => !items.some(item => item.id === id)).map(id => (
-          <Stack key={id} direction="row" spacing={1}>
-            <Typography variant="caption">پیوست بدون نسخهٔ محلی · {id}</Typography>
-            {!readOnly && <Button onClick={() => editFormReference(id, false)}>حذف از پاسخ</Button>}
-          </Stack>
+        {serverHeld.map(id => (
+          <Box
+            key={id}
+            sx={{ display: 'flex', alignItems: 'center', gap: 1, p: 1, border: '1px solid', borderColor: 'divider', borderRadius: 1 }}
+          >
+            {mediaSrc.get(id) && (
+              <Box
+                component="img"
+                src={mediaSrc.get(id)}
+                alt={label}
+                sx={{ width: 56, height: 56, objectFit: 'cover', borderRadius: 1 }}
+              />
+            )}
+            <Typography variant="caption" color="text.secondary" sx={{ flexGrow: 1, minWidth: 0 }}>
+              {mediaSrc.get(id)
+                ? t.attachments.fromServer
+                : `${t.attachments.notOnDevice}${kind === 'IMAGE' ? ` ${t.attachments.connectToSee}` : ''}`}
+            </Typography>
+            {!readOnly && (
+              <IconButton size="small" color="error" aria-label={t.attachments.removeFile} onClick={() => void handleRemove(id)}>
+                <DeleteIcon fontSize="small" />
+              </IconButton>
+            )}
+          </Box>
         ))}
         {isFormOwner && !readOnly && available.map(file => (
           <Button key={file.id} disabled={atLimit} onClick={() => editFormReference(file.id, true)}>

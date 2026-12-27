@@ -1205,3 +1205,30 @@ What the device does:
 Still deferred: void/reopen actions (the client already coerces `APPROVED`/`VOIDED` if the wire
 grows, and history lists them), review triage, fixed CBM/HSE templates, Kafka handoff. Contract:
 project store `docs/form-mobile-api.md`.
+
+---
+
+# 18. Data from other systems on a form and on an asset — the device half — **not built; designed 2026-12-27**
+
+The design is the backend's [roadmap §76](../../backend-offline-first/docs/roadmap.md#connected-form). What it asks of the
+tablet, so that it is not discovered late:
+
+- **The tablet talks to the site server only.** It sends a code and draws what comes back; it holds no address and no key.
+- **Three connection modes per field.** «آنلاین در صورت امکان» asks at the scan and otherwise keeps the code as `PENDING`;
+  «فقط آنلاین» also stops the final submit until the operator has seen an answer, and says so when the form opens;
+  «فقط اسکن» never asks. «Online» is an answer to this request within 7 seconds, not `navigator.onLine` and not
+  `serverReachable`, which is the lesson of issue S-01.
+- **A draft is always saved**, whatever the mode. The code lives in `formSubmissions.formData` like any answer, so a restart,
+  a sign-out and the retention rules treat it as work. No new table and no Dexie version.
+- **A changed key empties the values in the same write**, and an answer for an earlier code is dropped. The request carries
+  the code it asked about, and the answer is compared with the field as it is then.
+- **On reconnection** a draft in «فقط آنلاین» asks again by itself; nothing is submitted without the operator.
+- **A value the server wrote later** replaces that one field when the filing is refreshed. It is not an edit, does not mark
+  the filing unsent, and never replaces an answer the operator changed since.
+- **The section on an asset** is fetched on demand and kept in memory, as «سوابق بیشتر» is. It follows a third switch beside
+  the two of backend V83 through `useTabletVisibility`.
+- `X-Client-Features` gains `external-v1`; an app without it cannot start such a form.
+
+Tests to write first: the three modes × (online, offline, server up and other system down); a connection lost between the
+scan and the answer; two scans with the answers in the wrong order; an app restart in each state; the server's value arriving
+while the operator edits another field of the same filing.
