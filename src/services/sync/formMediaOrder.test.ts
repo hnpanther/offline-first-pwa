@@ -149,6 +149,48 @@ describe('a refusal met while preparing the filing (issue S-25)', () => {
     expect(await stored(behind)).toMatchObject({ syncStatus: 'synced' })
   })
 
+  // Issue S-33: with the file store down every upload answers 503, and a filing without files is still taken.
+  it.each([429, 503, 504])('a photograph answered %i holds its own filing and no other', async status => {
+    const withPhoto = await queuedWithSignature()
+    const behind = await queuedPlain('behind')
+    uploadAttachment.mockRejectedValue(new ApiError(status, 'بعداً'))
+
+    const result = await pushPendingFormFinals()
+    expect(result).toMatchObject({ synced: 1, failed: 0 })
+    expect(result.transientError).toBeUndefined()
+    expect(await stored(withPhoto)).toMatchObject({ syncStatus: 'pending', formData: { operatorSig: 'sig-1' } })
+    expect((await stored(withPhoto)).syncError).toBeUndefined()
+    expect(await getAttachment('sig-1')).toMatchObject({ syncError: 'بعداً' })
+    expect(await stored(behind)).toMatchObject({ syncStatus: 'synced' })
+
+    uploadAttachment.mockResolvedValue({ id: 'sig-1' })
+    expect(await pushPendingFormFinals()).toEqual({ synced: 1, failed: 0 })
+    expect(await stored(withPhoto)).toMatchObject({ syncStatus: 'synced' })
+  })
+
+  it('a photograph this tablet gives up on holds its own filing and no other (S-35)', async () => {
+    const withPhoto = await queuedWithSignature()
+    const behind = await queuedPlain('behind')
+    uploadAttachment.mockRejectedValue(new ApiError(0, 'زمان', { code: 'CLIENT_TIMEOUT' }))
+
+    const result = await pushPendingFormFinals()
+    expect(result).toMatchObject({ synced: 1, failed: 0 })
+    expect(result.transientError).toBeUndefined()
+    expect(await stored(withPhoto)).toMatchObject({ syncStatus: 'pending', formData: { operatorSig: 'sig-1' } })
+    expect(await getAttachment('sig-1')).toMatchObject({ syncError: 'زمان', failedUploads: 1 })
+    expect(await stored(behind)).toMatchObject({ syncStatus: 'synced' })
+  })
+
+  it.each([0, 401])('a photograph answered %i ends the pass, with nothing marked', async status => {
+    const withPhoto = await queuedWithSignature()
+    uploadAttachment.mockRejectedValue(new ApiError(status, 'قطع'))
+
+    expect((await pushPendingFormFinals()).transientError).toBeTruthy()
+    expect(submitFormFinal).not.toHaveBeenCalled()
+    expect(await stored(withPhoto)).toMatchObject({ syncStatus: 'pending' })
+    expect(await getAttachment('sig-1')).toMatchObject({ syncStatus: 'pending' })
+  })
+
   it.each([403, 500])('a removal answered %s does not keep the filing on the tablet (S-31)', async status => {
     const localId = await queuedPlain('photo removed')
     await db.formSubmissions.where('localId').equals(localId).modify({ serverId: '12', serverStatus: 'DRAFT', serverUpdatedAt: 5 })

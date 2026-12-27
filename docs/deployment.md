@@ -347,6 +347,11 @@ to load a file that contains them.
 
 ```nginx
 # /etc/nginx/sites-available/offline-pwa
+
+# How often one address may ask to sign in: about one request a second, up to 30 at once. The backend
+# locks a username after five wrong passwords, which stops guessing but not asking.
+limit_req_zone $binary_remote_addr zone=pwa_auth:10m rate=60r/m;
+
 server {
     listen 80;
     server_name 192.168.1.4;
@@ -402,6 +407,31 @@ server {
         add_header Cache-Control "public, max-age=31536000, immutable";
     }
 
+    # The calls that need no session: sign-in, the one-time code and another one, the device
+    # challenge, both enrolment calls. The same limit as the image (docker/DEPLOY.md).
+    limit_req_status 429;
+
+    location ~ ^/api/(auth/(login|challenge|otp(/resend)?)|devices/enrollment-requests(/.*)?)$ {
+        limit_req zone=pwa_auth burst=30 nodelay;
+        error_page 429 @pwa_rate_limited;
+
+        proxy_pass http://127.0.0.1:8081;
+
+        proxy_set_header Host              $host;
+        proxy_set_header X-Real-IP         $remote_addr;
+        proxy_set_header X-Forwarded-For   $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+
+    # In the backend's own error shape, so the app shows the sentence.
+    location @pwa_rate_limited {
+        default_type application/json;
+        include /etc/nginx/snippets/security-headers.conf;
+        add_header Retry-After   "30" always;
+        add_header Cache-Control "no-store" always;
+        return 429 '{"message":"تعداد درخواست‌های ورود از این دستگاه بیش از حد مجاز است. کمی صبر کنید و دوباره تلاش کنید."}';
+    }
+
     location /api/ {
         proxy_pass http://127.0.0.1:8081/api/;
 
@@ -438,6 +468,13 @@ sudo ln -sf /etc/nginx/sites-available/offline-pwa /etc/nginx/sites-enabled/offl
 sudo nginx -t          # must pass
 sudo systemctl reload nginx
 ```
+
+**The sign-in limit counts per client address.** If every tablet reaches this server through one NAT
+address they share it, and a shift of thirty signing in within a minute needs about 60–120 requests, half as
+many again with one-time codes. Read the access log at a shift change and raise `rate` and `burst` until it fits;
+a refused tablet shows «تعداد درخواست‌های ورود از این دستگاه بیش از حد مجاز است…» and works again within
+seconds. An installation that copied this file before 2026-12-27 has no limit at all: add the
+`limit_req_zone` line and the two `location` blocks to it. The Windows file below has the same ones.
 
 Then look at what a browser gets. Every one of the three must show the policy, because a `location` with
 an `add_header` of its own silently drops the inherited ones:
@@ -624,6 +661,10 @@ http {
     include       mime.types;
     default_type  application/octet-stream;
 
+    # How often one address may ask to sign in: about one request a second, up to 30 at once. The backend
+    # locks a username after five wrong passwords, which stops guessing but not asking.
+    limit_req_zone $binary_remote_addr zone=pwa_auth:10m rate=60r/m;
+
     server {
         listen 80;
         server_name pwa.hnp.com 192.168.1.101;
@@ -676,6 +717,31 @@ http {
         location /assets/ {
             include D:/MyApp/nginx/conf/snippets/security-headers.conf;
             add_header Cache-Control "public, max-age=31536000, immutable";
+        }
+
+        # The calls that need no session: sign-in, the one-time code and another one, the device
+        # challenge, both enrolment calls. The same limit as the image (docker/DEPLOY.md).
+        limit_req_status 429;
+
+        location ~ ^/api/(auth/(login|challenge|otp(/resend)?)|devices/enrollment-requests(/.*)?)$ {
+            limit_req zone=pwa_auth burst=30 nodelay;
+            error_page 429 @pwa_rate_limited;
+
+            proxy_pass http://127.0.0.1:8081;
+
+            proxy_set_header Host              $host;
+            proxy_set_header X-Real-IP         $remote_addr;
+            proxy_set_header X-Forwarded-For   $remote_addr;
+            proxy_set_header X-Forwarded-Proto $scheme;
+        }
+
+        # In the backend's own error shape, so the app shows the sentence.
+        location @pwa_rate_limited {
+            default_type application/json;
+            include D:/MyApp/nginx/conf/snippets/security-headers.conf;
+            add_header Retry-After   "30" always;
+            add_header Cache-Control "no-store" always;
+            return 429 '{"message":"تعداد درخواست‌های ورود از این دستگاه بیش از حد مجاز است. کمی صبر کنید و دوباره تلاش کنید."}';
         }
 
         location /api/ {

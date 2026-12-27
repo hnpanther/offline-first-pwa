@@ -1,6 +1,6 @@
 import { deleteRemoteAttachment, uploadAttachment } from '@/services/api'
 import { ApiError } from '@/services/api/client'
-import { classifyDeliveryFailure, stopsThePass } from '@/services/sync/failureClassifier'
+import { classifyDeliveryFailure, isClientTimeout, stopsThePass } from '@/services/sync/failureClassifier'
 import {
   attachmentIdsOf,
   deleteAttachment,
@@ -170,7 +170,8 @@ export async function getOwnPendingAttachments(): Promise<LocalAttachment[]> {
  * log-sheet deletions or purge blobs — those stay on the shared attachment pass, so a form
  * upload cannot change when a round's photos go up.
  *
- * @returns `aborted` when the link died mid-file; the row is left exactly as it was.
+ * @returns `aborted` when the link or the session ended mid-file; the row is left exactly as it was.
+ *          `ok` says nothing about every file having gone: the caller asks what is still unsent.
  */
 export async function syncPendingFormAttachments(
   formSubmissionLocalId: string,
@@ -190,10 +191,13 @@ export async function syncPendingFormAttachments(
       r.syncStatus !== 'synced'
   )
   const owned = await ownWork(pending, userId)
-  for (const attachment of owned) {
+  for (const attachment of fewestFailuresFirst(owned)) {
     if (signal?.aborted) return 'aborted'
     const outcome = await uploadOne(attachment, signal)
     if (outcome === 'aborted') return 'aborted'
+    // This filing waits for its file, and only this one: a file store that is down answers 503 for
+    // photographs while a filing without any is still accepted (issues S-31, S-33).
+    if (outcome === 'unavailable') break
   }
   return 'ok'
 }
@@ -210,12 +214,16 @@ export async function syncPendingAttachments(signal?: AbortSignal): Promise<Atta
   let uploaded = 0
   let failed = 0
 
-  for (const attachment of pending) {
+  for (const attachment of fewestFailuresFirst(pending)) {
     if (signal?.aborted) break
     const outcome = await uploadOne(attachment, signal)
     if (outcome === 'uploaded') uploaded++
     else if (outcome === 'failed') failed++
-    else break // transport died — stop the pass rather than hammering a dead link
+    else {
+      // The next file would meet the same answer — stop the pass rather than send every photograph into it.
+      if (outcome === 'unavailable') failed++
+      break
+    }
   }
 
   // Reclaim space from files that have been safely on the server long enough.
@@ -359,7 +367,22 @@ async function drainPendingDeletes(
   return { removed, stopped }
 }
 
-type UploadOutcome = 'uploaded' | 'failed' | 'aborted'
+/**
+ * `aborted`: no link or no session, the row untouched. `unavailable`: the server or something in front
+ * of it answered that it cannot take files now, or the upload ran out of time, the reason recorded.
+ * Both end the run of files.
+ */
+type UploadOutcome = 'uploaded' | 'failed' | 'aborted' | 'unavailable'
+
+/**
+ * Files the server has refused least often first, otherwise in the queue's own order.
+ *
+ * A pass ends at an answer such as 503 or 504, and one heavy file may get that answer every time. In
+ * a fixed order it would be met first on every pass and nothing behind it would ever leave (issue S-33).
+ */
+function fewestFailuresFirst(rows: LocalAttachment[]): LocalAttachment[] {
+  return [...rows].sort((a, b) => (a.failedUploads ?? 0) - (b.failedUploads ?? 0))
+}
 
 /**
  * A file of a round the server voided, refused by the server — parked, never deleted.
@@ -427,9 +450,10 @@ async function uploadOne(
     await markAttachmentSynced(attachment.id)
     return 'uploaded'
   } catch (err) {
-    if (err instanceof ApiError && err.status === 0) {
-      // Offline or server unreachable — leave the row exactly as it was so the next pass
-      // retries it. Marking it failed here would make a network blip look like a rejection.
+    if (err instanceof ApiError && !isClientTimeout(err) && (err.status === 0 || err.status === 401)) {
+      // Offline, server unreachable or signed out — leave the row exactly as it was so the next pass
+      // retries it. Marking it failed here would make a network blip look like a rejection. A timeout
+      // is counted instead: left unmarked, one heavy file was met first on every pass (issue S-35).
       return 'aborted'
     }
     if (isAttachmentIdTaken(err)) {
@@ -446,6 +470,6 @@ async function uploadOne(
       isPermanentFailure(err) || (await isRefusedVoidEvidence(attachment, err)),
       err instanceof ApiError ? err.status : undefined
     )
-    return 'failed'
+    return stopsThePass(err) ? 'unavailable' : 'failed'
   }
 }

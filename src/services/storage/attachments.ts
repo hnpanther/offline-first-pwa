@@ -219,11 +219,12 @@ export async function markAttachmentFailed(
   permanent = false,
   failedStatus?: number
 ): Promise<void> {
-  await db.attachments.update(id, {
-    syncStatus: 'failed',
-    syncError,
-    permanentFailure: permanent || undefined,
-    failedStatus
+  await db.attachments.where('id').equals(id).modify(row => {
+    row.syncStatus = 'failed'
+    row.syncError = syncError
+    row.permanentFailure = permanent || undefined
+    row.failedStatus = failedStatus
+    row.failedUploads = (row.failedUploads ?? 0) + 1
   })
 }
 
@@ -244,7 +245,8 @@ export async function retryFailedAttachment(id: string): Promise<void> {
     syncStatus: 'pending',
     syncError: undefined,
     permanentFailure: undefined,
-    failedStatus: undefined
+    failedStatus: undefined,
+    failedUploads: undefined
   })
 }
 

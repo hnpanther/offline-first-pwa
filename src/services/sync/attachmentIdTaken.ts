@@ -88,7 +88,8 @@ function remintedCopy(attachment: LocalAttachment, newId: string): LocalAttachme
     syncStatus: 'pending',
     syncError: undefined,
     permanentFailure: undefined,
-    failedStatus: undefined
+    failedStatus: undefined,
+    failedUploads: undefined
   }
 }
 

@@ -139,7 +139,7 @@ export function LoginPage() {
     })()
   }, [reachability])
 
-  const { control, handleSubmit } = useForm<LoginForm>({
+  const { control, handleSubmit, setValue } = useForm<LoginForm>({
     defaultValues: { username: '', password: '' }
   })
 
@@ -167,6 +167,9 @@ export function LoginPage() {
         setDeviceGate(null)
         navigate(postLoginPath(), { replace: true })
       } else if (result.codeRequired) {
+        // The form is only hidden: on a shared tablet «بازگشت» showed the next person this password,
+        // filled in and one press from being sent (issue S-32). Another code needs no password.
+        setValue('password', '')
         setDeviceGate(null)
         setAwaitedCode(result.codeRequired)
       } else if (result.deviceGate) {

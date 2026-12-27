@@ -1709,8 +1709,11 @@ A code-verified assessment of the PWA and Capacitor Android APK against **OWASP 
 A read-only code audit of commits `ab87102`, `0a4e184`, and `a9785d5` (PWA) plus `5755cc5`,
 `4d020b5`, and `9b31dc0` (backend), verifying the December 25 fixes (`S-24`–`S-31`, `SA-01`,
 `SA-04`, `A-05`) and auditing the newly added **V81 tablet clock warning/evidence** and **V82
-one-time sign-in code (OTP)** flow. Nothing here has been fixed yet; no tests or builds were
-executed in this pass.
+one-time sign-in code (OTP)** flow.
+
+**S-32 to S-34 were checked against the code and fixed on 2026-12-27**, with no Dexie version bump. Each was real; what was done differently
+from the proposal is under *Resolution*. [S-35](#s-35) was found while fixing S-33 and fixed the same day. S-32, S-33 and S-35 reach a
+tablet with the next app build.
 
 The server half is R-61 to R-64 in the
 [backend register](../../backend-offline-first/docs/issue.md#december-26-review-v81-v82-and-follow-up).
@@ -1719,9 +1722,10 @@ The server half is R-61 to R-64 in the
 
 | Priority | Id | Category | Severity | Fix Risk | Est. Effort | Title | Status |
 |---|---|---|---|---|---|---|---|
-| **P1** | [S-32](#s-32) | **Security** | Medium | **Very Low** | <0.25 d | `LoginPage` hides the login form when entering `SignInCodeForm` without clearing `password`, leaving the previous user's plaintext password pre-filled on a shared tablet | Open |
-| **P2** | [S-33](#s-33) | **Data Loss / Sync** | Low–Medium | **Very Low** | <0.25 d | `attachmentSync.ts` `uploadOne` checks only `err.status === 0` instead of `stopsThePass(err)`, hammering the server and marking media `failed` on `401`/`408`/`429`/`502`/`503`/`504` | Open |
-| **P2** | [S-34](#s-34) | **Security** | Low | **Very Low** | <0.25 d | Non-Docker nginx deployment guide (`docs/deployment.md`) omits `location ^~ /api/auth/otp` rate-limiting added in Docker's `default.conf.template` | Open |
+| **P1** | [S-32](#s-32) | **Security** | Medium | **Very Low** | <0.25 d | `LoginPage` hides the login form when entering `SignInCodeForm` without clearing `password`, leaving the previous user's plaintext password pre-filled on a shared tablet | **Fixed 2026-12-27** |
+| **P2** | [S-33](#s-33) | **Data Loss / Sync** | Low–Medium | **Very Low** | <0.25 d | `attachmentSync.ts` `uploadOne` checks only `err.status === 0` instead of `stopsThePass(err)`, hammering the server and marking media `failed` on `401`/`408`/`429`/`502`/`503`/`504` | **Fixed 2026-12-27** |
+| **P2** | [S-34](#s-34) | **Security** | Low | **Very Low** | <0.25 d | Non-Docker nginx deployment guide (`docs/deployment.md`) omits `location ^~ /api/auth/otp` rate-limiting added in Docker's `default.conf.template` | **Fixed 2026-12-27** |
+| **P2** | [S-35](#s-35) | **Data Loss / Sync** | Low | Low | <0.25 d | An upload that never finishes in 120 s ends every pass at the same file | **Fixed 2026-12-27** |
 
 ### Classification by category (both repositories — December 26 follow-up)
 
@@ -1751,6 +1755,8 @@ The server half is R-61 to R-64 in the
 
 *Verify.* Component/unit test on `LoginPage` simulating a `codeRequired` response followed by clicking «بازگشت» (and `codeEnded`), asserting `username` is preserved while `password` is empty (`''`).
 
+*Resolution (2026-12-27).* The password is cleared when the code step opens; coming back needs nothing more, because the hidden field cannot be typed into. Asking for another code does not need the password. The device enrolment step keeps it on purpose ([device-features.md](device-features.md)). Checked in a browser on the built app: «بازگشت» and `OTP_ENDED` both show the name and an empty password. `loginPassword.test.ts` guards the order of the two lines, because the PWA has no DOM test environment.
+
 ---
 
 ### S-33
@@ -1769,6 +1775,8 @@ The server half is R-61 to R-64 in the
 
 *Verify.* Unit test in `attachmentSync` tests mocking `uploadAttachment` with `ApiError(503)` and `ApiError(401)` across two queued files, asserting the second file is not attempted and the first file is not marked `failed`.
 
+*Resolution (2026-12-27).* The proposed one-line change would have brought S-31 back: a file that gets 504 every time would be met first on every pass and hold back every file behind it, and a file store that is down (503) would hold back filings without any file. So the run of files ends, and also: the reason is still recorded on that file, files with the fewest failed uploads go first (`failedUploads`), and in the form lane only the filing that needs the file waits. 0 and 401 leave the file unmarked and end the pass. No file is ever dropped by any of this. Tests: `attachmentSync.test.ts`, `formMediaOrder.test.ts`; the rule is in [sync.md](sync.md).
+
 ---
 
 ### S-34
@@ -1786,3 +1794,19 @@ The server half is R-61 to R-64 in the
 *Fix.* Add the `location ^~ /api/auth/otp` rate-limited proxy block (matching `default.conf.template`) to the nginx configuration reference in `docs/deployment.md`.
 
 *Verify.* Diff `docs/deployment.md` auth location blocks against `docker/nginx/templates/default.conf.template`.
+
+*Resolution (2026-12-27).* The gap was wider: neither native example limited anything, `/api/auth/login` included. Both now carry the image's limit for all five calls, with the same Persian `429`. Both files were run as documented, on nginx 1.30.8 (Linux) and 1.30.4 (Windows): of 90 sign-in calls at once 34 passed and 56 got `429`, and other `/api/` calls were not limited. `nativeNginxLimit.test.ts` fails when the image limits a path the examples do not. An installed nginx changes only when its administrator copies the blocks. Tablets behind one NAT address share the limit; the guide says how to raise it.
+
+---
+
+### S-35
+
+**Category: Data Loss / Sync (queue order) · Priority: P2 · Severity: Low · Fix Risk: Low · Found and fixed 2026-12-27 — An upload that never finishes in 120 seconds ends every pass at the same file.**
+
+*What.* `apiClient.multipart` gives an upload `UPLOAD_TIMEOUT_MS` (120 s) and reports the timeout as status 0, the same as no link. The row is left untouched, so it keeps its place: a 25 MB video over a link slower than about 1.7 Mbit/s ends every pass, and files behind it, or filings behind its filing, wait until the tablet is on a faster link. Nothing is lost, and this is older than S-33.
+
+*Fix.* Give the timeout its own `ApiError.code`, as `CLIENT_TIMEOUT` does for JSON calls, and treat it as the server's own 408: counted on the file, the run of files ends, only its own filing waits.
+
+*Verify.* A file whose upload always times out, followed by a good one, in both lanes.
+
+*Resolution (2026-12-27).* As proposed. `multipart` now reports its timeout with the code `CLIENT_TIMEOUT`, also on an older WebView that rejects with a plain `AbortError`; a cancelled pass and a dead link do not carry it. The upload is counted on the file, which goes behind the others on the next pass, and in the form lane only its own filing waits. No file is parked or dropped by it. **What stays as it was:** the 120 seconds themselves, so a file too heavy for the link is not delivered until the link is faster. Tests: `uploadTimeout.test.ts`, `attachmentSync.test.ts`, `formMediaOrder.test.ts`; the rule is in [sync.md](sync.md).

@@ -14,7 +14,7 @@
  */
 
 import { ApiError } from '@/services/api/client'
-import { classifyDeliveryFailure } from '@/services/sync/failureClassifier'
+import { classifyDeliveryFailure, isClientTimeout } from '@/services/sync/failureClassifier'
 
 export interface SubmitLimits {
   maxItems: number
@@ -128,8 +128,8 @@ export async function submitInChunks<T, R>(
       results = await handlers.send(chunk)
     } catch (err) {
       const kind = classifySubmitFailure(err)
-      const timedOut = err instanceof ApiError &&
-        (err.status === 408 || err.status === 504 || (err.status === 0 && err.code === 'CLIENT_TIMEOUT'))
+      const timedOut = isClientTimeout(err) ||
+        (err instanceof ApiError && (err.status === 408 || err.status === 504))
       if (timedOut) {
         timeouts++
         if (chunk.length === 1 || timeouts >= timeoutBudget) {

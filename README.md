@@ -684,7 +684,8 @@ Login returns JWT + roles + permissions + `expiresAt`. Stored in IndexedDB `sync
 ### The one-time code (backend V82)
 
 For a person the administrator chose, a right password is followed by a six-digit code sent to their phone or e-mail. The login page
-then asks for it (`SignInCodeForm`), with a countdown and «ارسال دوبارهٔ کد». Nothing of it is stored on the tablet. Only a sign-in
+then asks for it (`SignInCodeForm`), with a countdown and «ارسال دوبارهٔ کد». Nothing of it is stored on the tablet, and the
+password is cleared from the login form when the code is asked for: «بازگشت» shows the name and an empty password. Only a sign-in
 with the server asks: a session already here, offline work and its delivery do not. The rules and the calls are in the backend's
 `docs/sign-in-code.md`.
 

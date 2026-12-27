@@ -113,6 +113,12 @@ export function withTimeout(signal: AbortSignal | undefined, timeoutMs: number):
   return { signal: combined, done }
 }
 
+/**
+ * `ApiError.code` of a request this client gave up on. Its status is 0, like a dead link, but it can
+ * belong to one large body alone (issue S-35): `isClientTimeout` in `failureClassifier.ts` asks.
+ */
+export const CLIENT_TIMEOUT = 'CLIENT_TIMEOUT'
+
 /** True when a caught error is our timeout rather than a genuine network failure. */
 function isTimeout(error: unknown): boolean {
   return error instanceof DOMException && error.name === 'TimeoutError'
@@ -222,7 +228,7 @@ async function request<T>(
     const expired = !signal?.aborted && (isTimeout(error) || isTimeout(timeout.signal.reason))
     throw new ApiError(0, expired
       ? 'پاسخی از سرور دریافت نشد (زمان انتظار به پایان رسید).'
-      : 'ارتباط با سرور برقرار نشد.', expired ? { code: 'CLIENT_TIMEOUT' } : undefined)
+      : 'ارتباط با سرور برقرار نشد.', expired ? { code: CLIENT_TIMEOUT } : undefined)
   } finally {
     timeout.done()
   }
@@ -295,9 +301,11 @@ async function multipart<T>(path: string, form: FormData, signal?: AbortSignal):
     })
   } catch (error) {
     useAppStore.getState().setServerReachable(false)
-    throw new ApiError(0, isTimeout(error)
+    // The reason is read as well: an older WebView rejects with a plain AbortError.
+    const expired = !signal?.aborted && (isTimeout(error) || isTimeout(timeout.signal.reason))
+    throw new ApiError(0, expired
       ? 'ارسال فایل در زمان مجاز کامل نشد.'
-      : 'ارتباط با سرور برقرار نشد.')
+      : 'ارتباط با سرور برقرار نشد.', expired ? { code: CLIENT_TIMEOUT } : undefined)
   } finally {
     timeout.done()
   }

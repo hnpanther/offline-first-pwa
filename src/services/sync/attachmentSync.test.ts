@@ -172,6 +172,82 @@ describe('syncPendingAttachments', () => {
     expect(uploadAttachment).toHaveBeenCalledTimes(1)
   })
 
+  // Issue S-33: only a dead link stopped it, so a restarting server was sent every photograph in turn.
+  it.each([408, 425, 429, 502, 503, 504])('stops the pass at %i, says why on that file and leaves the rest', async status => {
+    await saveAttachment(attachment({ id: 'a' }))
+    await saveAttachment(attachment({ id: 'b' }))
+    uploadAttachment.mockRejectedValue(new ApiError(status, 'بعداً'))
+
+    expect(await syncPendingAttachments()).toMatchObject({ uploaded: 0, failed: 1, remaining: 2 })
+    expect(uploadAttachment).toHaveBeenCalledTimes(1)
+    expect(await getAttachment('a')).toMatchObject({ syncError: 'بعداً' })
+    expect((await getAttachment('a'))?.permanentFailure).toBeUndefined()
+    expect(await getAttachment('b')).toMatchObject({ syncStatus: 'pending' })
+    expect((await getAttachment('b'))?.syncError).toBeUndefined()
+  })
+
+  it('stops the pass when the session ended, with no file marked', async () => {
+    await saveAttachment(attachment({ id: 'a' }))
+    await saveAttachment(attachment({ id: 'b' }))
+    uploadAttachment.mockRejectedValue(new ApiError(401, 'نشست پایان یافت'))
+
+    expect(await syncPendingAttachments()).toMatchObject({ failed: 0, remaining: 2 })
+    expect(uploadAttachment).toHaveBeenCalledTimes(1)
+    expect(await getAttachment('a')).toMatchObject({ syncStatus: 'pending' })
+  })
+
+  it('goes on after a 500, which may belong to that file alone', async () => {
+    await saveAttachment(attachment({ id: 'bad' }))
+    await saveAttachment(attachment({ id: 'good' }))
+    uploadAttachment.mockImplementation(async (args: { id: string }) => {
+      if (args.id === 'bad') throw new ApiError(500, 'خطای داخلی')
+    })
+    expect(await syncPendingAttachments()).toMatchObject({ uploaded: 1, failed: 1 })
+  })
+
+  it('a file that always times out does not keep the others on the tablet', async () => {
+    // Two of them already failed once while the server was down; nothing in the queue is new.
+    await saveAttachment(attachment({ id: 'a-heavy' }))
+    await saveAttachment(attachment({ id: 'b' }))
+    await saveAttachment(attachment({ id: 'c' }))
+    uploadAttachment.mockRejectedValue(new ApiError(503, 'سرویس در دسترس نیست'))
+    for (let pass = 0; pass < 3; pass++) await syncPendingAttachments()
+
+    uploadAttachment.mockImplementation(async (args: { id: string }) => {
+      if (args.id === 'a-heavy') throw new ApiError(504, 'timeout')
+    })
+    await syncPendingAttachments()
+    await syncPendingAttachments()
+
+    expect((await getAttachment('b'))?.syncStatus).toBe('synced')
+    expect((await getAttachment('c'))?.syncStatus).toBe('synced')
+    const heavy = await getAttachment('a-heavy')
+    expect(heavy).toMatchObject({ syncStatus: 'failed' })
+    expect(heavy?.blob).toBeInstanceOf(Blob)
+  })
+
+  // Issue S-35: the tablet's own 120 s limit is status 0 too, and used to leave the file first in the queue.
+  it('a file this tablet gives up on is counted, and the next pass starts with another', async () => {
+    await saveAttachment(attachment({ id: 'a-heavy' }))
+    await saveAttachment(attachment({ id: 'b' }))
+    await saveAttachment(attachment({ id: 'c' }))
+    uploadAttachment.mockImplementation(async (args: { id: string }) => {
+      if (args.id === 'a-heavy') throw new ApiError(0, 'زمان', { code: 'CLIENT_TIMEOUT' })
+    })
+
+    expect(await syncPendingAttachments()).toMatchObject({ uploaded: 0, failed: 1, remaining: 3 })
+    expect(uploadAttachment).toHaveBeenCalledTimes(1)
+    expect(await syncPendingAttachments()).toMatchObject({ uploaded: 2, failed: 1, remaining: 1 })
+
+    const heavy = await getAttachment('a-heavy')
+    expect(heavy).toMatchObject({ syncStatus: 'failed', syncError: 'زمان', failedUploads: 2 })
+    expect(heavy?.permanentFailure).toBeUndefined()
+    expect(heavy?.blob).toBeInstanceOf(Blob)
+
+    uploadAttachment.mockResolvedValue(undefined)
+    expect(await syncPendingAttachments()).toMatchObject({ uploaded: 1, remaining: 0 })
+  })
+
   it('records a 4xx rejection as failed — identical bytes get an identical refusal', async () => {
     await saveAttachment(attachment())
     uploadAttachment.mockRejectedValue(new ApiError(400, 'این فیلد پیوست نمی‌پذیرد'))

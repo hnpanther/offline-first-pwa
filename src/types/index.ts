@@ -700,6 +700,14 @@ export interface LocalAttachment {
    */
   failedStatus?: number
   /**
+   * How many times the server has answered an upload of this file with a failure. The queue sends the
+   * files with the fewest first, so one that always fails cannot stand in front of the others
+   * (issue S-33). Counted, not timed: the tablet's clock may be wrong.
+   *
+   * Plain, non-indexed property — needs no Dexie version bump.
+   */
+  failedUploads?: number
+  /**
    * The operator removed this file, the server still has it, and the deletion has not been
    * delivered yet.
    *

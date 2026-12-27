@@ -21,7 +21,7 @@
  * | `unknown` | not an answer at all | an abort, a broken body, a fault on this device |
  */
 
-import { ApiError } from '@/services/api/client'
+import { ApiError, CLIENT_TIMEOUT } from '@/services/api/client'
 
 export type DeliveryFailure =
   | 'unreachable'
@@ -83,6 +83,14 @@ export function isRetriedUnchanged(err: unknown): boolean {
 export function stopsThePass(err: unknown): boolean {
   const kind = classifyDeliveryFailure(err)
   return kind === 'unreachable' || kind === 'session'
+}
+
+/**
+ * This tablet gave up waiting. Still `unreachable`, but it may be this one body that is too large for
+ * the link, so a lane that treats a dead link as saying nothing about the item asks this first.
+ */
+export function isClientTimeout(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 0 && err.code === CLIENT_TIMEOUT
 }
 
 /** Whether the operator can put it right by changing what they entered or attached. */

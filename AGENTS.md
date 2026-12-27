@@ -259,7 +259,8 @@ There is **no** `pullMasterData` / full plant dump in the current design. Do not
   to a log sheet, so there is nowhere to put it until the sheet syncs and
   `bindAttachmentsToServerSheet` stamps the id.
 - `ApiError` status 0 (transport dead) leaves the row **untouched** and stops the pass. Marking
-  it failed would make a tunnel look like a rejection.
+  it failed would make a tunnel look like a rejection. Status 0 with the code `CLIENT_TIMEOUT` is the
+  exception: this tablet gave up on that one file, so it is counted on the file (issue S-35).
 - **Deleting an attachment has to reach the server, or the per-field ceiling drifts out of reach forever.** The server counts *its own* rows for `(logSheetId, assetId, fieldKey, kind)`; the device used to count only its own and delete only locally ("the server copy is left alone deliberately"). One delete was enough to make the two disagree permanently: the field showed a free slot, the server refused the next capture, and — because the refusal was a 4xx — the replacement was parked for good. With audio and video (ceiling **1**) a single retake locked the field. The fix has three parts and all three are load-bearing: (a) a delete on an **unsubmitted** sheet is carried to the server (`markAttachmentPendingDelete` → `drainPendingDeletes`), while on a **submitted** sheet it stays local — delivered evidence must survive someone tidying a tablet, and a sheet with no local row is treated as submitted; (b) the ceiling is counted from `getAttachmentsForEntry`, i.e. **every** row for that asset+field, not the ones the current form value happens to reference — a photo added from the web panel or another device counts on the server and must count here; (c) the server answers **409** (not 400) for "field is full", and `isPermanentFailure` excludes it, because that refusal stops being true the moment a slot frees. Deletions drain **before** uploads in the same pass, so a replacement taken after a delete is accepted immediately instead of waiting for the next tick. `pendingDelete` is a plain non-indexed property (no Dexie version bump) and every read path filters it out, so the file disappears for the operator the instant they tap delete even with no network. **The decision of which path a delete takes is read from IndexedDB, never from the component's `items`** — `removeAttachment(id)` in `storage/attachments.ts` re-reads the row itself, and that is the entire reason the function exists. The upload queue flips rows to `synced` in the background, so a photo taken a minute earlier is routinely already on the server while the last render still says `pending`; deciding from that snapshot took the local-only path and orphaned the server's copy — recreating the exact divergence this mechanism removes. The unit tests missed it because they called the marker directly; only a live run caught it. Never add a variant that accepts the row as an argument. Regression tests: `attachmentDelete.test.ts`, and `AttachmentApiIntegrationTest` on the server side.
 - A **permanent** refusal (4xx other than 401/408) sets `permanentFailure` and the row leaves
   the queue for good — `getPendingAttachments` filters it out. Classifying a failure without
@@ -1957,6 +1958,17 @@ every thirty seconds. Decide in every lane what `forbidden`, `missing` and `conf
 
 Leave the loop only when `stopsThePass(err)` says so. A 500 may belong to one form alone and repeat for ever: a `break` there
 kept every later form on the tablet, with nothing on the screen. Test each lane with a bad item **followed by a good one**.
+
+Stopping has its own trap (issue S-33). A lane that ends at a 503 or 504 and always starts from the same end meets the same bad item
+first on every pass. Whoever stops must also change the order: files go by `failedUploads`, fewest first. It is a count, because
+the tablet's clock may be wrong. And a 503 for a file says the file store is down, not the server: only the filing that needs the file waits.
+**Status 0 is two things** (issue S-35): no link, or our own time limit, which one large body can meet every time. Ask `isClientTimeout`.
+
+### A form that is hidden still holds what was typed (issue S-32, 2026-12-27)
+
+`display: none` kept the operator's password in the login form behind the one-time code, and «بازگشت» showed it to the next person on
+a shared tablet. Clear a secret when the step that needed it is over. The device enrolment card keeps the password on purpose: the
+form stays on the screen in front of whoever typed it.
 
 ### A new kind of local work is added to `localWork.ts` (issue SA-01, 2026-12-26)
 

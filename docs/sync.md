@@ -740,6 +740,22 @@ a draft, a discard or a file removal the server answers with a fault stays queue
 form lane reports it as a refusal without marking the form: after three passes in a row the header shows it, and the form goes by
 itself once the server can take it.
 
+**Files follow the same rule since issue S-33 (2026-12-27).** An upload answered 408, 425, 429, 502, 503 or 504 ends the run of files:
+the next one would meet the same answer, and each may be 25 MB. The reason stays on that file and it is tried again. Two things keep it
+from holding back anything else:
+
+- **The files the server has refused least often go first** (`failedUploads` on the row). A heavy file that times out every time would
+  otherwise be met first on every pass, and no file behind it would ever leave.
+- **In the form lane only that filing waits.** With the file store down every upload answers 503, and a filing without files is still
+  accepted. If the whole server is down, the next filing's own request says so and ends the pass.
+
+**An upload this tablet gives up on is counted in the same way (issue S-35).** `UPLOAD_TIMEOUT_MS` is 120 seconds, and the client reports
+that with status 0 and the code `CLIENT_TIMEOUT`. `isClientTimeout` tells it from a dead link. In the form lane each filing whose file
+runs out of time costs that pass up to two minutes. A file too heavy for the link stays on the tablet, last in the queue, until the link
+is faster: 25 MB needs about 1.7 Mbit/s.
+
+No link (0 without that code), a cancelled pass and an ended session (401) end the pass and leave the file unmarked.
+
 ### 6c. One read of the table per pass (issue P-08)
 
 The queue reads `getLogSheetsByStatus('submitted')` and the progress lane
