@@ -1,5 +1,8 @@
 # Open issues — review of 2026-11-16
 
+**Latest review.** [December 30 review of offline data integrity and delivery](#december-30-review-of-offline-data-integrity-and-delivery)
+includes the shared priority list for S-42 to S-52 and R-66 to R-70.
+
 A read-only review of this PWA and its backend
 (`H:\Project\offline-first-project\backend-offline-first`) for **offline sync, data loss,
 security, bugs and performance**, plus the production container image. The backend's half is in
@@ -1942,3 +1945,348 @@ tablet, with its photo shown and kept.
 
 *What it cannot repair.* An answer that lost a photo before this version is not rewritten. The file's row stays in
 the server's `attachments` table, under its round, asset and field, until it is reclaimed.
+
+## December 30 review of offline data integrity and delivery
+
+**Status.** All 16 entries below are open. This review records findings and proposed work only.
+The shared table keeps the original review numbers and orders the work by priority. P0 covers
+possible loss or misattribution of work, P1 delivery and recovery, P2 local history and compatibility,
+and P3 performance and capacity planning. The documentation correction can proceed independently. Each issue has one
+detailed entry in its owning repository. Follow the ID to that entry.
+
+**Scope and evidence.** Backend `3289618` and tablet `4877d9e` on `feat/cbm-log-sheet-parameter-rules`.
+The backend ran 4,236 tests with Testcontainers PostgreSQL, all passing. The PWA ran 2,337 passing
+tests with 20 skipped, including cases requiring server captures. Additional temporary tests used
+synthetic records, fake IndexedDB and controlled ordering or simulated responses. They verified
+the states described below and were removed. The proposed regression cases remain to be added.
+The review did not use production records, a physical tablet, a live outage or a database restore.
+An observed local state alone does not establish a production incident. Line numbers refer to
+the reviewed revisions. Tablet paths are relative to the PWA root. Backend Java paths start under
+`src/main/java/com/hnp/backendofflinefirst/`.
+
+| Priority | Review item | ID | Finding | Evidence or reason for deferral |
+|---|---:|---|---|---|
+| P0 | 1 | [S-42](#s-42) | An offline draft edit can silently overwrite another edit | Reproduced |
+| P0 | 2 | [S-43](#s-43) | A draft can be saved while queued for deletion | Reproduced through queue state |
+| P0 | 3 | [S-44](#s-44) | Correcting a refused final removes its protection against history refresh | Reproduced |
+| P0 | 4 | [S-45](#s-45) | Missing author metadata weakens shared-tablet attribution | Conditional, local selection verified |
+| P0 | 5 | [S-46](#s-46) | Finalization can overwrite a newer local save | Reproduced |
+| P1 | 6 | [S-47](#s-47) | History can advance past an unapplied server change | Merge reproduced |
+| P1 | 11 | [R-66](../../backend-offline-first/docs/issue.md#r-66) | Restoring an older server backup can stall the form history cursor | Restore scenario, code review |
+| P2 | 9 | [S-50](#s-50) | A recently delivered form can age out locally too soon | Eligibility reproduced |
+| P2 | 10 | [R-67](../../backend-offline-first/docs/issue.md#r-67) | Deleting a mirrored draft leaves stale copies on other devices | Code review |
+| P2 | 12 | [S-51](#s-51) | Older rounds can use the current asset class instead of the issued class | Legacy path, code review |
+| P3 | 7 | [S-48](#s-48) | Progress has no request splitting | **Deferred.** At most 10 sheets count against the default 500-item cap. The 500 assets are nested inside them. |
+| P3 | 8 | [S-49](#s-49) | A reduced server batch cap can stall final delivery | **Deferred.** The tablet splits requests at 20 items, well below the default server cap of 500. Forms go separately. |
+| P3 | 13 | [S-52](#s-52) | Repeated full row reads for the pending badge | **Deferred.** With 10 sheets and 10 forms, median counts took under 9 ms in the [site workload test](#site-workload-test-for-s-52). |
+| P3 | 14 | [R-68](../../backend-offline-first/docs/issue.md#r-68) | Inbox cost grows with every assigned bundle | Known cost |
+| P3 | 15 | [R-69](../../backend-offline-first/docs/issue.md#r-69) | A paginated operational-unit page reads the entire user directory | Code review |
+| Docs | 16 | [R-70](../../backend-offline-first/docs/issue.md#r-70) | The README describes a request-wide transaction for mobile batch submission | Verified against code |
+
+### Site workload test for S-52
+
+**Decision.** Keep [S-48](#s-48), [S-49](#s-49) and [S-52](#s-52) open at P3 and defer implementation.
+The site expects at most 10 log sheets with 50 assets each and 10 independent forms per tablet at reconnect.
+These are workload estimates. The batch comparison uses repository defaults, without verifying live settings.
+Revisit S-48 and S-49 if queue sizes or configured limits change, or if requests repeatedly exceed size or time limits.
+
+**Method.** A temporary Vitest test ran the PWA's `countOwnWork` in Node with fake IndexedDB, one operator with
+form submission permission, 10 numeric readings per asset and 10 answers per form. No attachments were included.
+Each scenario used one warm-up followed by 20 timed calls. For the write scenarios, the test updated one sheet's
+`updatedAt` before each call, outside the timer. The counter returned 20 waiting items before delivery and zero
+after delivery. The extra history consisted of 100 delivered sheets and 100 delivered forms in addition to the
+20 waiting items.
+
+| Stored workload | Before each count | Median (ms) | 95th percentile (ms) | Sheet reading-hook calls per count |
+|---|---|---:|---:|---:|
+| 10 sheets and 10 forms waiting | No change | 5.83 | 8.69 | 20 |
+| 10 sheets and 10 forms waiting | One write | 8.75 | 12.23 | 40 |
+| 10 sheets and 10 forms delivered | No change | 4.70 | 8.68 | 20 |
+| 10 sheets and 10 forms delivered | One write | 8.41 | 9.50 | 40 |
+| Waiting items plus extra history | No change | 43.96 | 57.27 | 220 |
+| Waiting items plus extra history | One write | 89.71 | 104.77 | 440 |
+
+**Interpretation.** Dexie reading hooks count materialized sheet rows. Timings cover only local counting.
+The badge refreshes every 15 seconds and on sync events. At the expected volume the repeated reads do not
+justify a change now. More retained history increased the cost substantially. The default retention window for
+delivered work is 24 hours (`src/services/sync/deviceRetention.ts` in the PWA). Check actual stored counts,
+including previous shifts, if retention changes or operators notice lag. Reassess on a physical tablet with
+representative attachments before drawing conclusions about Android responsiveness or end-to-end sync time.
+
+### S-42
+
+**An offline draft edit can silently overwrite another edit.**
+
+*Open • P0 • Review item 1 • high, reproduced.*
+
+**Evidence.** In `src/services/storage/formSubmissions.ts:248–285`, the change check for two drafts requires a
+different server timestamp. Local saves advance the local edit marker but leave that timestamp alone.
+`src/utils/formReadOnlyNotice.ts:57–69` does not update the displayed draft answers on every change.
+
+**Reproduction.** Start two editors at {a=0, b=0}. Save {a=1, b=0}, then save {a=0, b=2} from the original
+displayed row. The persisted state is {a=0, b=2} without a conflict. The first edit may never reach the server.
+Media reconciliation also runs on this path. Actual media loss was not tested.
+
+**Fix and regression.** Compare a local revision or the displayed content digest in the write transaction, before
+reconciling files. Keep both versions on conflict. Cover offline, two open windows, one changed attachment, and an
+acknowledgement that only advances server metadata.
+
+**Boundary.** [S-40](#s-40) covers an editor whose row was already finalized. Here both copies still have draft
+status and the same server base. Compare the displayed local revision with the stored one before any attachment
+mutation. For a conflict, keep the newer stored row and the second editor's proposed answers separately. Reopen the
+draft after restart and verify that neither side silently wins.
+
+### S-43
+
+**A draft can be saved while queued for deletion.**
+
+*Open • P0 • Review item 2 • high, reproduced.*
+
+**Evidence.** `src/services/storage/formSubmissions.ts:113–134,248–310`,
+`src/pages/FormFillPage.tsx:318–336,454–461`, `src/services/sync/formDraftSync.ts:82–124`.
+
+**Reproduction.** Open a draft twice. Queue discard in one window and save a new value through the other. The save
+returns a draft with the new value and pendingDiscard still true. Finalization returns that draft unchanged. The
+page can clear recovery and show a success message even though no final was queued. The discard worker deletes the
+local draft after OK or NOT_FOUND. The test stopped before that deletion.
+
+**Fix and regression.** Reject a pending discard inside the save transaction. Return distinct saved, queued,
+conflict, removed and busy results. Verify a final was actually queued before announcing it. Keep editor recovery
+on refusal. Also test a discard acknowledged while a save is in flight.
+
+**Acceptance.** Keep a stale editor open through the queued, acknowledged and failed discard states. A save against
+a deleted or pending row must report that the edit was not saved. A deliberate cancellation of the discard, if
+supported, must settle the server outcome first. Verify both the displayed message and the actual queue after
+restart with an attached photo.
+
+### S-44
+
+**Correcting a refused final removes its protection against history refresh.**
+
+*Open • P0 • Review item 3 • high, reproduced.*
+
+**Evidence.** `src/services/storage/formSubmissions.ts:467–483`, `src/utils/formHistory.ts`
+(formHistoryMustKeepLocal), `src/services/sync/formHistorySync.ts:80–93`,
+`src/pages/FormFillPage.tsx:177–194,228–230,605–615`.
+
+**Reproduction.** Begin with a server draft. Save different answers offline, finalize and receive VALIDATION_ERROR.
+Choose correction. The answers are initially present. Merge a newer server draft from the panel before another
+explicit save. The stored local answers are replaced by the panel answers. The correction path clears both edit
+markers to prevent automatic resend. A page opened on an already submitted row also starts without a recovery key,
+and the correction button only resets the form and submission state.
+
+**Fix and regression.** Separate “keep this local version” from “send this version”. Initialize recovery on
+correction, preserve the rejected answers across refresh and restart, and suppress automatic delivery until the
+operator explicitly saves.
+
+**Acceptance.** Exercise the “Correct answers” button («اصلاح پاسخ‌ها») after reopening an already rejected filing.
+Type a correction, refresh history, close the app and reopen offline. Both the original refused submission and the
+latest recoverable input must remain identifiable. A background sync must not automatically resubmit the unchanged
+refusal. After a deliberate save, compare the remote version before sending.
+
+### S-45
+
+**Missing author metadata weakens shared-tablet attribution.**
+
+*Open • P0 • Review item 4 • high if affected rows exist, conditional.*
+
+**Evidence.** `src/services/storage/formSubmissions.ts:22–28,46–56,185–210`,
+`src/utils/formSubmissionVisibility.ts:4–11`. The create path can omit the author when identity is unresolved. Both
+the visibility and outgoing ownership checks treat a missing author as a match for any identified user. Unit
+filtering and server checks remain separate.
+
+**Verification.** A synthetic pending final without owner metadata was selected by the local queue for two
+different user IDs. No cross-user server delivery, actual exposure or affected production row was demonstrated.
+
+**Fix and regression.** Preserve unattributed rows in a recovery state outside ordinary lists and automatic
+delivery. Recover provenance from reliable existing records or an authorized review. Keep offline drafts intact
+until identity is confirmed. Test old data, interrupted login, owner change and reconnect.
+
+**Scope.** [S-39](#s-39) addressed an in-flight sign-out. This case starts with a stored row whose author cannot be
+established. A matching unit alone cannot identify its author. Count affected records without logging answers,
+filenames or personal details. Verify that a known owner can still recover their own work and that an unknown owner
+never silently becomes the next signed-in operator. Do not repair old rows by assigning the current session ID.
+
+### S-46
+
+**Finalization can overwrite a newer local save.**
+
+*Open • P0 • Review item 5 • high, reproduced with interleaved calls.*
+
+**Evidence.** `src/pages/FormFillPage.tsx:454–461` calls save and finalization separately.
+`src/services/storage/formSubmissions.ts:292–317` verifies state but accepts the earlier values again without
+checking the saved revision.
+
+**Reproduction.** Save a=10, save a=20 in a second operation, then finalize using a=10 from the first save. The
+queued final contains 10. This requires a narrow timing window. It also reproduces when the second edit is based on
+the latest draft, independently of [S-42](#s-42).
+
+**Fix and regression.** Use a single atomic save-and-finalize operation or check the exact local revision inside
+finalization. Queue the validated stored data and retain newer edits if the revision changed.
+
+**Acceptance.** Pause just after ensureDraft returns, commit the second update and then continue the first
+finalization. A stale final must produce no queued action and leave the newer answer and attachment references
+intact. With no intervening write, confirm a single action ID survives a timeout, restart and retry.
+
+### S-47
+
+**History can advance past an unapplied server change.**
+
+*Open • P1 • Review item 6 • medium to high, merge behavior reproduced.*
+
+**Evidence.** `src/services/sync/formHistorySync.ts:50–59,80–86`,
+`src/services/storage/formSubmissions.ts:399–436`, backend `dto/FormSubmitResult.java`. A history page can advance
+its checkpoint while preserving a pending local final and dropping the remote details. The delivery receipt
+contains a limited set of fields.
+
+**Reproduction.** Merge an APPROVED history record with a verification number while a final is still pending. Then
+apply a delayed SUBMITTED receipt with an older timestamp. The local row is synced, SUBMITTED and missing the
+verification number. The test exercised the merge and receipt functions. The missed replay follows from the
+checkpoint code. A later server change can repair the display.
+
+**Fix and regression.** Keep the latest deferred server version for each pending row or explicitly refetch it after
+acknowledgement. Check approval, void, reopen and a normal submitted form with server-computed answers.
+
+**Ordering.** A list refresh or inbox refresh can run while the final request is outstanding. The history
+transaction saves its cursor even when the merge keeps only the local row and a server ID. A later pull starting
+after that position has no reason to return the same change. Test the full page, checkpoint and acknowledgement
+order in both directions. Persist a deferred refresh by stable ID across restart and never overwrite unanswered
+work merely to advance the cursor.
+
+### S-48
+
+**Progress has no request splitting.**
+
+*Open • P3 • Review item 7 • low for this site, deferred.*
+
+**Site decision.** No code or configuration change is needed for the reported workload. At reconnect a tablet
+holds at most 10 log sheets with up to 50 assets each and 10 separate forms. Even if every asset has changed,
+the progress request contains at most 10 sheet items (2% of the default 500-item limit). The 500 asset entries
+are nested inside those items. Forms and file uploads travel in separate requests. The site estimate is an
+operating assumption, not a limit enforced by the app.
+
+**When to reconsider.** Revisit splitting if the expected backlog approaches the configured sheet limit,
+if the site lowers that limit below the backlog, or if progress requests repeatedly time out or receive HTTP 413.
+Request size depends on the answers. The backend defaults to 64 MiB of authenticated JSON
+(`application.properties:317`), and a proxy can impose a smaller limit. No production payload was measured.
+For a capacity check, use 10 drafts with 50 changed entries each and representative answers. Verify a single
+10-item progress request, acknowledgement of all changes and separate delivery of the forms and attachments.
+
+**Evidence.** `src/services/sync/progressSync.ts:309–353`, `src/services/api/index.ts:992–1000`,
+`src/services/sync/index.ts:583–591`, backend `service/LogSheetService.java:684–694` and
+`application.properties:274`.
+
+**Reproduction.** Seed 501 distinct drafts with one dirty entry each. A stub enforcing the default 500-item server
+cap observed requests of 501 and 501 on consecutive passes. A rejected progress push leaves local edits in place.
+The supervisor may see stale progress. Final delivery is separate.
+
+**If needed later.** Bound progress by count and serialized bytes and apply accepted results per chunk. Keep
+per-entry edit markers for edits made in flight. Test 500, 501, a smaller site limit and a mid-pass outage.
+
+**Operational effect.** The sync manager catches the request failure and continues other delivery work. Retrying an
+unchanged oversized set repeats the same failure until the set shrinks. Keep this separate from [S-38](#s-38),
+which concerns a retryable result for an individual item. Check that a successful first chunk remains acknowledged
+when the second fails and that an expired draft retains its unsent marker.
+
+### S-49
+
+**A reduced server batch cap can stall final delivery.**
+
+*Open • P3 • Review item 8 • low for this site, deferred. Reproduced only with a simulated lower cap.*
+
+**Site decision.** No application change is warranted with the repository defaults. On reconnect, 10 completed
+log sheets with 50 assets each count as 10 items at most. The assets are nested in their sheets. The 10 separate
+forms are submitted individually (`src/services/sync/formSubmitSync.ts:50–77`). Even a larger queue of finals
+is split into requests of at most 20 items. The backend accepts up to 500 by default
+(`application.properties:274`, `deploy/app/app.env.example:378`). The live installation was not inspected.
+
+**Configuration check.** The count guard rejects only requests strictly above the configured limit. A limit of
+10 therefore accepts 10 sheets, but a separate queue of NFC fault reports could contain more than 10 items.
+Final sheets, NFC reports and round excuses all use the 20-item splitter (`src/services/sync/index.ts:377,533`
+and `src/services/sync/excuseSync.ts:112`). Keep `APP_SYNC_BATCH_MAX_ITEMS` at its default or at least 20 for
+those queues. Revisit this issue if a deployment requires a lower cap or the tablet's chunk size increases
+beyond the server limit. Progress uses a separate path covered by [S-48](#s-48).
+
+**Evidence.** `src/services/sync/submitChunks.ts:21–55,119–158`, backend `service/LogSheetService.java:174–184`.
+The tablet sends up to 20 items. An HTTP 400 for excess count follows the generic refusal path.
+
+**Reproduction.** With a simulated limit of 10, eleven queued records were sent as 11 twice with zero delivered.
+The default 500 cap does not cause this case.
+
+**If needed later.** Communicate the limit or use a structured size error. Split only a recognized limit
+response. Retain the single-item error and do not recursively split unrelated validation failures.
+
+**Scope.** The count guard runs before the backend processes any item. A request of 11 small records fits the
+tablet's byte limit but exceeds a site cap of 10. HTTP 413 and client timeout already have separate handling. A
+generic 400 may have other causes. Simulate an older server without limit metadata and verify the UI reports the
+blocked queue without marking any record delivered or minting replacement action IDs.
+
+### S-50
+
+**A recently delivered form can age out locally too soon.**
+
+*Open • P2 • Review item 9 • medium, reproduced.*
+
+**Evidence.** `src/services/sync/formHistorySync.ts:120–132,158–162`,
+`src/services/sync/cleanupFormSubmissions.ts:13–14,33–44,75–84`.
+
+**Reproduction.** Import a draft, then merge its final state 60 simulated days later with a fresh server delivery
+time. With a 30-day window, the cleanup predicate immediately reports eligible because it prefers the previous
+draft's syncedAt. The server copy remains. The test checked eligibility, not physical deletion.
+
+**Fix and regression.** Reset retention on transitions from draft to final using the final delivery timestamp.
+Avoid extending the window for every unrelated review. Test reopening and re-finalizing.
+
+**Acceptance.** Cover a draft created locally, a mirrored draft from another device and a reopened filing. Verify
+the cutoff immediately before, at and after the configured retention window. Keep pending attachments, edits and
+conflicts protected. A cleanup should remove the eligible local copy only after the actual final retention period.
+
+### S-51
+
+**Older rounds can use the current asset class instead of the issued class.**
+
+*Open • P2 • Review item 12 • medium, conditional code review.*
+
+**Evidence.** `src/pages/LogSheetFillPage.tsx:153–177,220–224,405–420`, `src/utils/sheetFieldDefinitions.ts:25–47`,
+backend `service/AssetEntryService.java:74–88`. The NFC enrichment function overwrites the in-memory class with the
+current shared asset's class. Older sheets without entrySchema use that class to filter their own frozen
+definitions. A later class change for the same asset can hide or mismatch fields. Current per-asset entrySchema
+protects field selection in that newer format. This review did not reproduce a lost server reading.
+
+**Fix and regression.** Prefer the issued entry class and backfill only absent values. Load two bundles for the
+same asset before and after a class change, then reopen the first offline and compare fields, layout and documents.
+
+**Acceptance.** Use two classes with disjoint keys and distinct limits. Keep an older sheet with its issued class
+and frozen definitions, then populate the shared asset cache from the later bundle. Verify offline rendering and
+validation against the original class before and after a save. Also cover an entry with no stored class and a
+current sheet using the per-asset schema.
+
+### S-52
+
+**Repeated full row reads for the pending badge.**
+
+*Open • P3 • Review item 13 • low for this site, deferred.*
+
+**Site decision.** The [site workload test](#site-workload-test-for-s-52) found median times below 9 ms for the
+expected 10 sheets and 10 forms, including after a write. Keep the larger measurement below as a comparison
+if the tablet starts holding more history.
+
+**Evidence.** Tablet `src/hooks/useSync.ts:39–47,87–88`, `src/services/sync/localWork.ts:52–59,95–108`,
+`roundQueue.ts:21–32`, `excuseSync.ts:40–70` in the same sync folder. Waiting and refused counts independently load
+submitted sheets. On a cold cache the two reason checks can each load all sheets before either updates the cache.
+
+**Measurement.** With 200 synthetic delivered sheets, 100 small entries per sheet and a known session user ID, one
+countOwnWork call triggered 800 Dexie reading-hook callbacks, then 400 and 400 with unchanged data. Times were
+approximately 216, 86 and 92 ms in Node with fake IndexedDB. These numbers represent row materializations in this
+fixture, not physical disk reads or Android latency. The hook schedules a refresh every 15 seconds and also reacts
+to events.
+
+**If needed later.** Share a single submitted-row read across both counters, share in-flight reason scans, and
+consider compact owner/status metadata for counts. Keep idempotency-key creation in the actual delivery path.
+Measure on a target tablet with mixed users, archived rounds, attachments and a week of activity.
+
+**Method and acceptance.** The counts were collected with a Dexie reading hook around one countOwnWork call at a
+time. No attachments or outstanding work were needed to see the repeated reads. Compare cold refresh, unchanged
+refresh and a refresh after one edit. Check waiting, refused and permission-blocked totals against the existing
+rules, including after switching users. Keep the results correct before setting a performance budget on plant
+hardware.
