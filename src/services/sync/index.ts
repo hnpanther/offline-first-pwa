@@ -36,6 +36,7 @@ import {
 } from '@/services/auth/sessionContext'
 import {
   removeArchivedLogSheet,
+  settleArchivedEdits,
   getArchivedLogSheetByViewId,
   archivedLogSheetViewId,
   updateArchivedLogSheetSnapshot,
@@ -468,6 +469,10 @@ class SyncManager {
       const archived = await getArchivedLogSheetByViewId(archivedLogSheetViewId(serverId, ownerId))
       if (archived?.clientActionId === sheet.clientActionId) await removeArchivedLogSheet(serverId, ownerId)
     }
+    await settleArchivedEdits(serverId, ownerId ?? null, {
+      entryMarkers: new Map(sheet.entries.map(entry => [toIdString(entry.assetId), entry.locallyEditedAt])),
+      sheetFormMarker: sheet.sheetFormLocallyEditedAt, sheetFormData: sheet.sheetFormData
+    })
   }
 
   private async markLogSheetRefused(sheet: LogSheet, result: LogSheetSubmitResult): Promise<void> {

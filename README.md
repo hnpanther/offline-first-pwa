@@ -1328,9 +1328,10 @@ Document these in your SOP / rollout materials:
 2. **The shared tablet is a staging device**, not a proxy submitter.
 3. **Operator responsibility:** before leaving shift, go online and confirm pending work has synced.
 4. **Organization responsibility:** shift handover SOP + pending-work warnings before logout.
-   The app warns too: a sign-out with anything unsent asks first in «خروج با کارهای ارسال‌نشده»,
+   The app warns too: a sign-out with **your own** work unsent asks first in «خروج با کارهای ارسال‌نشده»,
    counting rounds, forms, files and NFC reports, and says that signing out deletes nothing
-   (issue S-10).
+   (issue S-10). Another person's work gives no question; the sign-in page says how many people have
+   work waiting, and the settings page shows whose ([docs/sync.md](docs/sync.md)).
 
 ### UX expectations
 
@@ -1633,6 +1634,9 @@ in case":
 | Photo | Drawn to a canvas, capped at **1600 px** on the long edge, re-encoded as WebP at quality 0.8 (JPEG fallback) | ~200–400 KB, still ample to read a gauge face or see a leak |
 | Audio | `MediaRecorder`, Opus in WebM, **mono at 24 kbps** | ~150 KB per minute of speech |
 | Video | **480p (854 px), 700 kbps video + 24 kbps mono audio**, VP8/Opus in WebM | ~88 KB/s, so two minutes ≈ **10.5 MB** |
+
+These are the «استاندارد» levels. Since backend V85 a site may choose «کم‌حجم» or «بالا» for each kind in the panel's «تنظیمات»; it applies to new captures
+([docs/device-features.md](docs/device-features.md)).
 
 Video needed a real decision because, unlike a photo, it **cannot be cheaply re-encoded on the
 device afterwards** — the constraints given to `getUserMedia` and `MediaRecorder` at capture
@@ -2053,7 +2057,8 @@ Backend: `backend-offline-first`, default port **8081**.
 | POST | `/api/form-verifications/files` | Upload one stage file before the use — a photograph, and since 2026-12-20 a signature, a video or a sound (multipart `id`, `checkId`, `stage`, `fieldKey`, `file`; backend V75). `DELETE /api/attachments/{id}` removes one no use has claimed |
 | GET | `/api/form-verifications/checks/{checkId}/list-items` | Search the reference list a stage field names, through this lookup (`stage`, `fieldKey`, `q`; 2026-12-20). `no-store` |
 | GET | `/api/form-verifications/checks/{checkId}/assets` | Search assets across the plant for a stage's asset field, through this lookup (2026-12-20). `no-store` |
-| GET | `/api/form-submissions/changes` | This user's filings, a page at a time, for سوابق فرم‌ها (the old full array at `/api/form-submissions` was removed on 2026-12-17) |
+| GET | `/api/form-submissions/held?ids=` | Which of these filings the server still has; asked after a restored backup |
+| GET | `/api/form-submissions/changes` | This user's filings, a page at a time, and the ones deleted since, for سوابق فرم‌ها (the old full array at `/api/form-submissions` was removed on 2026-12-17) |
 
 ### Inbox bundle shape (`LogSheetBundleDto`)
 

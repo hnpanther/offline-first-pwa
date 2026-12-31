@@ -5,9 +5,7 @@ function ownedBySessionUser(
   row: Pick<LocalFormSubmission, 'createdByUserId'>,
   userId: string | null
 ): boolean {
-  if (!userId) return false
-  if (!row.createdByUserId) return true
-  return row.createdByUserId === userId
+  return !!userId && row.createdByUserId === userId
 }
 
 /**

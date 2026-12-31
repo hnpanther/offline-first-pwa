@@ -2004,3 +2004,18 @@ a tablet behind its last contact (`clockBehindMs`) gives the same time again and
 `settings` is one row for the whole tablet. `tabletVisibility` depends on the user's role, so it carries `userId`, and
 `tabletVisibility()` ignores it for anybody else. Any later setting the server decides per user needs the same, or the next
 operator of a shared tablet inherits it. Read it through `useTabletVisibility`, never from the settings row.
+
+### A refused write is thrown, not returned (2026-12-31)
+
+`saveLocalFormDraft` used to return the stored row when it wrote nothing, and the page said «ذخیره شد» over answers that were about to be deleted. A write that did not happen throws
+(`FormSaveRefusedError`), and the page keeps what was typed.
+
+### A new row from the server must say it is delivered (2026-12-31)
+
+An absent status reads as «not sent». A draft pulled from another tablet had no `draftSyncStatus` and was counted as unsent work for good (S-53). The same holds for a copy: when work is delivered from
+one row, settle its marks in the archive too (S-54). After any change here, look at `unsentByOwner()`: it feeds the sign-out question, the sign-in page, the panel and the age ceiling.
+
+### An id from the server is not a name for ever (2026-12-31)
+
+After a restored backup the server gives the same ids to other records. Compare a filing by its `serverId` **and** its `localId` (`isSameFiling`), and never delete local work because the server does not
+know an id.

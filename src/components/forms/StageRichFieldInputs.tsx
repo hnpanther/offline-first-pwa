@@ -3,6 +3,7 @@ import MicIcon from '@mui/icons-material/Mic'
 import VideocamIcon from '@mui/icons-material/Videocam'
 import StopIcon from '@mui/icons-material/Stop'
 import { useEffect, useRef, useState } from 'react'
+import { captureQuality } from '@/services/settings/captureQuality'
 import { ApiError } from '@/services/api/client'
 import {
   searchStageAssets,
@@ -389,8 +390,9 @@ export function StageMediaInput({
   const start = async () => {
     setError(null)
     try {
-      if (video) setVideoHandle(await startVideoRecording())
-      else setAudioHandle(await startAudioRecording())
+      const quality = await captureQuality()
+      if (video) setVideoHandle(await startVideoRecording(undefined, quality.video))
+      else setAudioHandle(await startAudioRecording(undefined, quality.audio))
       setStartedAt(Date.now())
       setNow(Date.now())
     } catch (err) {

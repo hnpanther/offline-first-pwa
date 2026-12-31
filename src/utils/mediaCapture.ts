@@ -13,12 +13,24 @@
 
 import { t } from '@/i18n'
 import { canUseMediaDevices } from '@/utils/mediaPermissions'
+import type { CaptureQualityLevel } from '@/types'
 
-/** Long-edge cap. Enough to read a gauge face or see a leak; far below what a camera emits. */
-export const MAX_IMAGE_DIMENSION = 1600
+/**
+ * Photo levels: the long-edge cap and the lossy re-encode. STANDARD is what every tablet always used:
+ * enough to read a gauge face or see a leak, at the usual knee of 0.8 below which artefacts show.
+ * LOW is for a slow link, HIGH for small print such as a nameplate.
+ */
+export const PHOTO_PROFILES: Record<CaptureQualityLevel, { maxDimension: number; quality: number }> = {
+  LOW: { maxDimension: 1200, quality: 0.7 },
+  STANDARD: { maxDimension: 1600, quality: 0.8 },
+  HIGH: { maxDimension: 2400, quality: 0.85 }
+}
 
-/** Quality for the lossy re-encode. 0.8 is the usual knee — below it artefacts start showing. */
-export const IMAGE_QUALITY = 0.8
+/**
+ * A photo larger than this is taken again at the standard level: the server refuses one above its
+ * own limit (5 MB unless it was changed), and a refused photo is lost evidence.
+ */
+export const MAX_IMAGE_BYTES = 4 * 1024 * 1024
 
 /**
  * Hard stop for a recording. A forgotten open microphone is the realistic failure, and two
@@ -33,17 +45,26 @@ export const MAX_AUDIO_DURATION_MS = 120_000
 export const MAX_VIDEO_DURATION_MS = 120_000
 
 /**
- * Video encoding, chosen to keep two minutes near 11 MB.
+ * Video levels. Two minutes are about 6, 11 and 15 MB, all inside {@link MAX_VIDEO_BYTES}.
  *
- * 480p at 700 kbps is the deliberate call. Industrial evidence — a leak, a flame, a vibrating
- * coupling, a gauge sweeping — is entirely legible at that size; 720p would roughly double the
- * bytes for no diagnostic gain, and unlike a photo a video cannot be cheaply re-encoded on the
- * device afterwards. The constraints handed to `getUserMedia` and `MediaRecorder` are the only
- * lever there is, so they have to be right at capture time.
+ * STANDARD, 480p at 700 kbps, is the deliberate call: a leak, a flame, a vibrating coupling, a gauge
+ * sweeping are entirely legible at that size. HIGH stops short of 720p because that would pass the
+ * byte ceiling before the clip is over, and a video cannot be re-encoded on the device afterwards.
  */
-export const MAX_VIDEO_DIMENSION = 854
-export const VIDEO_BITS_PER_SECOND = 700_000
+export const VIDEO_PROFILES: Record<CaptureQualityLevel, { width: number; height: number; bitsPerSecond: number }> = {
+  LOW: { width: 640, height: 360, bitsPerSecond: 400_000 },
+  STANDARD: { width: 854, height: 480, bitsPerSecond: 700_000 },
+  HIGH: { width: 960, height: 540, bitsPerSecond: 1_000_000 }
+}
+/** Speech beside the picture, the same at every video level. */
 export const VIDEO_AUDIO_BITS_PER_SECOND = 24_000
+
+/** Voice levels, mono Opus. Below 16 kbps speech beside running machinery stops being clear. */
+export const AUDIO_BITS_PER_SECOND: Record<CaptureQualityLevel, number> = {
+  LOW: 16_000,
+  STANDARD: 24_000,
+  HIGH: 48_000
+}
 
 /**
  * Hard byte ceiling for one recording, enforced while it runs.
@@ -72,12 +93,16 @@ export interface CompressedImage {
  */
 export async function compressImage(
   file: Blob,
-  maxDimension = MAX_IMAGE_DIMENSION,
-  quality = IMAGE_QUALITY
+  level: CaptureQualityLevel = 'STANDARD'
 ): Promise<CompressedImage> {
+  const image = await compressAt(file, level)
+  return level === 'HIGH' && image.blob.size > MAX_IMAGE_BYTES ? compressAt(file, 'STANDARD') : image
+}
+
+async function compressAt(file: Blob, level: CaptureQualityLevel): Promise<CompressedImage> {
   const bitmap = await loadBitmap(file)
   try {
-    const { width, height } = fitWithin(bitmap.width, bitmap.height, maxDimension)
+    const { width, height } = fitWithin(bitmap.width, bitmap.height, PHOTO_PROFILES[level].maxDimension)
 
     const canvas = document.createElement('canvas')
     canvas.width = width
@@ -86,7 +111,7 @@ export async function compressImage(
     if (!ctx) throw new Error('canvas 2d context unavailable')
     ctx.drawImage(bitmap, 0, 0, width, height)
 
-    return { blob: await encodeCanvasImage(canvas, quality), width, height }
+    return { blob: await encodeCanvasImage(canvas, level), width, height }
   } finally {
     // ImageBitmap holds decoded pixels — on a 12 MP photo that is ~48 MB of memory.
     bitmap.close?.()
@@ -317,7 +342,8 @@ function beginRecording(
  * hardware busy, which users reasonably read as the app spying on them.
  */
 export async function startAudioRecording(
-  maxDurationMs = MAX_AUDIO_DURATION_MS
+  maxDurationMs = MAX_AUDIO_DURATION_MS,
+  level: CaptureQualityLevel = 'STANDARD'
 ): Promise<AudioRecorderHandle> {
   // Checked before anything else: over plain HTTP `navigator.mediaDevices` is undefined, and
   // calling straight into it throws a TypeError about reading a property of undefined — which
@@ -333,7 +359,7 @@ export async function startAudioRecording(
     // Mono at a low bitrate: speech, not music. Stereo would double the size for nothing.
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true }
   })
-  const recorder = new MediaRecorder(stream, { mimeType, audioBitsPerSecond: 24_000 })
+  const recorder = new MediaRecorder(stream, { mimeType, audioBitsPerSecond: AUDIO_BITS_PER_SECOND[level] })
   const releaseStream = () => stream.getTracks().forEach(t => t.stop())
   const chunks: Blob[] = []
   const startedAt = Date.now()
@@ -389,7 +415,7 @@ export interface VideoRecorderHandle {
  * Starts recording video from the rear camera.
  *
  * Everything here is about keeping the file small enough to sync over a plant network:
- * 480p, a low bitrate, speech-grade audio, a duration cap **and** a byte cap. The byte cap is
+ * a small picture, a low bitrate, speech-grade audio, a duration cap **and** a byte cap. The byte cap is
  * the one that actually saves you — the others are requests the encoder may not honour.
  *
  * The caller gets the live `MediaStream` back so the UI can show a preview; without one the
@@ -397,6 +423,7 @@ export interface VideoRecorderHandle {
  */
 export async function startVideoRecording(
   maxDurationMs = MAX_VIDEO_DURATION_MS,
+  level: CaptureQualityLevel = 'STANDARD',
   maxBytes = MAX_VIDEO_BYTES
 ): Promise<VideoRecorderHandle> {
   if (!canUseMediaDevices()) {
@@ -405,12 +432,13 @@ export async function startVideoRecording(
   const mimeType = pickVideoMimeType()
   if (!mimeType) throw new Error('این مرورگر از ضبط ویدئو پشتیبانی نمی‌کند.')
 
+  const profile = VIDEO_PROFILES[level]
   const stream = await navigator.mediaDevices.getUserMedia({
     video: {
       // `ideal` rather than `exact`: a camera that cannot do exactly this should still record
       // at its nearest mode, not refuse outright.
-      width: { ideal: MAX_VIDEO_DIMENSION },
-      height: { ideal: 480 },
+      width: { ideal: profile.width },
+      height: { ideal: profile.height },
       frameRate: { ideal: 24, max: 30 },
       facingMode: 'environment'
     },
@@ -419,7 +447,7 @@ export async function startVideoRecording(
 
   const recorder = new MediaRecorder(stream, {
     mimeType,
-    videoBitsPerSecond: VIDEO_BITS_PER_SECOND,
+    videoBitsPerSecond: profile.bitsPerSecond,
     audioBitsPerSecond: VIDEO_AUDIO_BITS_PER_SECOND
   })
   const releaseStream = () => stream.getTracks().forEach(t => t.stop())
@@ -517,8 +545,9 @@ export function formatBytes(bytes: number | undefined): string {
  */
 export async function encodeCanvasImage(
   canvas: HTMLCanvasElement,
-  quality = IMAGE_QUALITY
+  level: CaptureQualityLevel = 'STANDARD'
 ): Promise<Blob> {
+  const { quality } = PHOTO_PROFILES[level]
   const blob =
     (await canvasToBlob(canvas, 'image/webp', quality)) ??
     (await canvasToBlob(canvas, 'image/jpeg', quality))

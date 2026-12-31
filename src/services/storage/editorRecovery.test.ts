@@ -52,6 +52,7 @@ describe('editor recovery housekeeping', () => {
 
   it('removes rows whose round or filing is gone and keeps rows whose parent remains', async () => {
     await putSheet('sheet-live')
+    await db.syncMeta.put({ key: 'sessionUserId', value: 7 })
     const draft = await createLocalFormDraft({
       formDefinitionId: '10', reporterUnitId: '1', subjectUnitId: '1', fieldDefinitionsSnapshot: [], formData: {}
     })
@@ -65,6 +66,7 @@ describe('editor recovery housekeeping', () => {
       { key: 'lastBacklogReport', value: { count: 0 } }
     ])
 
+    await db.syncMeta.delete('sessionUserId')
     expect(await purgeOrphanEditorRecovery(1_000)).toBe(2)
 
     const left = (await db.syncMeta.toCollection().primaryKeys()).sort()

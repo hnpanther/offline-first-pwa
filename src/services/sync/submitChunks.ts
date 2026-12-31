@@ -35,10 +35,17 @@ export const DEFAULT_SUBMIT_LIMITS: SubmitLimits = {
  * - `refused` — any other answer: the server looked and said no, and saying it again will not
  *   change that by itself. The items stay queued (a fix on the server releases them), the other
  *   requests still go, and the operator is eventually told why.
+ *
+ * - `too-many`: the server's own item limit (`APP_SYNC_BATCH_MAX_ITEMS`) is below this request's
+ *   count. It looked at none of them, so they go again in smaller requests (issue S-49).
  */
-export type SubmitFailureKind = 'transient' | 'too-large' | 'refused'
+export type SubmitFailureKind = 'transient' | 'too-large' | 'too-many' | 'refused'
+
+/** The server's token for «more items than one request may carry»; never reworded. */
+export const BATCH_TOO_LARGE = 'BATCH_TOO_LARGE'
 
 export function classifySubmitFailure(err: unknown): SubmitFailureKind {
+  if (err instanceof ApiError && err.status === 400 && err.code === BATCH_TOO_LARGE) return 'too-many'
   switch (classifyDeliveryFailure(err)) {
     // Not an answer: an abort, or something below the API layer. Retried later, because nothing
     // about it is known to be the payload's fault.
@@ -116,7 +123,7 @@ export async function submitInChunks<T, R>(
   limits: SubmitLimits = DEFAULT_SUBMIT_LIMITS
 ): Promise<ChunkedSubmitOutcome> {
   const outcome: ChunkedSubmitOutcome = {}
-  const queue = chunkForSubmit(items, limits, handlers.sizeOf)
+  let queue = chunkForSubmit(items, limits, handlers.sizeOf)
 
   // Enough splits to isolate one slow item and try its sibling on an unresponsive link.
   const timeoutBudget = Math.ceil(Math.log2(Math.max(1, limits.maxItems))) + 2
@@ -141,6 +148,12 @@ export async function submitInChunks<T, R>(
       if (kind === 'transient' && !timedOut) {
         outcome.transientError = messageOf(err)
         break
+      }
+      if (kind === 'too-many' && chunk.length > 1) {
+        // Everything left goes in requests of half the size, so the limit is found once per pass.
+        limits = { ...limits, maxItems: Math.floor(chunk.length / 2) }
+        queue = chunkForSubmit([chunk, ...queue].flat(), limits, handlers.sizeOf)
+        continue
       }
       if (kind === 'too-large' || timedOut) {
         if (chunk.length === 1) {

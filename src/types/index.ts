@@ -1,3 +1,4 @@
+import type { FormSubmissionDto } from '@/services/api'
 import type { AssetFieldOverrideSnapshot, FieldDefinition, IssuedEntrySchema } from './sync'
 
 export type SyncStatus = 'pending' | 'syncing' | 'synced' | 'failed'
@@ -160,6 +161,8 @@ export interface AppSettings {
    * changing them in the web panel reaches every tablet on its next reconnect.
    */
   attachmentLimits: AttachmentLimits
+  /** Server-owned (backend V85); absent until a server sends it. Read through `captureQuality()`. */
+  captureQuality?: CaptureQuality
   /**
    * How long this tablet keeps its own copy of a round (backend roadmap §41). Server-owned,
    * delivered on bootstrap, never edited on the device.
@@ -259,6 +262,14 @@ export interface DeviceRetentionPolicy {
   maxDataAgeEnabled?: boolean
   /** Used only when `maxDataAgeEnabled` is on. 7–365. */
   maxDataAgeDays?: number
+}
+
+export type CaptureQualityLevel = 'LOW' | 'STANDARD' | 'HIGH'
+
+export interface CaptureQuality {
+  photo: CaptureQualityLevel
+  video: CaptureQualityLevel
+  audio: CaptureQualityLevel
 }
 
 export interface AttachmentLimits {
@@ -1094,6 +1105,13 @@ export type FormApprovalPolicy = 'NONE' | 'OPTIONAL' | 'REQUIRED'
  */
 export interface LocalFormSubmission {
   syncConflict?: boolean
+  /**
+   * The server no longer has this filing: discarded on another tablet, or lost with a restored backup.
+   * Set together with `syncConflict`, and with the server id cleared (`storage/removedForms.ts`).
+   */
+  serverRemoved?: boolean
+  /** The rescan of the history feed that named this row; compared only while one is running. */
+  namedInGeneration?: string
   lastSavedByName?: string
   serverUpdatedAt?: number
   schemaVersionId?: string
@@ -1149,6 +1167,17 @@ export interface LocalFormSubmission {
    * Cleared only if the server refuses the discard.
    */
   pendingDiscard?: boolean
+  /**
+   * The server refused the final submit and the author reopened it to correct it (issue S-44). The
+   * row holds the refused answers: nothing sends it until the author saves, and nothing from the
+   * server replaces it. Cleared by that save.
+   */
+  underCorrection?: { reason?: string }
+  /**
+   * What the history feed said about this filing while its own final submit was still unanswered
+   * (issue S-47). The feed's position moves past it, so it is kept here and applied with the receipt.
+   */
+  deferredServerVersion?: FormSubmissionDto
   createdAt: number
   updatedAt: number
   submittedAt?: number

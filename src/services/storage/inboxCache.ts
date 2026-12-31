@@ -1,5 +1,6 @@
 import { readPullScope } from '@/services/sync/pullScope'
 import { db } from '@/services/storage/db'
+import { clearBundles } from '@/services/storage/inboxBundles'
 import type { ServerLogSheet } from '@/services/api'
 
 export interface InboxSnapshot {
@@ -31,4 +32,5 @@ export async function loadInboxSnapshot(): Promise<InboxSnapshot | null> {
 
 export async function clearInboxSnapshot(): Promise<void> {
   await db.syncMeta.delete(INBOX_KEY)
+  await clearBundles()
 }

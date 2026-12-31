@@ -14,7 +14,8 @@ import { db } from '@/services/storage/db'
 import { getAllLogSheets } from '@/services/storage'
 import { getAuthSession } from '@/services/auth'
 import { reportSyncBacklog } from '@/services/api'
-import { computeUndeliveredBacklog, holdsUndeliveredAnswers, holdsUndeliveredFile, holdsUndeliveredReadings, holdsUndeliveredWork, type UndeliveredBacklog } from '@/services/sync/undelivered'
+import { computeUndeliveredBacklog, type UndeliveredBacklog } from '@/services/sync/undelivered'
+import { addUnsent, unsentByOwner } from '@/services/sync/unsentByOwner'
 import type { LogSheet } from '@/types'
 import { serverNow } from '@/services/clock/serverClock'
 import { localWorkVersion } from '@/services/storage/localWorkVersion'
@@ -94,25 +95,12 @@ async function lastReport(): Promise<StoredReport | null> {
   return value && typeof value.count === 'number' && typeof value.at === 'number' ? value : null
 }
 
+/** The whole device's, every operator's: what a wipe would destroy and what the panel is told. */
 export async function wipeInventory() {
-  return db.transaction('r', [db.logSheets, db.logSheetUserArchives, db.formSubmissions, db.attachments, db.nfcFaultReports, db.syncMeta], async () => {
-    const liveActions = new Set<string>()
-    let rounds = 0
-    let archives = 0
-    await db.logSheets.each(sheet => {
-      if (holdsUndeliveredWork(sheet)) {
-        rounds++
-        if (sheet.clientActionId) liveActions.add(sheet.clientActionId)
-      }
-    })
-    await db.logSheetUserArchives.each(({ sheet }) => {
-      if (holdsUndeliveredReadings(sheet) && !(sheet.clientActionId && liveActions.has(sheet.clientActionId))) archives++
-    })
-    const forms = await db.formSubmissions.filter(row => !!row.pendingDiscard || holdsUndeliveredAnswers(row)).count()
-    const files = await db.attachments.filter(holdsUndeliveredFile).count()
-    const nfc = await db.nfcFaultReports.where('syncStatus').notEqual('synced').count()
-    const editors = await db.syncMeta.where('key').startsWith('form-editor:').count()
-    return { rounds, archives, forms, files, nfc, editors }
+  const stores = [db.logSheets, db.logSheetUserArchives, db.formSubmissions, db.attachments, db.nfcFaultReports, db.syncMeta]
+  return db.transaction('r', stores, async () => {
+    const work = addUnsent((await unsentByOwner()).values())
+    return { ...work, editors: await db.syncMeta.where('key').startsWith('form-editor:').count() }
   })
 }
 

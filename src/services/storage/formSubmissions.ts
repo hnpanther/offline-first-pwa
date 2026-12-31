@@ -1,4 +1,5 @@
 import type { FormSubmissionDto } from '@/services/api'
+import { mergeServerForm } from '@/services/forms/mergeServerForm'
 import { attachmentIdsOf, attachmentKindForDataType, removeAttachment } from './attachments'
 import { clockBehindMs, clockOffsetMs, serverNow } from '@/services/clock/serverClock'
 import { v4 as uuidv4 } from 'uuid'
@@ -10,22 +11,42 @@ import {
   type LocalFormSubmission,
   type SyncStatus
 } from '@/types'
-import { isRefusedForm } from '@/services/sync/undelivered'
+import { isFormUnderCorrection, isRefusedForm } from '@/services/sync/undelivered'
 import { isFormSubmissionVisibleToSession } from '@/utils/formSubmissionVisibility'
+import { replaceAttachmentReference } from '@/utils/attachmentReference'
+import { formEditorBaseDigest } from '@/utils/formEditorRecovery'
+import { t } from '@/i18n'
+
+export type FormSaveRefusal = 'discarded' | 'finalized' | 'changed' | 'gone'
+
+/**
+ * Nothing was written, so the caller must keep what was typed (issues S-42, S-43).
+ *
+ * Thrown rather than returned: a returned row looked like a saved one, and the page said «ذخیره شد»
+ * over answers that were about to be deleted.
+ */
+export class FormSaveRefusedError extends Error {
+  constructor(readonly refusal: FormSaveRefusal, readonly stored?: LocalFormSubmission) {
+    super(t.forms.saveRefused[refusal])
+    this.name = 'FormSaveRefusedError'
+  }
+}
 
 /**
  * Whether this form submission may be pushed under the signed-in user.
  *
  * Fourth outbound-owned table — same rule as NFC fault reports and attachment rows:
  * a shared tablet keeps every user's undelivered work, and only the owner may deliver it.
+ *
+ * A row that names no author belongs to nobody (issue S-45). It used to belong to whoever was signed
+ * in, so the next operator's session could deliver it under the wrong name. It waits for
+ * {@link claimUnattributedForm} or for the server's history to name its author.
  */
 export function isFormSubmissionOutboundOwnedByUser(
   row: Pick<LocalFormSubmission, 'createdByUserId'>,
   userId: string | null
 ): boolean {
-  if (!userId) return false
-  if (!row.createdByUserId) return true
-  return row.createdByUserId === userId
+  return !!userId && row.createdByUserId === userId
 }
 
 /** Draft upsert lane — open drafts this operator dirtied, not yet mirrored / remirrored. */
@@ -149,9 +170,16 @@ export async function getRefusedForms(userId: string | null): Promise<LocalFormS
   return db.formSubmissions.where('createdByUserId').equals(userId).filter(isRefusedForm).toArray()
 }
 
+/** Refused filings this operator reopened and has not saved: see {@link isFormUnderCorrection}. */
+export async function countFormsUnderCorrection(userId: string): Promise<number> {
+  return db.formSubmissions.where('createdByUserId').equals(userId)
+    .filter(row => isFormUnderCorrection(row) && !isRefusedForm(row)).count()
+}
+
 export async function getPendingFormFinals(userId: string | null): Promise<LocalFormSubmission[]> {
-  const submitted = await db.formSubmissions.where('status').equals('submitted').toArray()
-  return submitted.filter(r => isFormFinalOwnedByUser(r, userId))
+  // By sync status: the delivered history kept on the tablet is most of the finished rows (S-52).
+  const undelivered = await db.formSubmissions.where('syncStatus').anyOf('pending', 'syncing', 'failed').toArray()
+  return undelivered.filter(r => isFormFinalOwnedByUser(r, userId))
 }
 
 export async function putFormSubmission(row: LocalFormSubmission): Promise<void> {
@@ -169,6 +197,39 @@ export async function updateFormSubmission(
   })
 }
 
+/**
+ * Filings on this tablet that name no author, in the units this person works in (issue S-45).
+ *
+ * Only builds before the author became compulsory could write one. The list shows a title and a time,
+ * never an answer: until somebody claims the filing, nobody here is known to be its author.
+ */
+export async function getUnattributedForms(opts: {
+  accessibleUnitIds: ReadonlySet<string>
+  plantWide?: boolean
+}): Promise<LocalFormSubmission[]> {
+  const rows = await db.formSubmissions.filter(row => !row.createdByUserId && !row.pendingDiscard).toArray()
+  return rows.filter(row => opts.plantWide ||
+    opts.accessibleUnitIds.has(row.reporterUnitId) || opts.accessibleUnitIds.has(row.subjectUnitId))
+}
+
+/** The signed-in person says «this one is mine». Never called by the app on its own. */
+export async function claimUnattributedForm(localId: string): Promise<boolean> {
+  const userId = await getSessionUserId()
+  if (!userId) return false
+  return db.transaction('rw', db.formSubmissions, db.attachments, async () => {
+    const row = await getFormSubmission(localId)
+    if (!row || row.createdByUserId) return false
+    await db.formSubmissions.update(row.id, { createdByUserId: userId })
+    await db.attachments.where('formSubmissionLocalId').equals(localId)
+      .filter(file => !file.createdByUserId).modify({ createdByUserId: userId })
+    return true
+  })
+}
+
+/**
+ * Starts a filing. It needs a known author: a filing without one could not be opened again by the
+ * person who typed it, and could be delivered by somebody else (issue S-45).
+ */
 export async function createLocalFormDraft(input: {
   lastSavedByName?: string
   recordedAt?: number
@@ -183,6 +244,7 @@ export async function createLocalFormDraft(input: {
   formData?: Record<string, unknown>
 }): Promise<LocalFormSubmission> {
   const createdByUserId = await getSessionUserId()
+  if (!createdByUserId) throw new Error(t.forms.authorUnknown)
   const now = Date.now()
   const localId = uuidv4()
   const row: LocalFormSubmission = {
@@ -206,7 +268,7 @@ export async function createLocalFormDraft(input: {
     createdAt: now,
     updatedAt: now,
     deviceTimeAt: input.recordedAt ?? serverNow(),
-    ...(createdByUserId ? { createdByUserId } : {})
+    createdByUserId
   }
   await db.formSubmissions.add(row)
   return row
@@ -245,24 +307,62 @@ async function reconcileRemovedMedia(form: LocalFormSubmission, next: Record<str
   }
 }
 
+/** Local work the server has not received: an edit not yet mirrored, or a refused final being corrected. */
+function hasUnsentAnswers(row: LocalFormSubmission): boolean {
+  return !!row.underCorrection ||
+    (row.locallyEditedAt != null && (row.draftSyncedAt == null || row.locallyEditedAt > row.draftSyncedAt))
+}
+
+/**
+ * The editor's answers with every file id that was re-minted meanwhile put right (see
+ * `attachmentIdTaken.ts`). That rewrite is this device's own bookkeeping, not somebody's edit: read as
+ * an edit it would raise a conflict, and saved over it would drop the photograph.
+ */
+async function withRemintedFileIds(localId: string, answers: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const reminted = await db.attachments.where('formSubmissionLocalId').equals(localId)
+    .filter(file => file.idRemintedFrom != null).toArray()
+  let next = answers
+  for (const file of reminted) {
+    const { value, replaced } = replaceAttachmentReference(next[file.fieldKey], file.idRemintedFrom!, file.id,
+      { lineRowId: file.lineRowId, lineColumnKey: file.lineColumnKey })
+    if (replaced) next = { ...next, [file.fieldKey]: value }
+  }
+  return next
+}
+
+/**
+ * Saves the editor's answers over the stored draft.
+ *
+ * `displayed` is the row the editor was showing. When the stored answers are no longer those, one of
+ * two things happened:
+ *
+ * - **the server holds the stored version** (history refreshed a clean draft, or it was finalised):
+ *   the typed answers are saved and marked as a conflict, and the two are compared on the page;
+ * - **only this device holds it** (a second window saved, issue S-42): nothing is written and
+ *   {@link FormSaveRefusedError} carries the stored row, because writing would destroy the only copy.
+ */
 export async function saveLocalFormDraft(
   localId: string,
-  formData: Record<string, unknown>,
+  typed: Record<string, unknown>,
   reporterUnitId?: string,
   recordedAt = serverNow(),
   saverName?: string,
   displayed?: LocalFormSubmission
-): Promise<LocalFormSubmission | undefined> {
+): Promise<LocalFormSubmission> {
   return db.transaction('rw', db.formSubmissions, db.attachments, async () => {
     const existing = await getFormSubmission(localId)
-    if (!existing) return
+    if (!existing) throw new FormSaveRefusedError('gone')
+    if (existing.pendingDiscard) throw new FormSaveRefusedError('discarded', existing)
     const finalizedWhileOpen = displayed?.status === 'draft' && existing.status === 'submitted' &&
       existing.syncStatus === 'synced'
-    if (existing.status !== 'draft' && !finalizedWhileOpen) return existing
+    if (existing.status !== 'draft' && !finalizedWhileOpen) throw new FormSaveRefusedError('finalized', existing)
+    const formData = await withRemintedFileIds(localId, typed)
+    const answersMoved = displayed != null && formEditorBaseDigest(existing) !== formEditorBaseDigest(
+      { ...displayed, formData: await withRemintedFileIds(localId, displayed.formData) })
+    const serverHoldsStored = !hasUnsentAnswers(existing) && existing.serverUpdatedAt !== displayed?.serverUpdatedAt
+    if (answersMoved && !finalizedWhileOpen && !serverHoldsStored) throw new FormSaveRefusedError('changed', existing)
     // A clean draft can be refreshed from history while its editor still displays older answers.
-    const changedBehindEditor = finalizedWhileOpen || (displayed && existing.serverUpdatedAt !== displayed.serverUpdatedAt &&
-      (existing.reporterUnitId !== displayed.reporterUnitId ||
-        JSON.stringify(existing.formData) !== JSON.stringify(displayed.formData)))
+    const changedBehindEditor = finalizedWhileOpen || answersMoved
     if (!changedBehindEditor && !existing.syncConflict && !displayed?.syncConflict) await reconcileRemovedMedia(existing, formData)
     const now = Math.max(Date.now(), (existing.locallyEditedAt ?? 0) + 1, (existing.draftSyncedAt ?? 0) + 1)
     const next: LocalFormSubmission = {
@@ -277,6 +377,7 @@ export async function saveLocalFormDraft(
       locallyEditedAt: now,
       draftSyncStatus: 'pending',
       draftSyncError: undefined,
+      underCorrection: undefined,
       updatedAt: now,
       deviceTimeAt: recordedAt
     }
@@ -286,7 +387,30 @@ export async function saveLocalFormDraft(
 }
 
 /**
+ * «ارسال نهایی»: saves what is on the screen and queues it, in one transaction (issue S-46).
+ *
+ * Saving and finalising used to be two, and the second wrote the answers it was handed: a save that
+ * landed between them was replaced by the older answers and never sent. A conflict is saved as a
+ * draft and returned as one, so the caller can tell that nothing was queued.
+ */
+export async function saveAndFinalizeForm(
+  localId: string,
+  formData: Record<string, unknown>,
+  reporterUnitId: string,
+  recordedAt: number,
+  saverName: string | undefined,
+  displayed: LocalFormSubmission
+): Promise<LocalFormSubmission> {
+  return db.transaction('rw', db.formSubmissions, db.attachments, async () => {
+    const saved = await saveLocalFormDraft(localId, formData, reporterUnitId, recordedAt, saverName, displayed)
+    if (saved.syncConflict) return saved
+    return (await markFormSubmissionLocallyFinal(localId, saved.formData, recordedAt)) ?? saved
+  })
+}
+
+/**
  * Marks the row as locally finalised. Sync delivers it; never invents a server outcome.
+ * The page goes through {@link saveAndFinalizeForm}, which checks what the editor was showing.
  * Required fields must already have been checked by the caller.
  */
 export async function markFormSubmissionLocallyFinal(
@@ -421,8 +545,9 @@ export async function applyFormFinalSyncResult(
         coerceFormSubmissionServerStatus(result.status) ??
         existing.serverStatus ??
         'SUBMITTED'
-      await db.formSubmissions.put({
-        ...existing,
+      const { deferredServerVersion: deferred, ...sent } = existing
+      const delivered: LocalFormSubmission = {
+        ...sent,
         serverId: result.serverId != null ? String(result.serverId) : existing.serverId,
         serverStatus,
         serverUpdatedAt: result.updatedAt ?? existing.serverUpdatedAt,
@@ -432,7 +557,11 @@ export async function applyFormFinalSyncResult(
         lastSubmitOutcome: result.outcome,
         syncError: undefined,
         updatedAt: Date.now()
-      })
+      }
+      // The feed already passed this version and will not send it again. A receipt newer than it means
+      // the filing moved once more, and that later change is still ahead in the feed.
+      const stillNews = deferred != null && (deferred.updatedAt ?? 0) >= (delivered.serverUpdatedAt ?? 0)
+      await db.formSubmissions.put((stillNews && mergeServerForm(deferred, delivered)) || delivered)
       return
     }
 
@@ -474,6 +603,7 @@ export async function correctRejectedForm(localId: string): Promise<LocalFormSub
     const next: LocalFormSubmission = {
       ...row, status: 'draft', syncStatus: 'pending', clientActionId: undefined,
       submittedAt: undefined, syncError: undefined, lastSubmitOutcome: undefined,
+      underCorrection: { reason: row.syncError }, deferredServerVersion: undefined,
       // Correction alone must not send the rejected payload again. A deliberate save dirties it.
       locallyEditedAt: undefined, draftSyncedAt: undefined,
       draftSyncStatus: undefined, draftSyncError: undefined, updatedAt: Date.now()

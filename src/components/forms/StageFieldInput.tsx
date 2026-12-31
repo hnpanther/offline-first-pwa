@@ -19,6 +19,7 @@ import CloseIcon from '@mui/icons-material/Close'
 import { useRef, useState } from 'react'
 import { DateTimeFieldInput } from '@/components/forms/DateTimeFieldInput'
 import { compressImage } from '@/utils/mediaCapture'
+import { captureQuality } from '@/services/settings/captureQuality'
 import { ApiError } from '@/services/api/client'
 import { uploadStageFile, type StageFieldDto } from '@/services/api/formVerification'
 import {
@@ -167,7 +168,7 @@ function StagePhotos({
     setBusy(true)
     setError(null)
     try {
-      const { blob, width, height } = await compressImage(file)
+      const { blob, width, height } = await compressImage(file, (await captureQuality()).photo)
       const id = crypto.randomUUID()
       const stored = await uploadStageFile({ id, checkId, stage, fieldKey: field.key, blob, width, height })
       onChange([...photos, { id: stored.id, previewUrl: URL.createObjectURL(blob) }])

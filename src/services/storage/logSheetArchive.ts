@@ -109,6 +109,38 @@ function withEarlierWork(earlier: LogSheet, latest: LogSheet): LogSheet {
     : { ...latest, ...merged }
 }
 
+/**
+ * The server has just taken this operator's edits of a round, so the copies of those edits in their
+ * archive wait for nothing any more (issue S-54). The archive is made when somebody else signs in, from
+ * a row that is itself delivered later; it went on counting as unsent work for good.
+ *
+ * An archived reading is settled by a delivered one of the same asset that is as new or newer: the rule
+ * {@link withEarlierWork} uses. The round's own answers are settled when every one of them was delivered.
+ */
+export async function settleArchivedEdits(serverId: string, userId: string | null, delivered: {
+  entryMarkers: ReadonlyMap<string, number | undefined>
+  sheetFormMarker?: number
+  sheetFormData?: Record<string, unknown>
+}): Promise<void> {
+  if (!userId) return
+  await db.transaction('rw', db.logSheetUserArchives, async () => {
+    const row = await db.logSheetUserArchives.get(archiveId(toIdString(serverId), userId))
+    if (row?.sheet.status !== 'draft') return
+    const { sheet } = row
+    const covered = (archived: number | undefined, sent: number | undefined) =>
+      archived != null && sent != null && archived <= sent
+    const entries = sheet.entries.map(entry =>
+      covered(entry.locallyEditedAt, delivered.entryMarkers.get(toIdString(entry.assetId)))
+        ? { ...entry, locallyEditedAt: undefined } : entry)
+    const sent = withoutBlanks(delivered.sheetFormData)
+    const answersSettled = covered(sheet.sheetFormLocallyEditedAt, delivered.sheetFormMarker) &&
+      Object.keys(withoutBlanks(sheet.sheetFormData)).every(key => key in sent)
+    await db.logSheetUserArchives.put({ ...row, sheet: {
+      ...sheet, entries, sheetFormLocallyEditedAt: answersSettled ? undefined : sheet.sheetFormLocallyEditedAt
+    } })
+  })
+}
+
 function withoutBlanks(answers: Record<string, unknown> | undefined): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(answers ?? {}).filter(([key, value]) => hasEntryFormData({ [key]: value })))

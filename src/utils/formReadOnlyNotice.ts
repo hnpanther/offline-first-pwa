@@ -39,6 +39,8 @@ type DeliveryFields = {
   serverId?: string
   serverStatus?: string
   syncConflict?: boolean
+  serverRemoved?: boolean
+  pendingDiscard?: boolean
 }
 
 /**
@@ -50,18 +52,26 @@ type DeliveryFields = {
  * شده و روی همین دستگاه در انتظار ارسال است» stayed until the operator left the page and came back.
  *
  * Only a final (`submitted`) filing takes the stored status: the page is read-only then, so nothing
- * on it can be overwritten. A draft takes only `syncConflict`, as before — its answers, base and
- * recovery state belong to the editor. Returns `current` itself when nothing changed, so a React
+ * on it can be overwritten. A draft takes only `syncConflict` and `pendingDiscard` (a cancel in
+ * another window closes this editor too, issue S-43) — its answers, base and recovery state belong
+ * to the editor. Returns `current` itself when nothing changed, so a React
  * state setter does not re-render for every unrelated write to the row.
  */
 export function withDeliveryState<T extends DeliveryFields>(current: T | null, row: DeliveryFields | undefined): T | null {
   if (!current || !row || current.localId !== row.localId) return current
   if (row.status !== 'submitted') {
-    return row.syncConflict && !current.syncConflict
-      ? { ...current, syncConflict: true, serverId: row.serverId ?? current.serverId }
-      : current
+    const conflicted = !!row.syncConflict && !current.syncConflict
+    const discardMoved = !!row.pendingDiscard !== !!current.pendingDiscard
+    const removed = !!row.serverRemoved && !current.serverRemoved
+    if (!conflicted && !discardMoved && !removed) return current
+    return {
+      ...current,
+      pendingDiscard: row.pendingDiscard,
+      ...(conflicted ? { syncConflict: true, serverId: row.serverId ?? current.serverId } : {}),
+      ...(removed ? { syncConflict: true, serverRemoved: true, serverId: undefined } : {})
+    }
   }
-  const keys = ['status', 'syncStatus', 'syncError', 'lastSubmitOutcome', 'serverId', 'serverStatus', 'syncConflict'] as const
+  const keys = ['status', 'syncStatus', 'syncError', 'lastSubmitOutcome', 'serverId', 'serverStatus', 'syncConflict', 'serverRemoved'] as const
   if (keys.every(key => current[key] === row[key])) return current
   const next = { ...current }
   for (const key of keys) (next as DeliveryFields)[key] = row[key] as never

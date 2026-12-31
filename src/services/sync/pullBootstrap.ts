@@ -1,3 +1,4 @@
+import { normalizeCaptureQuality } from '@/services/settings/captureQuality'
 import { commitPull, readPullScope, sameScope, type PullScope } from './pullScope'
 /**
  * Lightweight bootstrap pull — operational units and user context only.
@@ -113,11 +114,13 @@ async function pullBootstrapBody(
       const excuseReasons = normalizeExcuseReasons(data.excuseReasons)
       // Backend V83, for the user this session belongs to: the answer already counts their roles.
       const visibility = normalizeTabletVisibility(data.tabletVisibility, String(data.userId))
-      if (data.attachmentLimits || data.mobilePolicy || deviceRetention || offlineSessionLimit || excuseReasons || visibility) {
+      const quality = normalizeCaptureQuality(data.captureQuality)
+      if (quality || data.attachmentLimits || data.mobilePolicy || deviceRetention || offlineSessionLimit || excuseReasons || visibility) {
         const settings = await getSettings()
         const merged: AppSettings = {
           ...settings,
           ...(data.attachmentLimits ? { attachmentLimits: data.attachmentLimits } : {}),
+          ...(quality ? { captureQuality: quality } : {}),
           ...(deviceRetention ? { deviceRetention } : {}),
           ...(offlineSessionLimit ? { offlineSessionLimit } : {}),
           ...(excuseReasons ? { excuseReasons } : {}),

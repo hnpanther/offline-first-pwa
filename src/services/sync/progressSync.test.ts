@@ -8,7 +8,10 @@ import {
   isLogSheetProgressOwnedByUser,
   pushPendingLogSheetProgress
 } from '@/services/sync/progressSync'
+import { archiveLogSheetForUser, getArchivedLogSheet } from '@/services/storage/logSheetArchive'
+import { addUnsent, unsentByOwner } from '@/services/sync/unsentByOwner'
 import type { LogSheet, LogSheetEntryData } from '@/types'
+import { ApiError } from '@/services/api/client'
 
 const pushLogSheetProgressBatch = vi.fn()
 vi.mock('@/services/api', () => ({
@@ -72,6 +75,7 @@ async function seedSheet(overrides: Partial<LogSheet> = {}): Promise<LogSheet> {
 beforeEach(async () => {
   if (!db.isOpen()) await db.open()
   await db.logSheets.clear()
+  await db.logSheetUserArchives.clear()
   await db.syncMeta.clear()
   await db.syncMeta.put({ key: 'sessionUserId', value: Number(SESSION_USER_ID) })
   pushLogSheetProgressBatch.mockReset()
@@ -157,6 +161,29 @@ describe('pushPendingLogSheetProgress', () => {
     expect(after?.entries[0].locallyEditedAt).toBeUndefined()
     // The values themselves are untouched.
     expect(after?.entries[0].formData).toEqual({ temp: 42 })
+  })
+
+  it('settles the copy archived when a colleague signed in, and nothing else in it', async () => {
+    const sheet = await seedSheet({ sheetFormData: { shift: 'شب' }, sheetFormLocallyEditedAt: NOW })
+    await archiveLogSheetForUser({ ...sheet, entries: [entry({ locallyEditedAt: NOW }), entry({ assetId: '11', locallyEditedAt: NOW })] }, SESSION_USER_ID)
+    expect(addUnsent((await unsentByOwner()).values())).toMatchObject({ rounds: 1, archives: 1 })
+    pushLogSheetProgressBatch.mockResolvedValue([{ localId: 'sheet-local-1', serverId: 55, outcome: 'SAVED', savedAt: NOW }])
+    await pushPendingLogSheetProgress()
+
+    const kept = (await getArchivedLogSheet('55', SESSION_USER_ID))!
+    expect(kept.entries.map(e => e.locallyEditedAt)).toEqual([undefined, NOW])
+    expect(kept.sheetFormLocallyEditedAt).toBeUndefined()
+    // Asset 11 exists in the copy only: it was never delivered and still counts.
+    expect(addUnsent((await unsentByOwner()).values())).toMatchObject({ rounds: 0, archives: 1 })
+  })
+
+  it('does not count a copy an older build left, once the round itself shows the same answers delivered', async () => {
+    const sheet = await seedSheet()
+    await archiveLogSheetForUser(sheet, SESSION_USER_ID)
+    await updateLogSheet(sheet.localId, { entries: [entry()] })
+    expect((await unsentByOwner()).size).toBe(0)
+    await updateLogSheet(sheet.localId, { entries: [entry({ formData: { temp: 43 } })] })
+    expect(addUnsent((await unsentByOwner()).values()).archives).toBe(1)
   })
 
   it('keeps the marker on an entry the operator edited while the request was in flight', async () => {
@@ -311,5 +338,45 @@ describe('getLogSheetsPendingProgress', () => {
     const pending = await getLogSheetsPendingProgress()
 
     expect(pending.map(s => s.localId)).toEqual(['sheet-local-1'])
+  })
+})
+
+/** Issue S-48: one request held every open round, and past the server's limit none of them went out. */
+describe('many open rounds', () => {
+  const seedMany = async (count: number) => {
+    for (let i = 0; i < count; i++) await seedSheet({ id: `s-${i}`, localId: `s-${i}`, serverId: String(1000 + i) })
+  }
+  type Item = { localId: string; serverId: number }
+  const accept = (items: Item[]) =>
+    items.map(item => ({ localId: item.localId, serverId: item.serverId, outcome: 'SAVED', status: 'IN_PROGRESS' }))
+  const sizes = () => pushLogSheetProgressBatch.mock.calls.map(([items]) => (items as Item[]).length)
+
+  it('go in requests of twenty', async () => {
+    await seedMany(45)
+    pushLogSheetProgressBatch.mockImplementation(async (items: Item[]) => accept(items))
+    expect(await pushPendingLogSheetProgress()).toEqual({ pushed: 45, refused: 0 })
+    expect(sizes()).toEqual([20, 20, 5])
+    expect(await getLogSheetsPendingProgress()).toHaveLength(0)
+  })
+
+  it('go through a server that takes fewer', async () => {
+    await seedMany(12)
+    pushLogSheetProgressBatch.mockImplementation(async (items: Item[]) => {
+      if (items.length > 5) throw new ApiError(400, 'x', { code: 'BATCH_TOO_LARGE' })
+      return accept(items)
+    })
+    expect(await pushPendingLogSheetProgress()).toEqual({ pushed: 12, refused: 0 })
+  })
+
+  it('keep what was acknowledged when the link drops, and the rest stay marked', async () => {
+    await seedMany(30)
+    pushLogSheetProgressBatch
+      .mockImplementationOnce(async (items: Item[]) => accept(items))
+      .mockRejectedValueOnce(new ApiError(0, 'offline'))
+    expect((await pushPendingLogSheetProgress()).pushed).toBe(20)
+    expect(await getLogSheetsPendingProgress()).toHaveLength(10)
+    pushLogSheetProgressBatch.mockImplementation(async (items: Item[]) => accept(items))
+    expect((await pushPendingLogSheetProgress()).pushed).toBe(10)
+    expect(sizes()).toEqual([20, 10, 10])
   })
 })

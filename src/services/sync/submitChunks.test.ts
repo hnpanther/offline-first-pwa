@@ -187,3 +187,46 @@ describe('submitInChunks', () => {
     ).rejects.toThrow('IndexedDB write failed')
   })
 })
+
+/** Issue S-49: a site may lower `APP_SYNC_BATCH_MAX_ITEMS` below what this app puts in one request. */
+describe('a server whose item limit is below the request', () => {
+  const tooMany = () => new ApiError(400, 'این دسته ۲۰ آیتم دارد', { code: 'BATCH_TOO_LARGE' })
+  const serverWithLimit = (limit: number) => vi.fn(async (chunk: { localId: string }[]) => {
+    if (chunk.length > limit) throw tooMany()
+    return chunk.map(i => i.localId)
+  })
+  const run = async (send: ReturnType<typeof serverWithLimit>, count: number) => {
+    const applied: string[] = []
+    const oversized = vi.fn(async () => {})
+    const outcome = await submitInChunks(items(count), {
+      send, onResults: async r => void applied.push(...r), onOversized: oversized
+    }, LIMITS)
+    return { applied, oversized, outcome }
+  }
+
+  it('delivers everything, in order, and finds the limit once per pass', async () => {
+    const send = serverWithLimit(10)
+    const { applied, outcome } = await run(send, 45)
+    expect(send.mock.calls.map(c => c[0].length)).toEqual([20, 10, 10, 10, 10, 5])
+    expect(applied).toEqual(items(45).map(i => i.localId))
+    expect(outcome).toEqual({})
+  })
+
+  it('delivers a queue one over the limit', async () => {
+    expect((await run(serverWithLimit(10), 11)).applied).toHaveLength(11)
+  })
+
+  it('a limit of zero refuses the pass and condemns no item', async () => {
+    const { applied, oversized, outcome } = await run(serverWithLimit(0), 3)
+    expect(applied).toEqual([])
+    expect(oversized).not.toHaveBeenCalled()
+    expect(outcome.refusedError).toBeDefined()
+  })
+
+  it.each([undefined, { code: 'SOMETHING_ELSE' }])('does not split any other 400 (%o)', async body => {
+    const send = vi.fn(async () => { throw new ApiError(400, 'bad', body) })
+    const outcome = await submitInChunks(items(20), { send, onResults: vi.fn(), onOversized: vi.fn() }, LIMITS)
+    expect(send).toHaveBeenCalledTimes(1)
+    expect(outcome.refusedError).toBe('bad')
+  })
+})

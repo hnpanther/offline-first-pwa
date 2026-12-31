@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/services/storage/db'
 import { applyFormDraftSyncResult, applyFormFinalSyncResult, createLocalFormDraft, markFormSubmissionLocallyFinal } from '@/services/storage/formSubmissions'
 import { syncManager } from '@/services/sync'
+import { countOwnRounds } from '@/services/sync/roundQueue'
+import { getOwnPendingExcuses, getOwnRefusedExcuses } from '@/services/sync/excuseSync'
 import { PERM_FORMS_SUBMIT, PERM_NFC_FAULT_REPORT, PERM_ROUND_EXCUSE } from '@/types/auth'
 import type { LogSheet } from '@/types'
 
@@ -98,4 +100,36 @@ describe('work this account may no longer send', () => {
     await db.logSheets.update('excused', { 'excuseRequest.state': 'refused' } as never)
     expect(await syncManager.getOwnWorkCounts()).toEqual({ waiting: 1, refused: 2, blocked: 0 })
   })
+})
+
+/** Issue S-52: the badge read every finished round twice, on every refresh. */
+it('reads each finished round once for both numbers, and gives no action id while counting', async () => {
+  await db.logSheets.bulkPut([
+    ...Array.from({ length: 20 }, (_, i) => round(`done-${i}`, { syncStatus: 'synced' })),
+    round('waiting', { syncStatus: 'pending', clientActionId: undefined }),
+    round('refused', { lastSubmitOutcome: 'VALIDATION_ERROR' })
+  ])
+  let reads = 0
+  const count = <T>(row: T) => { reads++; return row }
+  db.logSheets.hook('reading', count)
+  try {
+    expect(await countOwnRounds('user-1')).toEqual({ waiting: 1, refused: 1 })
+  } finally {
+    db.logSheets.hook('reading').unsubscribe(count)
+  }
+  expect(reads).toBe(22)
+  expect((await db.logSheets.get('waiting'))?.clientActionId).toBeUndefined()
+})
+
+it('two counters asking at once share one scan for reasons', async () => {
+  await db.logSheets.bulkPut(Array.from({ length: 10 }, (_, i) => round(`r-${i}`, { syncStatus: 'synced' })))
+  let reads = 0
+  const count = <T>(row: T) => { reads++; return row }
+  db.logSheets.hook('reading', count)
+  try {
+    await Promise.all([getOwnPendingExcuses(), getOwnRefusedExcuses()])
+  } finally {
+    db.logSheets.hook('reading').unsubscribe(count)
+  }
+  expect(reads).toBe(10)
 })

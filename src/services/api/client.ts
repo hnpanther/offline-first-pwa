@@ -200,7 +200,8 @@ async function request<T>(
   path: string,
   body?: unknown,
   signal?: AbortSignal,
-  authRequired = true
+  authRequired = true,
+  extraHeaders?: Record<string, string>
 ): Promise<T> {
   if (authRequired && (await sessionSilentlyExpired())) {
     onUnauthorized?.()
@@ -211,7 +212,7 @@ async function request<T>(
   const url = `${baseUrl}${path}`
 
   let response: Response
-  const headers = await buildHeaders()
+  const headers = { ...await buildHeaders(), ...extraHeaders }
   const serialized = body === undefined ? undefined : JSON.stringify(body)
   const isBatch = method === 'POST' && ['/api/log-sheets/batch', '/api/nfc-fault-reports/batch'].includes(path.split('?')[0])
   const bytes = isBatch && serialized ? new TextEncoder().encode(serialized).byteLength : 0
@@ -402,8 +403,8 @@ export const apiClient = {
   fetchBlob,
   authorizedSource,
   reportStatus,
-  get: <T>(path: string, signal?: AbortSignal, authRequired = true) =>
-    request<T>('GET', path, undefined, signal, authRequired),
+  get: <T>(path: string, signal?: AbortSignal, authRequired = true, extraHeaders?: Record<string, string>) =>
+    request<T>('GET', path, undefined, signal, authRequired, extraHeaders),
   post: <T>(path: string, body: unknown, signal?: AbortSignal, authRequired = true) =>
     request<T>('POST', path, body, signal, authRequired),
   put: <T>(path: string, body: unknown, signal?: AbortSignal, authRequired = true) =>

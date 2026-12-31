@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import {
+import { compressImage,
   endReasonMessage,
   startAudioRecording,
   startVideoRecording
@@ -292,7 +292,7 @@ describe('startVideoRecording — the same rules', () => {
   })
 
   it('reports a byte cut and still carries the frame size', async () => {
-    const handle = await startVideoRecording(CAP_MS, 1024)
+    const handle = await startVideoRecording(CAP_MS, 'STANDARD', 1024)
 
     vi.advanceTimersByTime(5_000)
     recorderInstance.emit(4096)
@@ -357,5 +357,58 @@ describe('endReasonMessage', () => {
     // both would tell half of them to do the wrong thing.
     expect(endReasonMessage('size', CAP_MS)).not.toEqual(endReasonMessage('duration', CAP_MS))
     expect(endReasonMessage('size', CAP_MS)).toContain('حجم')
+  })
+})
+
+// ---------------------------------------------------------------- the site's quality (roadmap §87)
+
+describe('the level the panel chose', () => {
+  it.each([['LOW', 16_000], ['STANDARD', 24_000], ['HIGH', 48_000]] as const)('records speech at %s', async (level, bits) => {
+    install(['audio'])
+    await startAudioRecording(CAP_MS, level)
+    expect(recorderInstance.options).toMatchObject({ audioBitsPerSecond: bits })
+  })
+
+  it.each([['LOW', 640, 400_000], ['STANDARD', 854, 700_000], ['HIGH', 960, 1_000_000]] as const)(
+    'asks the camera and the encoder for %s', async (level, width, bits) => {
+      install(['video', 'audio'])
+      await startVideoRecording(CAP_MS, level)
+      expect(recorderInstance.options).toMatchObject({ videoBitsPerSecond: bits, audioBitsPerSecond: 24_000 })
+      expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledWith(
+        expect.objectContaining({ video: expect.objectContaining({ width: { ideal: width } }) }))
+    })
+})
+
+describe('a photo at the level the panel chose', () => {
+  const drawn: Array<{ width: number; quality: number }> = []
+  /** An encoder whose file size at the high level is `highBytes`. */
+  function encoder(highBytes: number) {
+    drawn.length = 0
+    vi.stubGlobal('createImageBitmap', async () => ({ width: 4000, height: 3000, close: () => undefined }))
+    vi.stubGlobal('document', {
+      createElement: () => {
+        const canvas = {
+          width: 0, height: 0, getContext: () => ({ drawImage: () => undefined }),
+          toBlob: (done: (blob: unknown) => void, type: string, quality: number) => {
+            drawn.push({ width: canvas.width, quality })
+            done({ type, size: canvas.width > 2000 ? highBytes : 300_000 })
+          }
+        }
+        return canvas
+      }
+    })
+  }
+
+  it.each([['LOW', 1200], ['STANDARD', 1600], ['HIGH', 2400]] as const)('is %s', async (level, width) => {
+    encoder(900_000)
+    expect((await compressImage(new Blob(), level)).width).toBe(width)
+    expect(drawn).toHaveLength(1)
+  })
+
+  it('is taken at the usual level when the high one would be refused by the server', async () => {
+    encoder(6_000_000)
+    const photo = await compressImage(new Blob(), 'HIGH')
+    expect(photo).toMatchObject({ width: 1600, height: 1200 })
+    expect(photo.blob.size).toBeLessThan(5 * 1024 * 1024)
   })
 })

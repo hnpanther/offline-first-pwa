@@ -12,6 +12,7 @@ import {
 import SaveIcon from '@mui/icons-material/Save'
 import { useForm, Controller } from 'react-hook-form'
 import { useState } from 'react'
+import { UnsentByOwnerCard } from '@/components/common/UnsentOnDevice'
 import { useTabletVisibility } from '@/hooks/useTabletVisibility'
 import { useSettings } from '@/hooks/useSettings'
 import { getSettings } from '@/services/storage'
@@ -21,6 +22,7 @@ import { t } from '@/i18n'
 import { DEFAULT_SETTINGS } from '@/services/storage/db'
 import { isOrientationLockSupported } from '@/services/device/screenOrientation'
 import { clampSyncInterval, fromSeconds, toSeconds } from '@/services/settings/syncInterval'
+import { normalizeCaptureQuality, STANDARD_QUALITY } from '@/services/settings/captureQuality'
 import { withDeviceSettings } from '@/services/settings/deviceSettings'
 import { checkServerUrl, requiresReauthentication } from '@/services/settings/serverUrl'
 import { applyServerUrlChange, type ServerUrlChangeOutcome } from '@/services/settings/applyServerUrlChange'
@@ -60,6 +62,7 @@ export function SettingsPage() {
   // (services/settings/deliveryServerUrl.ts), so the field is shown but cannot be edited.
   const serverFixedByPage = deviceServerFollowsPage()
   const limits = settings.attachmentLimits ?? DEFAULT_SETTINGS.attachmentLimits
+  const quality = normalizeCaptureQuality(settings.captureQuality) ?? STANDARD_QUALITY
   // `undefined` until a server has sent one — the purge then runs on the shipped constants.
   const retention = normalizeDeviceRetention(settings.deviceRetention)
   const maxDataAgeDays = resolveMaxDataAgeDays(settings.deviceRetention)
@@ -499,7 +502,10 @@ export function SettingsPage() {
                 [t.attachments.limitAudios, limits.maxAudiosPerField],
                 [t.attachments.limitVideos, limits.maxVideosPerField],
                 [t.attachments.limitAudioSeconds, limits.maxAudioSeconds],
-                [t.attachments.limitVideoSeconds, limits.maxVideoSeconds]
+                [t.attachments.limitVideoSeconds, limits.maxVideoSeconds],
+                [t.attachments.qualityPhoto, t.attachments.qualityLevel[quality.photo]],
+                [t.attachments.qualityVideo, t.attachments.qualityLevel[quality.video]],
+                [t.attachments.qualityAudio, t.attachments.qualityLevel[quality.audio]]
               ].map(([label, value]) => (
                 <Box key={String(label)} sx={{ display: 'contents' }}>
                   <Typography component="dt" variant="body2" color="text.secondary">
@@ -514,6 +520,8 @@ export function SettingsPage() {
           </CardContent>
         </Card>
       )}
+
+      {isAdmin && <UnsentByOwnerCard />}
 
       <Divider />
 

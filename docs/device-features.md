@@ -397,6 +397,20 @@ plant Wi-Fi.
 
 Video is captured with strict size control for the same reason, more urgently.
 
+### The site chooses the quality (backend V85, roadmap §87)
+
+`captureQuality()` reads the levels last received on bootstrap, offline too, at the moment a capture starts. A saved or queued file never changes. What a level means is in
+`utils/mediaCapture.ts`:
+
+| | `LOW` | `STANDARD` (as always) | `HIGH` |
+|---|---|---|---|
+| Photo | 1200 px, 0.7 | 1600 px, 0.8 | 2400 px, 0.85; above 4 MB it is taken again at `STANDARD` |
+| Video | 360p, 400 kbps | 480p, 700 kbps | 540p, 1 Mbps |
+| Voice | 16 kbps | 24 kbps | 48 kbps |
+
+An unknown level, a missing block or an unreadable settings row gives `STANDARD`: evidence is captured whatever the settings say. `HIGH` video stops at 540p, because 720p would reach
+the 15 MB ceiling before the two minutes are over. There is no choice for one capture, on purpose.
+
 ## Annotating a photo before it is stored
 
 **Code:** [`src/utils/imageAnnotation.ts`](../src/utils/imageAnnotation.ts),

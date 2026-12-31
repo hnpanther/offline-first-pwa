@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto'
+import { db } from '@/services/storage/db'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { clockBehindMs, recordServerTimeSample, resetServerClockForTests, serverNow } from './serverClock'
 import { dateTimeBoundsError } from '@/utils/dateTimeBounds'
@@ -205,6 +206,7 @@ describe('a tablet that lost its clock while offline (backend V81)', () => {
   })
 
   it('a form keeps what the clock was like when it was finished', async () => {
+    await db.syncMeta.put({ key: 'sessionUserId', value: 7 })
     const newDraft = () => createLocalFormDraft({
       formDefinitionId: '10', reporterUnitId: '1', subjectUnitId: '1', fieldDefinitionsSnapshot: [], formData: { note: 'x' }
     })

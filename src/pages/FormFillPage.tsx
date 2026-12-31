@@ -7,6 +7,10 @@ import {
   Button,
   CircularProgress,
   Autocomplete,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogContentText,
   TextField,
   Stack,
   Typography
@@ -24,12 +28,14 @@ import { DiscardDraftDialog } from '@/components/forms/DiscardDraftDialog'
 import { FinalSubmitDialog } from '@/components/forms/FinalSubmitDialog'
 import { lineParameterCatalogues } from '@/services/forms/formAssetDirectory'
 import { getFormDefinition } from '@/services/storage/formDefinitions'
+import { continueRemovedForm } from '@/services/storage/removedForms'
 import {
   createLocalFormDraft,
   correctRejectedForm,
   saveReviewedFormDraft,
   getFormSubmission,
-  markFormSubmissionLocallyFinal,
+  FormSaveRefusedError,
+  saveAndFinalizeForm,
   queueFormDraftDiscard,
   saveLocalFormDraft
 } from '@/services/storage/formSubmissions'
@@ -74,12 +80,14 @@ export function FormFillPage() {
   const mode: Mode = localId ? 'edit' : 'new'
   const authSession = useAppStore(s => s.authSession)
   const shows = useTabletVisibility()
+  const sessionUserId = useAppStore(s => s.sessionUserId)
   const saverName = authSession?.fullName?.trim() || authSession?.username
   const plantWide = hasPlantWideScope(authSession)
 
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [discardOpen, setDiscardOpen] = useState(false)
+  const [continueOpen, setContinueOpen] = useState(false)
   const [finalConfirmOpen, setFinalConfirmOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [validationAttempt, setValidationAttempt] = useState<{ recordedAt: number; final: boolean } | null>(null)
@@ -93,7 +101,10 @@ export function FormFillPage() {
   const [lookupsReady, setLookupsReady] = useState(true)
   const [fillBlocked, setFillBlocked] = useState(false)
 
-  const readOnly = submission?.status === 'submitted' || fillBlocked
+  /** The stored draft when it is not the one this editor was showing: nothing was written over it. */
+  const [stored, setStored] = useState<LocalFormSubmission | null>(null)
+
+  const readOnly = submission?.status === 'submitted' || !!submission?.pendingDiscard || fillBlocked
   const isOnline = useAppStore(s => s.isOnline)
   const serverReachable = useAppStore(s => s.serverReachable)
   const filingGate = formFilingGate(definition, canReachServer(isOnline, serverReachable))
@@ -166,6 +177,18 @@ export function FormFillPage() {
     })
     return () => watch.unsubscribe()
   }, [form])
+  /** Where this filing's unsaved input is kept; `''` when the person may not edit it. */
+  async function recoveryKeyFor(editorMode: Mode, id: string, schema: string | undefined): Promise<string> {
+    const [owner, settings] = await Promise.all([getSessionUserId(), getSettings()])
+    return owner ? 'form-editor:' + JSON.stringify([settings.serverUrl, owner, editorMode, id, schema]) : ''
+  }
+  /** Shows a refused save. What was typed stays on the screen and in its recovery row. */
+  function showRefusedSave(refused: FormSaveRefusedError, values: Record<string, unknown>) {
+    remember(values, unitRef.current)
+    if (refused.refusal === 'changed') setStored(refused.stored ?? null)
+    if (refused.refusal === 'finalized' && refused.stored) setSubmission(refused.stored)
+    setError(refused.message)
+  }
   async function clearRecovery() {
     setUnsaved(false)
     if (recoveryKey.current) await db.syncMeta.delete(recoveryKey.current)
@@ -176,24 +199,24 @@ export function FormFillPage() {
     recoveryKey.current = ''
     async function restore(id: string, schema: string | undefined, unit: string, values: Record<string, unknown>,
       choices: OperationalUnit[], editable: boolean, base?: number, row?: LocalFormSubmission) {
-      const [owner, settings] = await Promise.all([getSessionUserId(), getSettings()])
-      const key = editable && owner ? 'form-editor:' + JSON.stringify([settings.serverUrl, owner, mode, id, schema]) : ''
-      const stored = key ? (await db.syncMeta.get(key))?.value as FormEditorRecovery | undefined : undefined
+      const key = editable ? await recoveryKeyFor(mode, id, schema) : ''
+      const typed = key ? (await db.syncMeta.get(key))?.value as FormEditorRecovery | undefined : undefined
       if (version !== generation.current) return
-      const restoredUnit = stored && choices.some(choice => choice.id === stored.unit) ? stored.unit : unit
-      form.reset(stored?.values ?? values)
-      setUnsaved(!!stored)
+      const restoredUnit = typed && choices.some(choice => choice.id === typed.unit) ? typed.unit : unit
+      form.reset(typed?.values ?? values)
+      setUnsaved(!!typed)
       setReporterUnitId(restoredUnit)
       unitRef.current = restoredUnit
       recoveryKey.current = key
-      recoveryBase.current = stored ? stored.base : base
-      recoveryDigest.current = stored?.baseDigest ?? formEditorBaseDigest(row ?? null)
-      if (recoveryChangedBehindEditor(stored, row ?? null, base)) {
-        setSubmission(current => current ? { ...current, syncConflict: true } : current)
-      }
-      if (stored) setInfo('ورودی ذخیره‌نشدهٔ شما بازیابی شد.')
+      recoveryBase.current = typed ? typed.base : base
+      recoveryDigest.current = typed?.baseDigest ?? formEditorBaseDigest(row ?? null)
+      // The stored row is on this device, whoever wrote it, so the two are compared here and offline.
+      // A row already in conflict with the server has its own comparison, which needs the server.
+      if (row && !row.syncConflict && recoveryChangedBehindEditor(typed, row, base)) setStored(row)
+      if (typed) setInfo('ورودی ذخیره‌نشدهٔ شما بازیابی شد.')
     }
     setRemote(null)
+    setStored(null)
     setLoading(true)
     setValidationAttempt(null)
     setLineCatalogues(undefined)
@@ -226,7 +249,7 @@ export function FormFillPage() {
         const choices = formFilingUnits(allUnits, def?.subjectUnitIds ?? [], accessible, plantWide)
         setUnits(choices)
         await restore(row.localId, row.schemaVersionId, row.reporterUnitId, row.formData ?? {}, choices,
-          row.status === 'draft' && row.createdByUserId === sessionUserId, row.serverUpdatedAt, row)
+          row.status === 'draft' && !row.pendingDiscard && row.createdByUserId === sessionUserId, row.serverUpdatedAt, row)
         await noteLookupGate(def?.requiredLookups)
       } else if (formId) {
         const def = await getFormDefinition(formId)
@@ -244,6 +267,11 @@ export function FormFillPage() {
           setError(gate.reason)
           return
         }
+        // Said before a page of answers is typed, not when they cannot be saved (issue S-45).
+        if (!await getSessionUserId()) {
+          setError(t.forms.authorUnknown)
+          return
+        }
         setDefinition(def)
         setSubmission(null)
         const choices = formFilingUnits(allUnits, def.subjectUnitIds, accessible, plantWide)
@@ -257,9 +285,10 @@ export function FormFillPage() {
       if (version === generation.current) setLoading(false)
     }
     // The signed-in user is not read inside, but a different user must reload the page: the
-    // recovery key and the visibility check both belong to the session.
+    // recovery key and the visibility check both belong to the session. The id may arrive after the
+    // name, when the first bootstrap failed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form, formId, localId, mode, plantWide, authSession?.username])
+  }, [form, formId, localId, mode, plantWide, authSession?.username, sessionUserId])
 
   /** This form's own lists, not every leased catalog. Offline fill waits until they are here. */
   async function noteLookupGate(
@@ -315,25 +344,33 @@ export function FormFillPage() {
     return () => subscription.unsubscribe()
   }, [watchedLocalId])
 
-  const ensureDraft = async (values: Record<string, unknown>, recordedAt: number): Promise<LocalFormSubmission | null> => {
+  /** Writes what is on the screen; `finalize` also queues it, in the same transaction (issue S-46). */
+  const saveAnswers = async (
+    values: Record<string, unknown>, recordedAt: number, finalize = false
+  ): Promise<LocalFormSubmission | null> => {
     if (!units.some(unit => unit.id === reporterUnitId)) {
       setError('واحد ثبت‌کنندهٔ مجاز را انتخاب کنید.')
       return null
     }
+    // Two copies are on the screen: saving now would choose one without being asked.
+    if (stored) {
+      setError(t.forms.saveRefused.changed)
+      return null
+    }
     if (submission) {
-      const saved = await saveLocalFormDraft(submission.localId, values, reporterUnitId, recordedAt, saverName, submission)
-      if (!saved) return null
-      if (saved.status !== 'draft') {
-        // Finalised elsewhere (a second window) and not delivered yet: nothing was saved, so what
-        // was typed stays in the recovery row.
+      try {
+        const saved = finalize
+          ? await saveAndFinalizeForm(submission.localId, values, reporterUnitId, recordedAt, saverName, submission)
+          : await saveLocalFormDraft(submission.localId, values, reporterUnitId, recordedAt, saverName, submission)
+        await clearRecovery()
+        rebaseRecovery(saved)
         setSubmission(saved)
-        setError('این فرم پیش‌تر ثبت نهایی شده و این تغییر ذخیره نشد. صفحه را دوباره باز کنید.')
+        return saved
+      } catch (err) {
+        if (!(err instanceof FormSaveRefusedError)) throw err
+        showRefusedSave(err, values)
         return null
       }
-      await clearRecovery()
-      rebaseRecovery(saved)
-      setSubmission(saved)
-      return saved
     }
     if (!definition) return null
     const created = await createLocalFormDraft({
@@ -349,11 +386,79 @@ export function FormFillPage() {
       layoutSnapshot: definition.layout,
       formData: values
     })
+    const saved = finalize
+      ? await saveAndFinalizeForm(created.localId, values, reporterUnitId, recordedAt, saverName, created)
+      : created
     await clearRecovery()
-    setSubmission(created)
+    setSubmission(saved)
     // Route to stable edit URL so refresh keeps the draft.
     navigate(`/forms/${created.localId}`, { replace: true })
-    return created
+    return saved
+  }
+
+  /** «اصلاح پاسخ‌ها»: from here the typed answers have a recovery row, as in any other draft. */
+  const startCorrection = async (refused: LocalFormSubmission) => {
+    const corrected = await correctRejectedForm(refused.localId)
+    if (!corrected) return
+    recoveryKey.current = await recoveryKeyFor('edit', corrected.localId, corrected.schemaVersionId)
+    rebaseRecovery(corrected)
+    unitRef.current = corrected.reporterUnitId
+    setReporterUnitId(corrected.reporterUnitId)
+    form.reset(corrected.formData)
+    setSubmission(corrected)
+  }
+
+  /** The server lost this filing, or another tablet discarded it; the author files the answers again. */
+  const continueRemoved = async (gone: LocalFormSubmission) => {
+    setBusy(true)
+    setError(null)
+    try {
+      const values = readOnly ? gone.formData : form.getValues()
+      const { draft, missingFiles } = await continueRemovedForm(
+        gone.localId, values, reporterUnitId || gone.reporterUnitId, gone.deviceTimeAt ?? serverNow(), saverName)
+      await clearRecovery()
+      recoveryKey.current = await recoveryKeyFor('edit', draft.localId, draft.schemaVersionId)
+      rebaseRecovery(draft)
+      form.reset(draft.formData)
+      setSubmission(draft)
+      setInfo(missingFiles > 0 ? t.forms.removedFilesMissing : t.forms.removedContinued)
+      navigate(`/forms/${draft.localId}`, { replace: true })
+      void syncManager.pushFormDraftsNow()
+    } catch (err) {
+      setError(errorMessageFa(err, 'ذخیره ممکن نشد.'))
+    } finally {
+      setBusy(false)
+      setContinueOpen(false)
+    }
+  }
+
+  /** The operator compared the two copies on this device and chose one. */
+  const settleStored = async (keep: 'mine' | 'stored', row: LocalFormSubmission) => {
+    setError(null)
+    if (keep === 'stored') {
+      await clearRecovery()
+      form.reset(row.formData)
+      setSubmission(row)
+      setReporterUnitId(row.reporterUnitId)
+      unitRef.current = row.reporterUnitId
+    } else {
+      const values = form.getValues()
+      try {
+        const saved = await saveLocalFormDraft(row.localId, values, reporterUnitId, serverNow(), saverName, row)
+        await clearRecovery()
+        rebaseRecovery(saved)
+        setSubmission(saved)
+        setInfo(t.forms.draftSaved)
+        void syncManager.pushFormDraftsNow()
+      } catch (err) {
+        if (!(err instanceof FormSaveRefusedError)) throw err
+        setStored(null)
+        showRefusedSave(err, values)
+        return
+      }
+    }
+    if (keep === 'stored') rebaseRecovery(row)
+    setStored(null)
   }
 
   const handleSaveDraft = async () => {
@@ -370,7 +475,7 @@ export function FormFillPage() {
       const invalid = findFormSubmitBlockingIssues(fields, values, recordedAt, false, catalogues)
       setValidationAttempt(invalid.length ? { recordedAt, final: false } : null)
       if (invalid.length) return
-      const row = await ensureDraft(values, recordedAt)
+      const row = await saveAnswers(values, recordedAt)
       if (!row) return
       setInfo(t.forms.draftSaved)
       void syncManager.pushFormDraftsNow()
@@ -399,7 +504,8 @@ export function FormFillPage() {
       }
       await clearRecovery()
       if (outcome === 'queued') void syncManager.pushFormDraftsNow()
-      navigate('/forms')
+      // Replaced, so «Back» does not reopen the draft that was just cancelled (issue S-43).
+      navigate('/forms', { replace: true })
     } catch (err) {
       setError(errorMessageFa(err, 'خطا در لغو پیش‌نویس'))
     } finally {
@@ -453,10 +559,9 @@ export function FormFillPage() {
     try {
       const { blocked, values, recordedAt } = await checkFinalSubmit()
       if (blocked) return
-      const row = await ensureDraft(values, recordedAt)
-      if (!row || row.syncConflict) return
-      const finalised = await markFormSubmissionLocallyFinal(row.localId, values, recordedAt)
-      if (finalised) setSubmission(finalised)
+      const row = await saveAnswers(values, recordedAt, true)
+      // «ثبت شد» is said about a queued final and nothing else.
+      if (row?.status !== 'submitted') return
       setInfo(t.forms.submittedLocal)
       void syncManager.sync()
     } catch (err) {
@@ -542,7 +647,24 @@ export function FormFillPage() {
           {t.forms.offlineReady}
         </Alert>
       )}
-      {submission?.syncConflict && (
+      {submission?.serverRemoved && (
+        <Alert severity="warning" sx={{ mb: 2 }} data-testid="form-server-removed">
+          {t.forms.serverRemoved}
+          <Button disabled={busy} onClick={() => setContinueOpen(true)}>{t.forms.continueRemoved}</Button>
+        </Alert>
+      )}
+      <Dialog open={continueOpen} onClose={busy ? undefined : () => setContinueOpen(false)}>
+        <DialogContent>
+          <DialogContentText>{t.forms.continueRemovedConfirm}</DialogContentText>
+        </DialogContent>
+        <DialogActions>
+          <Button disabled={busy} onClick={() => setContinueOpen(false)}>انصراف</Button>
+          <Button variant="contained" disabled={busy} onClick={() => submission && void continueRemoved(submission)}>
+            {t.forms.continueRemoved}
+          </Button>
+        </DialogActions>
+      </Dialog>
+      {submission?.syncConflict && !submission.serverRemoved && (
         <Alert severity="warning" sx={{ mb: 2 }}>
           پاسخ‌های دستگاه محفوظ است. نسخهٔ سرور تغییر کرده است.
           <Button disabled={busy || !submission.serverId} onClick={async () => {
@@ -593,6 +715,39 @@ export function FormFillPage() {
           )}
         </Alert>
       )}
+      {submission?.pendingDiscard && (
+        <Alert severity="warning" sx={{ mb: 2 }} data-testid="form-discarded">{t.forms.saveRefused.discarded}</Alert>
+      )}
+      {submission?.underCorrection && (
+        <Alert severity="warning" sx={{ mb: 2 }} data-testid="form-under-correction">
+          {t.forms.underCorrection}
+          {submission.underCorrection.reason && <Box component="span" sx={{ display: 'block' }}>{submission.underCorrection.reason}</Box>}
+        </Alert>
+      )}
+      {stored && (
+        <Alert severity="warning" sx={{ mb: 2 }} data-testid="form-stored-version">
+          {t.forms.compareStored}
+          <DynamicClassForm
+            fields={fields}
+            formDefinitionId={definition?.id}
+            control={form.control}
+            readOnly
+            readOnlyValues={stored.formData}
+            layout={layout}
+            attachmentContext={{ formSubmissionLocalId: stored.localId, formSubmissionId: stored.serverId }}
+          />
+          <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+            {(['mine', 'stored'] as const).map(keep => (
+              <Button key={keep} variant="outlined" disabled={busy} onClick={async () => {
+                setBusy(true)
+                try { await settleStored(keep, stored) }
+                catch (err) { setError(errorMessageFa(err, 'ذخیره ممکن نشد.')) }
+                finally { setBusy(false) }
+              }}>{keep === 'mine' ? t.forms.keepMine : t.forms.useStored}</Button>
+            ))}
+          </Stack>
+        </Alert>
+      )}
       {submission?.draftSyncError && <Alert severity="warning">{submission.draftSyncError}</Alert>}
       {submission && !submission.schemaVersionId && definition && (submission.draftSyncError || submission.syncError) && (
         <Button onClick={() => navigate(`/forms/new/${definition.id}`)}>شروع فرم جدید برای بازبینی پاسخ‌ها</Button>
@@ -607,8 +762,7 @@ export function FormFillPage() {
           <Button disabled={busy} onClick={async () => {
             setBusy(true)
             try {
-              const corrected = await correctRejectedForm(submission.localId)
-              if (corrected) { setSubmission(corrected); form.reset(corrected.formData) }
+              await startCorrection(submission)
             } catch (err) {
               setError(errorMessageFa(err, 'خطا در بازکردن فرم برای اصلاح'))
             } finally { setBusy(false) }

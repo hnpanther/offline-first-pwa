@@ -19,6 +19,7 @@ import CloudDoneIcon from '@mui/icons-material/CloudDone'
 import CloudQueueIcon from '@mui/icons-material/CloudQueue'
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
 import { v4 as uuidv4 } from 'uuid'
+import { captureQuality } from '@/services/settings/captureQuality'
 import {
   attachmentIdsOf,
   buildAttachmentRef,
@@ -513,7 +514,7 @@ export function AttachmentFieldInput({
         return
       }
       if (await blockedByStorage()) return
-      const { blob, width, height } = await compressImage(file)
+      const { blob, width, height } = await compressImage(file, (await captureQuality()).photo)
 
       // With annotation switched off this is the original path, unchanged: compress, store,
       // done. With it on, the same compressed blob goes to the review step instead — the photo
@@ -572,7 +573,7 @@ export function AttachmentFieldInput({
       }
 
       captureGuard.current.end()
-      setRecorder(await startAudioRecording(maxDurationMs))
+      setRecorder(await startAudioRecording(maxDurationMs, (await captureQuality()).audio))
     } catch (err) {
       const failure = describeMediaError(err, (await getMicrophonePermission()) === 'denied')
       setMicBlocked(failure.needsManualGrant)
@@ -618,7 +619,7 @@ export function AttachmentFieldInput({
       }
       if (await blockedByStorage()) return
       captureGuard.current.end()
-      setVideoRecorder(await startVideoRecording(maxDurationMs))
+      setVideoRecorder(await startVideoRecording(maxDurationMs, (await captureQuality()).video))
     } catch (err) {
       const failure = describeMediaError(err, (await getMicrophonePermission()) === 'denied')
       setMicBlocked(failure.needsManualGrant)

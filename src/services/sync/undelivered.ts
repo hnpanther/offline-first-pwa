@@ -80,6 +80,22 @@ export function holdsUndeliveredReadings(sheet: LogSheet): boolean {
   return marker != null && marker > (sheet.lateProgressKeptMarker ?? -1)
 }
 
+/**
+ * Whether the round's own row shows that the server already has what this archived copy still marks as
+ * unsent: the same answers, and no mark on them there. For copies left by builds before S-54.
+ */
+export function isArchiveAlreadyDelivered(archived: LogSheet, live: LogSheet | undefined): boolean {
+  if (!live || archived.status !== 'draft') return false
+  const same = (a: unknown, b: unknown) => JSON.stringify(a ?? {}) === JSON.stringify(b ?? {})
+  const rows = new Map(live.entries.map(entry => [String(entry.assetId), entry]))
+  return archived.entries.every(entry => {
+    if (entry.locallyEditedAt == null) return true
+    const row = rows.get(String(entry.assetId))
+    return row != null && row.locallyEditedAt == null && same(row.formData, entry.formData)
+  }) && (archived.sheetFormLocallyEditedAt == null ||
+    (live.sheetFormLocallyEditedAt == null && same(live.sheetFormData, archived.sheetFormData)))
+}
+
 /** The same, counting a reason the operator gave («نتوانستم انجام دهم») that no supervisor holds. */
 export function holdsUndeliveredWork(sheet: LogSheet): boolean {
   return holdsUndeliveredReadings(sheet) || hasPendingExcuse(sheet) || hasRefusedExcuse(sheet)
@@ -93,9 +109,11 @@ export function holdsUndeliveredFile(file: Pick<LocalAttachment, 'syncStatus' | 
 /** The same question for a form filing. */
 export function holdsUndeliveredAnswers(row: LocalFormSubmission): boolean {
   if (row.syncConflict) return true
-  return row.status === 'draft'
-    ? !row.serverId || row.draftSyncStatus !== 'synced'
-    : row.syncStatus !== 'synced'
+  if (row.status !== 'draft') return row.syncStatus !== 'synced'
+  // A draft that came from the server and was not touched here: rows of builds before S-53 say nothing
+  // about their draft. A refused filing being corrected is `pending`, so it never reads as one.
+  const serversOwnCopy = row.draftSyncStatus == null && row.syncStatus === 'synced' && row.locallyEditedAt == null
+  return !row.serverId || (row.draftSyncStatus !== 'synced' && !serversOwnCopy)
 }
 
 /**
@@ -104,6 +122,14 @@ export function holdsUndeliveredAnswers(row: LocalFormSubmission): boolean {
  */
 export function isRefusedForm(row: Pick<LocalFormSubmission, 'status' | 'syncStatus' | 'syncConflict'>): boolean {
   return !!row.syncConflict || (row.status === 'submitted' && row.syncStatus === 'failed')
+}
+
+/**
+ * A refused filing its author has reopened and not saved yet (issue S-44). Nothing sends it, so it is
+ * counted with the refused ones; it sits among the drafts, not in the history.
+ */
+export function isFormUnderCorrection(row: Pick<LocalFormSubmission, 'status' | 'underCorrection'>): boolean {
+  return row.status === 'draft' && row.underCorrection != null
 }
 
 export function isUndeliveredRound(sheet: LogSheet, now = serverNow()): boolean {

@@ -300,6 +300,10 @@ export interface ReferenceDocumentDto {
 
 /** Self-contained server payload for one log sheet (metadata + entries + scoped context). */
 export interface LogSheetBundleDto {
+  /** What the inbox sent, as a digest (backend R-68). Absent from an older server. */
+  version?: string
+  /** Set, with `version` and nothing else, for a round this device said it holds at that version. */
+  unchangedId?: number | string
   evidenceOnlySupported?: boolean
   sheet: ServerLogSheet
   entries: ServerLogSheetEntry[]
@@ -331,10 +335,10 @@ export interface LogSheetInboxResponse {
   teamOpen?: ServerLogSheet[]
 }
 
-export async function fetchLogSheetInbox(
-  signal?: AbortSignal
-): Promise<LogSheetInboxResponse> {
-  return measuredRequest(() => apiClient.get<LogSheetInboxResponse>('/api/log-sheets/inbox', signal))
+/** @param held `id:version,…` of the rounds kept from the last inbox; empty asks for every round */
+export async function fetchLogSheetInbox(held = '', signal?: AbortSignal): Promise<LogSheetInboxResponse> {
+  return measuredRequest(() => apiClient.get<LogSheetInboxResponse>(
+    '/api/log-sheets/inbox', signal, true, { 'X-Held-Bundles': held }))
 }
 
 /**
@@ -584,6 +588,8 @@ export interface BootstrapResponse {
     maxAudioSeconds: number
     maxVideoSeconds: number
   }
+  /** Backend V85. Read through `normalizeCaptureQuality`; absent keeps what the device has. */
+  captureQuality?: unknown
   /**
    * Rules the device follows but does not own. Optional for the same reason as the ceilings
    * above — an older server simply says nothing and the tablet keeps what it has, which is
@@ -1248,20 +1254,38 @@ export async function submitFormFinal(
   return apiClient.post<FormSubmitResult>('/api/forms/submit', body, signal)
 }
 
-interface FormHistoryPage {
+/** One filing by the server's id and the tablet's key. */
+export interface FormFilingRef {
+  id: number | string
+  localId?: string | null
+}
+
+export interface FormHistoryPage {
   ownerId: number
   next: number
   through: number
   hasMore: boolean
   items: FormSubmissionDto[]
+  /** Filings deleted on the server (backend V85). Absent from an older server. */
+  removed?: FormFilingRef[]
+  /** Which database the positions belong to; another one after a restored backup. */
+  generation?: string
 }
 
 export async function fetchFormHistoryPage(
-  cursor: { after: number; since: number; through?: number }, signal?: AbortSignal
+  cursor: { after: number; since: number; through?: number; generation?: string }, signal?: AbortSignal
 ): Promise<FormHistoryPage> {
-  const params = new URLSearchParams({ after: String(cursor.after), since: String(cursor.since) })
+  // Always sent, empty when unknown: it also tells the server this build can start the feed again.
+  const params = new URLSearchParams({
+    after: String(cursor.after), since: String(cursor.since), generation: cursor.generation ?? ''
+  })
   if (cursor.through != null) params.set('through', String(cursor.through))
   return apiClient.get<FormHistoryPage>(`/api/form-submissions/changes?${params}`, signal)
+}
+
+/** Which of these own filings the server still has; at most 100 ids. */
+export async function fetchHeldForms(ids: string[], signal?: AbortSignal): Promise<FormFilingRef[]> {
+  return apiClient.get<FormFilingRef[]>(`/api/form-submissions/held?ids=${ids.map(encodeURIComponent).join(',')}`, signal)
 }
 
 /** GET /api/form-submissions/{id} */

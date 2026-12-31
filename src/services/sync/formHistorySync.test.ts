@@ -8,6 +8,7 @@ import type { FormSubmissionDto } from '@/services/api'
 beforeEach(async () => {
   if (!db.isOpen()) await db.open()
   await db.formSubmissions.clear()
+  await db.syncMeta.put({ key: 'sessionUserId', value: 'user-1' })
 })
 
 function dto(overrides: Partial<FormSubmissionDto> = {}): FormSubmissionDto {

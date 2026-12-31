@@ -727,6 +727,7 @@ oversized round held back every round behind it. `submitChunks.ts` now:
 | **Applies each answer as it arrives** | so a later failure can never lose an earlier request's outcomes |
 | Local deadline, HTTP 408 or 504 | Split the group with its original IDs. Keep stalled singletons pending and report repeated stalls. |
 | Connection failure, cancellation, 429, 502, 503 or no API answer | **transient** — the pass stops; everything unsent stays exactly as it was; no error is flashed |
+| `400` with the code `BATCH_TOO_LARGE` (the site's own item limit, issue S-49) | everything left goes in requests of half the size, with the same action ids. A 400 without the code is a refusal |
 | `413` | the request is **halved** and both halves go next; a single item still too large is marked `failed` with `SYNC_OUTCOME_MESSAGES.TOO_LARGE` (kept on the device, counted «ارسال‌نشده», never purged) |
 | any other status | **refused** — the items stay `pending`, the *other* requests still go; after `REFUSED_PASSES_BEFORE_SHOWING` (**3**) such passes in a row the sync indicator shows the server's message (`error` event with `transient: false`). One clean pass resets the count |
 
@@ -1226,6 +1227,26 @@ began with (S-39). A request takes the token stored when it leaves, so a lane wi
 would send the rest of one operator's queue as the next operator's. A new lane takes the signal as a
 parameter and never reads it from the manager.
 
+### Whose unsent work is said to whom (backend roadmap §81, 2026-12-31)
+
+**A warning is about the person reading it. A fact about the device is said as a fact about the device.** Work is sent only under its owner's session, so
+nobody else can do anything about it. `services/sync/unsentByOwner.ts` counts once and gives the numbers for each owner; `wipeInventory()` is their sum, so the
+two cannot disagree.
+
+| Where | What it says |
+|---|---|
+| Sign-out | The person's own work. If others' work waits too, one quiet line says it is not theirs. **Only others' work: no question** |
+| Sign-in page | How many people have work here. No names, no titles |
+| Dashboard, «ارسال‌نشده» | The person's own, for an administrator too |
+| Settings, «کارهای ارسال‌نشدهٔ این تبلت» | Owner, kind and count, for a person with plant-wide access |
+| The report to the panel, the wipe report, the age ceiling, the purge | **The whole device**, as before |
+
+Work with no recorded owner counts as the present person's, and when the person's id is not known yet the dialog speaks about the device: a warning too many is better
+than work forgotten.
+
+Two false counts were found by the live test and are fixed. A draft made on another tablet and pulled from the feed arrives **delivered** (issue S-53). When the server takes a
+person's edits, the same edits in their archived copy are settled too (`settleArchivedEdits`, issue S-54); a reading that exists only in the copy still counts.
+
 ### What removes everything at once
 
 | Event | What goes | What stays |
@@ -1471,6 +1492,11 @@ the operator records it rather than after.
 ### `pullInbox`
 
 The operator's sheets: assigned plus claimable pool.
+
+**A round that has not changed is not sent again (backend issue R-68).** The app keeps the rounds of the last inbox exactly as they arrived
+(`services/storage/inboxBundles.ts`) and names them in `X-Held-Bundles`, at most 100. The server answers `{unchangedId, version}` for an unchanged one, and the kept
+round is **merged as if it had just arrived**: the merge depends on what the operator did meanwhile, so «unchanged on the server» does not mean there is nothing to do. The
+copy belongs to one session on one site, goes with the inbox snapshot, and losing it costs one full download.
 
 ### Reference lists (backend roadmap §31 Phase 2)
 
@@ -2145,6 +2171,22 @@ until their own sync or the ordinary cleanup pass. Regression tests:
 
 ---
 
+## Testing against a running server
+
+`src/services/sync/liveSyncScenarios.test.ts` runs the shipping delivery code against a real server and its PostgreSQL, over a link that breaks where it is told to: no link, an answer that is
+lost after the server stored the work, and a proxy that answers for a server that is down. It is skipped unless it is given a server. **Use a disposable one: it writes to it.**
+
+1. Start an empty PostgreSQL 16 in a container, and the backend on it, so that Flyway builds the schema. Give it its own storage directories.
+2. Load `liveSyncScenarios.seed.sql` with `psql -v pw=<a throw-away password>`. It makes a small plant, three operators and `new_round()`.
+3. Run it. It takes about a minute.
+
+```bash
+LIVE_API=http://127.0.0.1:8081 LIVE_DB=<container> LIVE_DB_USER=<user and database> LIVE_PASSWORD=<the throw-away password> \
+npx vitest run src/services/sync/liveSyncScenarios.test.ts
+```
+
+It has 28 cases (2026-12-31). It passed on a new database, and again after a real `pg_dump`, two more rounds, a restore and a restart.
+
 ## Conflict rules
 
 | Situation | Resolution |
@@ -2398,8 +2440,28 @@ A terminal row that aged out locally is skipped on import, including after a lat
 
 Each IndexedDB page merge and its per-user checkpoint commit together. Interruptions resume
 from the last committed page. A different signed-in user cannot apply an in-flight page.
-The legacy history route still serves its newest-first array to older tablets. The server
-reads and writes it in batches of 50. New PWA installations require the updated backend.
+
+**A filing the server no longer has (backend V85; issues R-66, R-67; `services/storage/removedForms.ts`).** The page also carries `removed`, the filings deleted since the
+position, and `generation`, which life of the database the position belongs to.
+
+| What happened | On this tablet |
+|---|---|
+| The author discarded the draft on another tablet, and the copy here is clean | The copy is deleted with its files |
+| The same, but answers, a file or typed text wait here | The copy stays as «روی سرور نیست» and is sent by nobody. The author may make a new draft of it («ثبت این پاسخ‌ها به‌عنوان پیش‌نویس تازه») |
+| A backup was restored on the server: 409 `HISTORY_RESYNC` | A **rescan**: the feed is read again from the start over the retention window, and then `/held` is asked about each copy the feed did not name. What the server lost stays here, as in the row above |
+| The restored server has an older version of a filing | The copy here stays and is marked as a conflict; the author compares the two |
+
+A rescan may span several passes; its state is saved with the position. The server's id and the tablet's own key must both match, because a restored server gives the same
+ids to other filings. A refresh that fails for a reason other than the link is said on the form list, and the rest of the inbox is not affected.
+
+**What the feed says about a filing that is still being sent is kept (issue S-47).** The position moves on, so the version is stored on the row as `deferredServerVersion` and
+applied after the receipt, unless the receipt is newer.
+
+**One draft, two windows (issues S-42, S-43, S-46).** A save compares the answers the editor showed with the stored ones, in the write transaction. If only this device
+holds the stored version, nothing is written and the page offers both. A draft that waits for its cancel takes no save. «ارسال نهایی» saves and queues in one transaction.
+A refused final under correction (`underCorrection`) is protected from the feed and the purge until it is saved (S-44). A filing without an author is sent by nobody and waits
+to be claimed under «فرم‌های بدون ثبت‌کننده» (S-45).
+
 The catalog loads linked units, active fields, latest schema versions and referenced lookup
 lists in batches. Only new or changed field definitions need a new schema version.
 An optional `helpText` on a field or a line column rides in that snapshot. It is plain text

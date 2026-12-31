@@ -7,6 +7,9 @@ import {
   CardContent,
   Chip,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
   Divider,
   Stack,
   Typography
@@ -17,13 +20,16 @@ import SyncIcon from '@mui/icons-material/Sync'
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { t } from '@/i18n'
+import { errorMessageFa } from '@/utils/storageError'
 import { useAppStore } from '@/store'
 import { getAllFormDefinitions } from '@/services/storage/formDefinitions'
-import { getFormSubmissionsForUser, queueFormDraftDiscard } from '@/services/storage/formSubmissions'
+import {
+  claimUnattributedForm, getFormSubmissionsForUser, getUnattributedForms, queueFormDraftDiscard
+} from '@/services/storage/formSubmissions'
 import { getSessionUserId } from '@/services/auth/sessionContext'
 import { loadAccessibleUnitIds } from '@/services/forms/formLookups'
 import { pullFillableForms } from '@/services/sync/formCatalogSync'
-import { pullOwnFormHistory } from '@/services/sync/formHistorySync'
+import { formHistoryIsStale, pullOwnFormHistory } from '@/services/sync/formHistorySync'
 import { isActiveFormSubmission, isHistoryFormSubmission } from '@/utils/formHistory'
 import { persianFormDescription, persianFormTitle } from '@/utils/persianFormTitle'
 import { canReachServer } from '@/utils/connectivity'
@@ -37,10 +43,12 @@ import { isRefusedForm } from '@/services/sync/undelivered'
 import { DiscardDraftDialog } from '@/components/forms/DiscardDraftDialog'
 
 function statusChip(row: LocalFormSubmission): { label: string; color: 'default' | 'warning' | 'success' | 'error' | 'primary' } {
+  if (row.serverRemoved) return { label: t.forms.statusRemoved, color: 'error' }
   if (row.serverStatus === 'APPROVED') return { label: t.forms.statusApproved, color: 'success' }
   if (isAwaitingApproval(row)) return { label: t.forms.statusAwaitingApproval, color: 'warning' }
   if (row.serverStatus === 'VOIDED') return { label: t.forms.statusVoided, color: 'default' }
   if (row.status === 'draft' && row.syncConflict) return { label: t.forms.statusConflict, color: 'error' }
+  if (row.status === 'draft' && row.underCorrection) return { label: t.forms.statusCorrection, color: 'error' }
   if (row.status === 'draft') return { label: t.forms.statusDraft, color: 'warning' }
   if (row.syncStatus === 'synced') return { label: t.forms.statusSubmitted, color: 'success' }
   if (row.syncStatus === 'failed') return { label: t.forms.statusFailed, color: 'error' }
@@ -64,9 +72,12 @@ export function FormListPage({ mode = 'active' }: { mode?: 'active' | 'history' 
   const [loading, setLoading] = useState(true)
   const [forms, setForms] = useState<CachedFormDefinition[]>([])
   const [mine, setMine] = useState<LocalFormSubmission[]>([])
+  const [unattributed, setUnattributed] = useState<LocalFormSubmission[]>([])
   const [error, setError] = useState<string | null>(null)
   const [discardId, setDiscardId] = useState<string | null>(null)
   const [discardBusy, setDiscardBusy] = useState(false)
+  const [claimId, setClaimId] = useState<string | null>(null)
+  const [stale, setStale] = useState(false)
 
   const reload = useCallback(async () => {
     setLoading(true)
@@ -80,10 +91,13 @@ export function FormListPage({ mode = 'active' }: { mode?: 'active' | 'history' 
         getSessionUserId(),
         loadAccessibleUnitIds()
       ])
-      const [catalog, rows] = await Promise.all([
+      const [catalog, rows, authorless] = await Promise.all([
         getAllFormDefinitions(),
-        getFormSubmissionsForUser(userId, { accessibleUnitIds, plantWide })
+        getFormSubmissionsForUser(userId, { accessibleUnitIds, plantWide }),
+        userId ? getUnattributedForms({ accessibleUnitIds: new Set(accessibleUnitIds), plantWide }) : []
       ])
+      setUnattributed(authorless)
+      setStale(await formHistoryIsStale(userId))
       setForms(catalog.filter(f => f.active))
       setMine(rows)
     } catch (err) {
@@ -132,8 +146,27 @@ export function FormListPage({ mode = 'active' }: { mode?: 'active' | 'history' 
         </Alert>
       )}
 
+      {canUseServer && stale && (
+        <Alert severity="warning" sx={{ mb: 2 }} data-testid="form-history-stale">{t.forms.historyStale}</Alert>
+      )}
+
       {mode === 'active' && refusedFinals.length > 0 && (
         <RefusedFormsNotice count={refusedFinals.length} />
+      )}
+
+      {mode === 'active' && unattributed.length > 0 && (
+        <Alert severity="warning" sx={{ mb: 2 }} data-testid="unattributed-forms">
+          <Typography fontWeight={700}>{t.forms.unattributedTitle}</Typography>
+          {t.forms.unattributedHint}
+          {unattributed.map(row => (
+            <Stack key={row.localId} direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
+              <Typography variant="body2" sx={titleSx}>
+                {cardTitle(row.formTitle)} — {new Date(row.createdAt).toLocaleString('fa-IR', { timeZone: 'Asia/Tehran' })}
+              </Typography>
+              <Button size="small" onClick={() => setClaimId(row.localId)}>{t.forms.claim}</Button>
+            </Stack>
+          ))}
+        </Alert>
       )}
 
       {loading ? (
@@ -294,6 +327,18 @@ export function FormListPage({ mode = 'active' }: { mode?: 'active' | 'history' 
           )}
         </Stack>
       )}
+      <Dialog open={claimId != null} onClose={() => setClaimId(null)} dir="rtl">
+        <DialogContent>{t.forms.claimConfirm}</DialogContent>
+        <DialogActions>
+          <Button onClick={() => setClaimId(null)}>انصراف</Button>
+          <Button variant="contained" onClick={() => {
+            const localId = claimId
+            setClaimId(null)
+            if (localId) void claimUnattributedForm(localId).then(reload)
+              .catch(err => setError(errorMessageFa(err, 'ثبت ممکن نشد.')))
+          }}>{t.forms.claim}</Button>
+        </DialogActions>
+      </Dialog>
       <DiscardDraftDialog
         open={discardId != null}
         busy={discardBusy}

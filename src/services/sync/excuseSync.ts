@@ -33,19 +33,21 @@ interface ExcuseHolder {
  * the local-work counter. Finding them means reading every round on the tablet (issue P-08), so it
  * is done once per change. It used to be remembered only when there was nothing at all, so one
  * colleague's waiting reason brought the full read back on every tick of a shared tablet (issue S-30).
+ * The read itself is kept, not its result, so two callers at the same moment share one (issue S-52).
  */
-let holdersAt: { version: number; holders: ExcuseHolder[] } | null = null
+let holdersAt: { version: number; holders: Promise<ExcuseHolder[]> } | null = null
 
 const isUnsettled = (sheet: LogSheet) => hasPendingExcuse(sheet) || hasRefusedExcuse(sheet)
 
-async function excuseHolders(): Promise<ExcuseHolder[]> {
+function excuseHolders(): Promise<ExcuseHolder[]> {
   // Read before the rounds: a write during the read moves it, and the next call looks again.
   const version = localWorkVersion()
   if (holdersAt?.version === version) return holdersAt.holders
-  const holders = (await getAllLogSheets())
+  const holders = getAllLogSheets().then(sheets => sheets
     .filter(sheet => !!sheet.serverId && isUnsettled(sheet))
-    .map(sheet => ({ localId: sheet.localId, userId: sheet.excuseRequest!.userId }))
+    .map(sheet => ({ localId: sheet.localId, userId: sheet.excuseRequest!.userId })))
   holdersAt = { version, holders }
+  holders.catch(() => { if (holdersAt?.holders === holders) holdersAt = null })
   return holders
 }
 

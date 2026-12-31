@@ -105,6 +105,7 @@ import {
 } from '@/utils/logSheetStatus'
 import { canContinueReopenedLogSheet } from '@/utils/logSheetWorkflow'
 import { evaluateEntryCompletion } from '@/utils/entryCompletion'
+import { fillGapsFromAssets } from '@/utils/roundEntryGaps'
 import { applyOperatorEntrySave } from '@/utils/entryTimestamps'
 import { formatJalaliDateTime } from '@/utils/formatDate'
 import { EntryTimestampsMeta } from '@/components/logsheet/EntryTimestampsMeta'
@@ -154,27 +155,7 @@ async function enrichEntriesWithNfc(
   entries: LogSheetEntryData[]
 ): Promise<{ entries: LogSheetEntryData[]; nfcBackfilled: boolean }> {
   // Only this round's assets, by key (issue R-21): the store holds every asset ever delivered.
-  const assets = await getAssetEntriesByIds(entries.map(e => toIdString(e.assetId)))
-  const byId = new Map(assets.map(a => [a.id, a]))
-  let nfcBackfilled = false
-
-  const enriched = entries.map(e => {
-    const asset = byId.get(e.assetId)
-    const nfcTagId = (e.nfcTagId || asset?.nfcTagId)?.trim() || undefined
-    if (!e.nfcTagId?.trim() && nfcTagId) nfcBackfilled = true
-    // Same backfill for the chip serial: a bundle taken before the serial was
-    // recorded would otherwise leave strict scan mode with nothing to verify.
-    const nfcSerial = (e.nfcSerial || asset?.nfcSerial)?.trim() || undefined
-    if (!e.nfcSerial?.trim() && nfcSerial) nfcBackfilled = true
-    return {
-      ...e,
-      classId: asset ? toIdString(asset.classId) : toIdString(e.classId),
-      nfcTagId,
-      nfcSerial
-    }
-  })
-
-  return { entries: enriched, nfcBackfilled }
+  return fillGapsFromAssets(entries, await getAssetEntriesByIds(entries.map(e => toIdString(e.assetId))))
 }
 
 // ---------------------------------------------------------------------------

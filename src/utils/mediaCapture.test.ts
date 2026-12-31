@@ -1,11 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   MAX_AUDIO_DURATION_MS,
-  MAX_IMAGE_DIMENSION,
+  PHOTO_PROFILES,
   MAX_VIDEO_BYTES,
-  MAX_VIDEO_DIMENSION,
+  VIDEO_PROFILES,
   VIDEO_AUDIO_BITS_PER_SECOND,
-  VIDEO_BITS_PER_SECOND,
   fitWithin,
   formatBytes,
   formatDuration
@@ -47,14 +46,14 @@ describe('fitWithin', () => {
   })
 
   it('keeps the shipped cap at a size that can still show a gauge face', () => {
-    expect(MAX_IMAGE_DIMENSION).toBe(1600)
+    expect(PHOTO_PROFILES.STANDARD).toEqual({ maxDimension: 1600, quality: 0.8 })
   })
 })
 
 describe('video encoding budget', () => {
   it('keeps the shipped numbers at a size a plant network can carry', () => {
     // The arithmetic these constants exist for: bytes per second = (video + audio) / 8.
-    const bytesPerSecond = (VIDEO_BITS_PER_SECOND + VIDEO_AUDIO_BITS_PER_SECOND) / 8
+    const bytesPerSecond = (VIDEO_PROFILES.STANDARD.bitsPerSecond + VIDEO_AUDIO_BITS_PER_SECOND) / 8
     const twoMinutes = bytesPerSecond * 120
 
     expect(Math.round(bytesPerSecond / 1024)).toBe(88) // ~88 KB/s
@@ -66,7 +65,13 @@ describe('video encoding budget', () => {
   it('caps the long edge at 480p rather than 720p', () => {
     // 720p would roughly double the bytes for no diagnostic gain on a leak or a gauge face,
     // and unlike a photo a video cannot be cheaply re-encoded on the device afterwards.
-    expect(MAX_VIDEO_DIMENSION).toBe(854)
+    expect(VIDEO_PROFILES.STANDARD).toEqual({ width: 854, height: 480, bitsPerSecond: 700_000 })
+  })
+
+  it('lets a full two-minute clip finish at every level', () => {
+    for (const { bitsPerSecond } of Object.values(VIDEO_PROFILES)) {
+      expect((bitsPerSecond + VIDEO_AUDIO_BITS_PER_SECOND) / 8 * 120).toBeLessThan(MAX_VIDEO_BYTES)
+    }
   })
 
   it('leaves the byte ceiling below the one the server enforces, so the client stops first', () => {

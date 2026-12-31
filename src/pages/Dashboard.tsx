@@ -104,10 +104,10 @@ export function Dashboard() {
   const isAdmin = hasPlantWideScope(authSession ?? null)
   const { open: openCount, submittedToday: todayCount, synced: syncedCount } =
     computeDashboardStats(logSheets, { sessionUserId, isAdmin })
-  // Backend V25 — over the same rows the other counters read (the viewer's own, or every row for
-  // a plant-wide user). Not the store's `failedCount`, which is only the last pass's result and
+  // Backend V25 — the viewer's own, for a plant-wide user too: nobody can send another person's
+  // work. The device's whole state is on the settings page (backend roadmap §81). Not the store's `failedCount`, which is only the last pass's result and
   // drops to zero on the next pass even while refused rounds sit on the device.
-  const undeliveredCount = computeUndeliveredBacklog(scopeSheetsToViewer(logSheets, { sessionUserId, isAdmin })).count
+  const undeliveredCount = computeUndeliveredBacklog(scopeSheetsToViewer(logSheets, { sessionUserId, isAdmin: false })).count
   const refusedForms = useRefusedForms(sessionUserId)
 
   return (

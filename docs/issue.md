@@ -1207,6 +1207,7 @@ operator's next sign-in — but an operator handing the tablet over had no way t
 sign-out now counts what is unsent (rounds and archives, forms, files, NFC reports — the same
 `wipeInventory` the wipe report uses) and, if anything is, asks first in «خروج با کارهای
 ارسال‌نشده», saying how much and that signing out deletes nothing. **Tests:** `SignOutDialog.test.ts` (3).
+**Since 2026-12-31** (backend roadmap §81) the dialog counts the person's own work only; see `docs/sync.md`, «Whose unsent work is said to whom».
 
 ### S-11 — a form's final submit had no confirmation (Low, fixed 2026-12-17)
 
@@ -1964,6 +1965,9 @@ An observed local state alone does not establish a production incident. Line num
 the reviewed revisions. Tablet paths are relative to the PWA root. Backend Java paths start under
 `src/main/java/com/hnp/backendofflinefirst/`.
 
+**All sixteen were fixed on 2026-12-31**, the deferred ones included. Each entry below starts with what was done. The live test of that day
+found four more, which are fixed too: [S-53](#s-53), [S-54](#s-54), [R-71](../../backend-offline-first/docs/issue.md#r-71) and [R-72](../../backend-offline-first/docs/issue.md#r-72).
+
 | Priority | Review item | ID | Finding | Evidence or reason for deferral |
 |---|---:|---|---|---|
 | P0 | 1 | [S-42](#s-42) | An offline draft edit can silently overwrite another edit | Reproduced |
@@ -1985,7 +1989,9 @@ the reviewed revisions. Tablet paths are relative to the PWA root. Backend Java 
 
 ### Site workload test for S-52
 
-**Decision.** Keep [S-48](#s-48), [S-49](#s-49) and [S-52](#s-52) open at P3 and defer implementation.
+**Superseded 2026-12-31:** all three are fixed. The measurement below stands.
+
+**Decision at the time.** Keep [S-48](#s-48), [S-49](#s-49) and [S-52](#s-52) open at P3 and defer implementation.
 The site expects at most 10 log sheets with 50 assets each and 10 independent forms per tablet at reconnect.
 These are workload estimates. The batch comparison uses repository defaults, without verifying live settings.
 Revisit S-48 and S-49 if queue sizes or configured limits change, or if requests repeatedly exceed size or time limits.
@@ -2017,7 +2023,12 @@ representative attachments before drawing conclusions about Android responsivene
 
 **An offline draft edit can silently overwrite another edit.**
 
-*Open • P0 • Review item 1 • high, reproduced.*
+*Fixed 2026-12-31 • P0 • Review item 1 • high, reproduced.*
+
+**Fixed.** The save compares the answers the editor was showing with the stored ones, inside the write transaction and before any
+file is touched. If only this device holds the stored version, nothing is written: `FormSaveRefusedError('changed')` carries it, and the page
+offers both versions («ذخیرهٔ پاسخ‌های من…» / «استفاده از نسخهٔ ذخیره‌شده»). If the server holds it, the typed answers are saved as a conflict, as before.
+Tests: `formLocalIntegrity.test.ts`.
 
 **Evidence.** In `src/services/storage/formSubmissions.ts:248–285`, the change check for two drafts requires a
 different server timestamp. Local saves advance the local edit marker but leave that timestamp alone.
@@ -2040,7 +2051,11 @@ draft after restart and verify that neither side silently wins.
 
 **A draft can be saved while queued for deletion.**
 
-*Open • P0 • Review item 2 • high, reproduced.*
+*Fixed 2026-12-31 • P0 • Review item 2 • high, reproduced.*
+
+**Fixed.** A draft waiting for its cancel refuses a save and a final submit, and the refusal is **thrown**: a returned row looked like a
+saved one. The open editor learns of the cancel by itself. The same failure also happened with **one** window, when the cancel was pressed in
+the list and the browser's «back» returned to the editor. Tests: `formLocalIntegrity.test.ts`.
 
 **Evidence.** `src/services/storage/formSubmissions.ts:113–134,248–310`,
 `src/pages/FormFillPage.tsx:318–336,454–461`, `src/services/sync/formDraftSync.ts:82–124`.
@@ -2063,7 +2078,11 @@ restart with an attached photo.
 
 **Correcting a refused final removes its protection against history refresh.**
 
-*Open • P0 • Review item 3 • high, reproduced.*
+*Fixed 2026-12-31 • P0 • Review item 3 • high, reproduced.*
+
+**Fixed.** A refused final that is opened for correction carries `underCorrection`, with the server's reason, until it is saved. While it
+is there the history feed does not replace the answers, the purge leaves the filing alone, and it counts as unsent («نیازمند اصلاح»).
+Tests: `formLocalIntegrity.test.ts`; live: «refused by the server can be corrected and is then delivered».
 
 **Evidence.** `src/services/storage/formSubmissions.ts:467–483`, `src/utils/formHistory.ts`
 (formHistoryMustKeepLocal), `src/services/sync/formHistorySync.ts:80–93`,
@@ -2088,7 +2107,11 @@ refusal. After a deliberate save, compare the remote version before sending.
 
 **Missing author metadata weakens shared-tablet attribution.**
 
-*Open • P0 • Review item 4 • high if affected rows exist, conditional.*
+*Fixed 2026-12-31 • P0 • Review item 4 • high if affected rows exist, conditional.*
+
+**Fixed.** A row without an author belongs to nobody: no lane sends it and it is not in anybody's list. A new form without a known author is
+refused with a reason. Old rows appear under «فرم‌های بدون ثبت‌کننده», with a title and a time and never an answer; one person claims a filing
+with a confirmation, and the server's own history also names its author. Tests: `formLocalIntegrity.test.ts`, `formSync.test.ts`.
 
 **Evidence.** `src/services/storage/formSubmissions.ts:22–28,46–56,185–210`,
 `src/utils/formSubmissionVisibility.ts:4–11`. The create path can omit the author when identity is unresolved. Both
@@ -2111,7 +2134,10 @@ never silently becomes the next signed-in operator. Do not repair old rows by as
 
 **Finalization can overwrite a newer local save.**
 
-*Open • P0 • Review item 5 • high, reproduced with interleaved calls.*
+*Fixed 2026-12-31 • P0 • Review item 5 • high, reproduced with interleaved calls.*
+
+**Fixed.** `saveAndFinalizeForm` saves what is on the screen and queues it in one transaction. A conflict is saved as a draft and returned as one,
+so the page never announces a final that was not queued. Tests: `formLocalIntegrity.test.ts`.
 
 **Evidence.** `src/pages/FormFillPage.tsx:454–461` calls save and finalization separately.
 `src/services/storage/formSubmissions.ts:292–317` verifies state but accepts the earlier values again without
@@ -2132,7 +2158,11 @@ intact. With no intervening write, confirm a single action ID survives a timeout
 
 **History can advance past an unapplied server change.**
 
-*Open • P1 • Review item 6 • medium to high, merge behavior reproduced.*
+*Fixed 2026-12-31 • P1 • Review item 6 • medium to high, merge behavior reproduced.*
+
+**Fixed.** The feed's position still moves on, but what the feed said about a filing whose own final is unanswered is kept on the row
+(`deferredServerVersion`) and applied after the receipt, unless the receipt is newer. A missing server id or author is taken over at once.
+Tests: `formHistoryResync.test.ts`.
 
 **Evidence.** `src/services/sync/formHistorySync.ts:50–59,80–86`,
 `src/services/storage/formSubmissions.ts:399–436`, backend `dto/FormSubmitResult.java`. A history page can advance
@@ -2157,7 +2187,10 @@ work merely to advance the cursor.
 
 **Progress has no request splitting.**
 
-*Open • P3 • Review item 7 • low for this site, deferred.*
+*Fixed 2026-12-31 • P3 • Review item 7 • low for this site, deferred.*
+
+**Fixed.** Progress goes through the same `submitChunks` as finished rounds: at most 20 items or about 8 MB in a request, halved on 413,
+on a time-out and on a server limit. Each answer is applied as it arrives. Tests: `submitChunks.test.ts`, `progressSync.test.ts`; live: a big queue in pieces.
 
 **Site decision.** No code or configuration change is needed for the reported workload. At reconnect a tablet
 holds at most 10 log sheets with up to 50 assets each and 10 separate forms. Even if every asset has changed,
@@ -2192,7 +2225,11 @@ when the second fails and that an expired draft retains its unsent marker.
 
 **A reduced server batch cap can stall final delivery.**
 
-*Open • P3 • Review item 8 • low for this site, deferred. Reproduced only with a simulated lower cap.*
+*Fixed 2026-12-31 • P3 • Review item 8 • low for this site, deferred. Reproduced only with a simulated lower cap.*
+
+**Fixed.** A request above the site's limit answers 400 with the code `BATCH_TOO_LARGE`, before any item is looked at, on all four batch
+endpoints. The tablet sends the rest in requests of half the size, so the limit is found once per pass. A 400 without the code is a refusal, as before.
+Tests: `submitChunks.test.ts`, backend `SubmitBatchIsolationIntegrationTest`.
 
 **Site decision.** No application change is warranted with the repository defaults. On reconnect, 10 completed
 log sheets with 50 assets each count as 10 items at most. The assets are nested in their sheets. The 10 separate
@@ -2225,7 +2262,10 @@ blocked queue without marking any record delivered or minting replacement action
 
 **A recently delivered form can age out locally too soon.**
 
-*Open • P2 • Review item 9 • medium, reproduced.*
+*Fixed 2026-12-31 • P2 • Review item 9 • medium, reproduced.*
+
+**Fixed.** The window of a filing starts at its **final** delivery: a change from draft to final takes the new time, and a later review does
+not lengthen it. Tests: `formHistorySync.test.ts`.
 
 **Evidence.** `src/services/sync/formHistorySync.ts:120–132,158–162`,
 `src/services/sync/cleanupFormSubmissions.ts:13–14,33–44,75–84`.
@@ -2245,7 +2285,11 @@ conflicts protected. A cleanup should remove the eligible local copy only after 
 
 **Older rounds can use the current asset class instead of the issued class.**
 
-*Open • P2 • Review item 12 • medium, conditional code review.*
+*Fixed 2026-12-31 • P2 • Review item 12 • medium, conditional code review.*
+
+**Fixed.** `fillGapsFromAssets` takes the class the round was issued with and fills only what a bundle left out. It is wider than first
+written: the class also chooses the instructions and the documents of a **current** round, so an asset moved to another class changed those too.
+Tests: `roundEntryGaps.test.ts`.
 
 **Evidence.** `src/pages/LogSheetFillPage.tsx:153–177,220–224,405–420`, `src/utils/sheetFieldDefinitions.ts:25–47`,
 backend `service/AssetEntryService.java:74–88`. The NFC enrichment function overwrites the in-memory class with the
@@ -2265,7 +2309,11 @@ current sheet using the per-asset schema.
 
 **Repeated full row reads for the pending badge.**
 
-*Open • P3 • Review item 13 • low for this site, deferred.*
+*Fixed 2026-12-31 • P3 • Review item 13 • low for this site, deferred.*
+
+**Fixed.** Each store is read once for both numbers, forms are read by their `syncStatus` index, and two callers at one moment share one read
+of the excuses. **No Dexie version was added**: an index on a copy of the row's state is one more thing that can disagree with the row, and the
+measured cost did not justify it. Tests: `refusedCount.test.ts`.
 
 **Site decision.** The [site workload test](#site-workload-test-for-s-52) found median times below 9 ms for the
 expected 10 sheets and 10 forms, including after a write. Keep the larger measurement below as a comparison
@@ -2290,3 +2338,31 @@ time. No attachments or outstanding work were needed to see the repeated reads. 
 refresh and a refresh after one edit. Check waiting, refused and permission-blocked totals against the existing
 rules, including after switching users. Keep the results correct before setting a performance budget on plant
 hardware.
+
+### S-53
+
+**A draft made on another tablet was counted as this tablet's unsent work.**
+
+*Fixed 2026-12-31 • P2 • found by the live test.*
+
+A draft pulled from the history feed was stored without `draftSyncStatus`, which reads as «not sent». The badge, the sign-out warning and the
+panel's count named work the server already had, and it never went away. A new row from the feed is now marked delivered, and
+`holdsUndeliveredAnswers` recognises the rows older builds left. Tests: `serverDraftIsDelivered.test.ts`.
+
+### S-54
+
+**A colleague's sign-in left a copy of a round that counted as unsent for good.**
+
+*Fixed 2026-12-31 • P2 • found by the live test.*
+
+When another person signs in, the first person's unsent readings are archived. The first person came back, the readings were delivered from the round
+itself, and the archived copy kept its marks: the sign-in page, the sign-out dialog and the panel went on saying that somebody's work was waiting. A
+delivery now settles the same edits in the archive (`settleArchivedEdits`), reading by reading, and only those as old as what was sent. For copies left
+by older builds `isArchiveAlreadyDelivered` compares with the round. A reading that exists in the copy alone still counts. Tests:
+`progressSync.test.ts`; live: «forgets that a reading was waiting…».
+
+### Verification of 2026-12-31
+
+Backend: 4,264 tests, no failure, and the 18 files of `src/test/js`. PWA: 2,425 tests passed and 48 skipped, because they need a running server or its captures; of those, the 28 live
+scenarios were run on their own against a server and its PostgreSQL, and passed, on a new database and (27 of them, before the last one was added) after a real backup, restore and
+restart. **Not done:** the APK on a physical tablet, a real camera and microphone at the new quality levels, and an upgrade of a copy of the production database.

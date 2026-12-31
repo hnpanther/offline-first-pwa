@@ -23,6 +23,7 @@ import { t } from '@/i18n'
 import { postLoginPath } from '@/utils/loginRedirect'
 import { ClockNotice } from '@/components/common/ClockNotice'
 import { DataAgeNotice } from '@/components/common/DataAgeNotice'
+import { UnsentPeopleNotice } from '@/components/common/UnsentOnDevice'
 import { checkForWipeOrder, confirmPendingWipe, takeWipedNotice } from '@/services/device/deviceWipe'
 import { signOutNoticeForLock, type OfflineLockReason } from '@/services/auth/offlineSession'
 import type { SignOutNotice } from '@/store'
@@ -260,6 +261,7 @@ export function LoginPage() {
 
           {sessionNotice && <Alert severity="warning" sx={{ py: 0.25 }}>{sessionNotice}</Alert>}
           <DataAgeNotice />
+          <UnsentPeopleNotice />
           <ClockNotice />
           {error && <Alert severity="error" sx={{ py: 0.25 }}>{error}</Alert>}
           {deviceApproved && <Alert severity="success" sx={{ py: 0.25 }}>{t.device.approved}</Alert>}

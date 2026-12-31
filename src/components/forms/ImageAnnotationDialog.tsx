@@ -41,6 +41,7 @@ import {
   type AnnotationTool
 } from '@/utils/imageAnnotation'
 import { encodeCanvasImage } from '@/utils/mediaCapture'
+import { captureQuality } from '@/services/settings/captureQuality'
 import { t } from '@/i18n'
 
 export interface AnnotatedImage {
@@ -215,7 +216,7 @@ export function ImageAnnotationDialog({ open, source, onCancel, onRetake, onConf
         await document.fonts.ready
       }
       const canvas = bakeAnnotations(bitmap, state.present, size.width, size.height)
-      const blob = await encodeCanvasImage(canvas)
+      const blob = await encodeCanvasImage(canvas, (await captureQuality()).photo)
       onConfirm({ blob, width: size.width, height: size.height, annotated: true })
     } catch {
       setError(t.attachments.annotateSaveFailed)

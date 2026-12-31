@@ -60,7 +60,8 @@ describe('form shared-tablet ownership', () => {
     expect(
       isFormSubmissionOutboundOwnedByUser({ createdByUserId: 'user-1' }, 'user-1')
     ).toBe(true)
-    expect(isFormSubmissionOutboundOwnedByUser({}, 'user-1')).toBe(true)
+    // A row that names nobody is nobody's (issue S-45).
+    expect(isFormSubmissionOutboundOwnedByUser({}, 'user-1')).toBe(false)
     expect(isFormSubmissionOutboundOwnedByUser({ createdByUserId: 'user-1' }, null)).toBe(false)
   })
 

@@ -3,7 +3,9 @@ import {
   type LogSheetProgressItem,
   type LogSheetProgressResult
 } from '@/services/api'
+import { payloadBytes, submitInChunks } from '@/services/sync/submitChunks'
 import { getLogSheetsByStatus, updateLogSheetFrom } from '@/services/storage'
+import { settleArchivedEdits } from '@/services/storage/logSheetArchive'
 import { getSessionUserId } from '@/services/auth/sessionContext'
 import {
   isInvalidLocalLogSheet,
@@ -297,6 +299,9 @@ async function applyProgressOutcome(
       progressError: undefined
     }
   })
+  await settleArchivedEdits(sheet.serverId!, resolveLocalWorkOwner(sheet), {
+    entryMarkers: pushedMarkers, sheetFormMarker: pushedSheetFormMarker, sheetFormData: sheet.sheetFormData
+  })
   return 'pushed'
 }
 
@@ -313,7 +318,7 @@ export async function pushPendingLogSheetProgress(
   const sheets = await getLogSheetsPendingProgress(userId)
   if (sheets.length === 0) return { pushed: 0, refused: 0 }
 
-  const items: LogSheetProgressItem[] = []
+  const items: Array<{ localId: string; payload: LogSheetProgressItem }> = []
   const bySheet = new Map<
     string,
     { sheet: LogSheet; markers: Map<string, number | undefined>; sheetFormMarker?: number }
@@ -334,21 +339,33 @@ export async function pushPendingLogSheetProgress(
       // again while it is in flight, and that answer must survive the acceptance.
       sheetFormMarker: sheet.sheetFormLocallyEditedAt
     })
-    items.push(toProgressItem(sheet, dirty))
+    items.push({ localId: sheet.localId, payload: toProgressItem(sheet, dirty) })
   }
   if (items.length === 0) return { pushed: 0, refused: 0 }
 
-  const results = await pushLogSheetProgressBatch(items, signal)
-
   let pushed = 0
   let refused = 0
-  for (const result of results) {
-    const tracked = bySheet.get(result.localId)
-    if (!tracked) continue
-    const outcome = await applyProgressOutcome(
-      tracked.sheet, result, tracked.markers, tracked.sheetFormMarker)
-    if (outcome === 'pushed') pushed++
-    else refused++
-  }
+  // In pieces, like the submit queue (issue S-48): one request holding every open round was refused
+  // whole once it passed the server's item or body limit, and no round's progress went out again.
+  const { transientError, refusedError } = await submitInChunks(items, {
+    send: chunk => pushLogSheetProgressBatch(chunk.map(item => item.payload), signal),
+    sizeOf: item => payloadBytes(item.payload),
+    onResults: async results => {
+      for (const result of results) {
+        const tracked = bySheet.get(result.localId)
+        if (!tracked) continue
+        const outcome = await applyProgressOutcome(
+          tracked.sheet, result, tracked.markers, tracked.sheetFormMarker)
+        if (outcome === 'pushed') pushed++
+        else refused++
+      }
+    },
+    // The readings stay marked as unsent; the final submit says so to the operator if it is refused too.
+    onOversized: async item => {
+      refused++
+      console.warn('Progress of one round is too large for a request', item.localId)
+    }
+  })
+  if (transientError ?? refusedError) console.warn('Log sheet progress pass incomplete', transientError ?? refusedError)
   return { pushed, refused }
 }
