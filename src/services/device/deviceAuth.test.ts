@@ -113,7 +113,7 @@ describe('logging in', () => {
   it('a never-enrolled tablet sends the login it always sent, in one request', async () => {
     const d = deps()
 
-    await loginWithDevice('op', 'pw', d)
+    await loginWithDevice('op', 'pw', undefined, d)
 
     expect(d.fetchLoginChallenge).not.toHaveBeenCalled()
     expect(d.login).toHaveBeenCalledTimes(1)
@@ -126,7 +126,7 @@ describe('logging in', () => {
       fetchLoginChallenge: vi.fn().mockResolvedValue({ enforced: true, deviceStatus: 'APPROVED', nonce: 'N-1' })
     })
 
-    await loginWithDevice('ali', 'pw', d)
+    await loginWithDevice('ali', 'pw', undefined, d)
 
     expect(d.fetchLoginChallenge).toHaveBeenCalledWith(9, 'fp')
     const sent = d.login.mock.calls[0][0] as LoginRequest
@@ -139,7 +139,7 @@ describe('logging in', () => {
     await approvedIdentity()
     const d = deps({ fetchLoginChallenge: vi.fn().mockResolvedValue({ enforced: false }) })
 
-    await loginWithDevice('op', 'pw', d)
+    await loginWithDevice('op', 'pw', undefined, d)
 
     expect(d.login).toHaveBeenCalledWith({ username: 'op', password: 'pw' })
   })
@@ -148,7 +148,7 @@ describe('logging in', () => {
     await approvedIdentity()
     const d = deps({ fetchLoginChallenge: vi.fn().mockRejectedValue(new ApiError(404, 'not found')) })
 
-    await loginWithDevice('op', 'pw', d)
+    await loginWithDevice('op', 'pw', undefined, d)
 
     expect(d.login).toHaveBeenCalledWith({ username: 'op', password: 'pw' })
   })
@@ -161,7 +161,7 @@ describe('logging in', () => {
     await approvedIdentity()
     const d = deps({ fetchLoginChallenge: vi.fn().mockResolvedValue({ enforced: true, deviceStatus: status }) })
 
-    const failure = await loginWithDevice('op', 'pw', d).catch(e => e)
+    const failure = await loginWithDevice('op', 'pw', undefined, d).catch(e => e)
 
     expect(failure).toBeInstanceOf(DeviceGateError)
     expect(gateOf(failure)).toBe(gate)
@@ -171,7 +171,7 @@ describe('logging in', () => {
   it('an unenrolled tablet refused by an enforcing server surfaces the enrolment gate', async () => {
     const d = deps({ login: vi.fn().mockRejectedValue(deviceError(403, 'ENROLLMENT_REQUIRED')) })
 
-    const failure = await loginWithDevice('op', 'pw', d).catch(e => e)
+    const failure = await loginWithDevice('op', 'pw', undefined, d).catch(e => e)
 
     expect(gateOf(failure)).toBe('enrollment-required')
   })
@@ -188,7 +188,7 @@ describe('logging in', () => {
       .mockResolvedValueOnce(RESPONSE)
     const d = deps({ fetchLoginChallenge: challenges, login })
 
-    await loginWithDevice('op', 'pw', d)
+    await loginWithDevice('op', 'pw', undefined, d)
 
     expect(login).toHaveBeenCalledTimes(2)
     expect(login.mock.calls[1][0]).toMatchObject({ deviceId: 9, nonce: 'N-2' })
@@ -199,7 +199,7 @@ describe('logging in', () => {
     const login = vi.fn().mockRejectedValue(new ApiError(401, 'رمز اشتباه', { message: 'رمز اشتباه' }))
     const d = deps({ fetchLoginChallenge: vi.fn().mockResolvedValue({ enforced: false }), login })
 
-    await expect(loginWithDevice('op', 'pw', d)).rejects.toBeInstanceOf(ApiError)
+    await expect(loginWithDevice('op', 'pw', undefined, d)).rejects.toBeInstanceOf(ApiError)
     expect(login).toHaveBeenCalledTimes(1)
   })
 })
@@ -292,7 +292,7 @@ describe('a wipe order', () => {
     const handleWipe = vi.fn().mockResolvedValue('wiping')
     const d = deps({ fetchLoginChallenge: vi.fn().mockResolvedValue(ORDER), handleWipe })
 
-    const failure = await loginWithDevice('op', 'pw', d).catch(e => e)
+    const failure = await loginWithDevice('op', 'pw', undefined, d).catch(e => e)
 
     expect(failure).toBeInstanceOf(DeviceGateError)
     expect((failure as DeviceGateError).gate).toBe('revoked')
@@ -307,7 +307,7 @@ describe('a wipe order', () => {
     const handleWipe = vi.fn()
     const d = deps({ fetchLoginChallenge: vi.fn().mockResolvedValue({ enforced: false }), handleWipe })
 
-    await loginWithDevice('op', 'pw', d)
+    await loginWithDevice('op', 'pw', undefined, d)
 
     expect(handleWipe).not.toHaveBeenCalled()
     expect(d.login).toHaveBeenCalledWith({ username: 'op', password: 'pw' })

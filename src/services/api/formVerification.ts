@@ -1,4 +1,5 @@
 import { apiClient } from './client'
+import type { FieldValidation } from '@/types/sync'
 
 /**
  * `/api/form-verifications` (backend V74). Online only, by design: the answer is the server's,
@@ -19,6 +20,8 @@ export interface VerificationAnswerDto {
   key: string
   label: string
   value: string | null
+  /** A stage's number that was outside its band when recorded, as the server judged it then. */
+  severity?: 'WARNING' | 'DANGER'
 }
 
 export interface VerificationUseDto {
@@ -61,6 +64,8 @@ export interface StageFieldDto {
   list?: string
   /** An `asset` field that finds only the issuing unit's assets; absent means the whole plant. */
   unitAssetsOnly?: boolean
+  /** A number's entry range and bands (2026-12-31); absent for a number without limits. */
+  validation?: FieldValidation
 }
 
 /** A reference-list item a stage field may choose (`StageListItem`). */

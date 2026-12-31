@@ -146,12 +146,25 @@ export interface FieldStateCondition {
 /** One operand of a formula: a number field of the same owner, or a constant decimal string. */
 export type CalculationOperand = { field: string } | { const: string } | string
 
+/** One operation inside a formula of the second form (backend roadmap §85). */
+export interface CalculationExpression {
+  op: CalculationOp
+  operands: Array<CalculationOperand | { group: CalculationExpression }>
+  /** Empty inputs are left out as long as `minAnswered` of them are answered. */
+  skipEmpty?: boolean
+  minAnswered?: number
+}
+
+export type CalculationOp = 'sum' | 'subtract' | 'multiply' | 'divide' | 'min' | 'max' | 'average'
+
 /** `validation.calculation` — see backend `CalculationSpec`. */
 export interface CalculationFormula {
   v?: number
-  op: 'sum' | 'subtract' | 'multiply' | 'divide' | 'min' | 'max'
+  /** `grouped` is the second form: the operations are in `expr`, not in `operands`. */
+  op: CalculationOp | 'grouped'
   scale?: number
-  operands: CalculationOperand[]
+  operands?: CalculationOperand[]
+  expr?: CalculationExpression
 }
 
 export interface FieldValidation {

@@ -407,11 +407,11 @@ server {
         add_header Cache-Control "public, max-age=31536000, immutable";
     }
 
-    # The calls that need no session: sign-in, the one-time code and another one, the device
+    # The calls that need no session: sign-in, its picture, the one-time code and another one, the device
     # challenge, both enrolment calls. The same limit as the image (docker/DEPLOY.md).
     limit_req_status 429;
 
-    location ~ ^/api/(auth/(login|challenge|otp(/resend)?)|devices/enrollment-requests(/.*)?)$ {
+    location ~ ^/api/(auth/(login|captcha|challenge|otp(/resend)?)|devices/enrollment-requests(/.*)?)$ {
         limit_req zone=pwa_auth burst=30 nodelay;
         error_page 429 @pwa_rate_limited;
 
@@ -719,11 +719,11 @@ http {
             add_header Cache-Control "public, max-age=31536000, immutable";
         }
 
-        # The calls that need no session: sign-in, the one-time code and another one, the device
+        # The calls that need no session: sign-in, its picture, the one-time code and another one, the device
         # challenge, both enrolment calls. The same limit as the image (docker/DEPLOY.md).
         limit_req_status 429;
 
-        location ~ ^/api/(auth/(login|challenge|otp(/resend)?)|devices/enrollment-requests(/.*)?)$ {
+        location ~ ^/api/(auth/(login|captcha|challenge|otp(/resend)?)|devices/enrollment-requests(/.*)?)$ {
             limit_req zone=pwa_auth burst=30 nodelay;
             error_page 429 @pwa_rate_limited;
 

@@ -29,7 +29,7 @@ import type {
   RoundExcuse
 } from '@/types'
 import type { AssetFieldOverrideSnapshot, FieldDefinition, IssuedEntrySchema } from '@/types/sync'
-import type { LoginRequest, LoginResponse, SignInAnswer, SignInCodeRequired } from '@/types/auth'
+import type { LoginRequest, LoginResponse, SignInAnswer, SignInCodeRequired, LoginCaptcha } from '@/types/auth'
 import type { EnrollmentStateResponse, LoginChallengeResponse, WipeConfirmedResponse } from '@/types/device'
 import { measuredRequest } from '@/services/clock/serverClock'
 
@@ -54,6 +54,11 @@ export async function signInWithCode(challengeId: string, otpCode: string): Prom
   return measuredRequest(() =>
     apiClient.post<LoginResponse>('/api/auth/otp', { challengeId, otpCode }, undefined, false)
   )
+}
+
+/** Whether the login page has to show a picture, and the picture (backend V86). */
+export async function fetchLoginCaptcha(): Promise<LoginCaptcha> {
+  return apiClient.post<LoginCaptcha>('/api/auth/captcha', {}, undefined, false)
 }
 
 /** Another code for the same sign-in; the one before it stops working. */

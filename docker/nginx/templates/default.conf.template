@@ -25,7 +25,7 @@
 #
 # This file is included at http level (nginx.conf: conf.d/*.conf), which is where a zone has to
 # be declared. The limit is applied further down, on these endpoints and nothing else — the ones
-# reachable WITHOUT a session: login, the one-time code, the device challenge and the enrolment calls. The
+# reachable WITHOUT a session: login, its picture, the one-time code, the device challenge and the enrolment calls. The
 # backend locks a username after five wrong passwords, which stops guessing but not asking; this
 # proxy is the only place that can bound how fast anybody asks (backend docs/issue.md B-06).
 #
@@ -182,6 +182,15 @@ server {
 
     # The one-time code after the password (backend V82), and asking for another.
     location ^~ /api/auth/otp {
+        limit_req zone=pwa_auth burst=${PWA_LOGIN_BURST} nodelay;
+        error_page 429 @pwa_rate_limited;
+        proxy_pass ${PWA_BACKEND_UPSTREAM};
+        include /etc/nginx/snippets/api-proxy.conf;
+    }
+
+    # The picture before the password (backend V86). Drawing one costs the backend work, and nobody
+    # has signed in yet.
+    location = /api/auth/captcha {
         limit_req zone=pwa_auth burst=${PWA_LOGIN_BURST} nodelay;
         error_page 429 @pwa_rate_limited;
         proxy_pass ${PWA_BACKEND_UPSTREAM};

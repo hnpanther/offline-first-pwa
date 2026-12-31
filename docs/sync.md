@@ -1860,7 +1860,7 @@ order, the cursor, the dedupe, the stored choice and the end-of-history wording 
 
 #### Read-only texts arrive frozen, and never move a field (backend V62–V63)
 
-Every JSON call through `apiClient` sends `X-Client-Features: layout-v1,otp-v1` (`buildHeaders`; the second says this app can ask for a one-time code). A form's schema version carries `layout`, and a
+Every JSON call through `apiClient` sends `X-Client-Features: layout-v1,otp-v1,captcha-v1` (`buildHeaders`; the second says this app can ask for a one-time code, the third that its login page can show a picture). A form's schema version carries `layout`, and a
 round's bundle carries `layout` (`questions`, `classes` keyed by class id, `assets` keyed by asset id
 — an asset's copy already includes its class's texts, so `layoutForAsset` reads one or the other).
 Both are frozen by the server: a text edited later does not reach a round or a filing already

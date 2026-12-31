@@ -1,4 +1,4 @@
-import type { CalculationFormula, CalculationOperand, FieldDefinition } from '@/types/sync'
+import type { CalculationExpression, CalculationFormula, FieldDefinition } from '@/types/sync'
 
 /**
  * A calculated field's value on the tablet (backend roadmap §64) — the PREVIEW only.
@@ -16,6 +16,8 @@ import type { CalculationFormula, CalculationOperand, FieldDefinition } from '@/
  *  - The result is rounded to the field's scale, HALF_UP (half away from zero), and written with
  *    exactly that many decimals; −0 is written 0. More than 15 integer digits is OVERFLOW.
  *  - A missing operand is MISSING_OPERAND — never zero; missing wins over invalid.
+ *  - average divides an exact sum, to 12 decimals. A group (§85) is worked out by the same rules and
+ *    is not rounded to the scale: only the end is.
  */
 
 export type CalculationReason = 'MISSING_OPERAND' | 'INVALID_OPERAND' | 'DIVIDE_BY_ZERO' | 'OVERFLOW'
@@ -45,7 +47,17 @@ const MAX_SIGNIFICANT_DIGITS = 15
 const MAX_SCALE = 6
 const DIVISION_SCALE = 12
 const MAX_INTEGER_DIGITS = 15
-const OPS = new Set(['sum', 'subtract', 'multiply', 'divide', 'min', 'max'])
+const OPS = new Set(['sum', 'subtract', 'multiply', 'divide', 'min', 'max', 'average'])
+
+/** What an operand or an expression came to: a number, or why there is none. A constant is no answer. */
+interface Part {
+  value?: Decimal
+  reason?: CalculationReason
+  answers: 0 | 1
+}
+
+/** The order in which reasons win. */
+const REASONS: CalculationReason[] = ['MISSING_OPERAND', 'INVALID_OPERAND', 'DIVIDE_BY_ZERO', 'OVERFLOW']
 
 interface Decimal {
   u: bigint
@@ -131,16 +143,29 @@ function format(u: bigint, scale: number): string {
   return negative && u !== 0n ? `-${digits}` : digits
 }
 
-/** One operation over operands already read, rounded once to `scale`. */
-function apply(op: string, values: Decimal[], scale: number): CalculationResult {
+/** a / b to DIVISION_SCALE decimals, half away from zero — BigDecimal.divide(b, 12, HALF_UP). */
+function divide(a: Decimal, b: Decimal): Decimal {
+  // a.u / 10^a.s over b.u / 10^b.s. A group's product may carry more decimals than the 12 wanted,
+  // and then the power belongs under the line.
+  const shift = DIVISION_SCALE - a.s + b.s
+  const numerator = abs(a.u) * pow10(Math.max(shift, 0))
+  const divisor = abs(b.u) * pow10(Math.max(-shift, 0))
+  let q = numerator / divisor
+  if ((numerator % divisor) * 2n >= divisor) q += 1n
+  return { u: (a.u < 0n) !== (b.u < 0n) ? -q : q, s: DIVISION_SCALE }
+}
+
+/** One operation over operands already read, not rounded to the field's scale. */
+function apply(op: string, values: Decimal[]): Part {
   let result: Decimal
   switch (op) {
     case 'sum':
+    case 'average':
     case 'subtract': {
       const s = Math.max(...values.map(v => v.s))
       let u = align(values[0], s)
-      for (const v of values.slice(1)) u = op === 'sum' ? u + align(v, s) : u - align(v, s)
-      result = { u, s }
+      for (const v of values.slice(1)) u = op === 'subtract' ? u - align(v, s) : u + align(v, s)
+      result = op === 'average' ? divide({ u, s }, { u: BigInt(values.length), s: 0 }) : { u, s }
       break
     }
     case 'multiply':
@@ -148,15 +173,8 @@ function apply(op: string, values: Decimal[], scale: number): CalculationResult 
       break
     case 'divide': {
       const [a, b] = values
-      if (b.u === 0n) return { reason: 'DIVIDE_BY_ZERO' }
-      // a / b to DIVISION_SCALE decimals: (a.u·10^(12 − a.s + b.s)) / b.u, the exact quotient
-      // rounded half away from zero — BigDecimal.divide(b, 12, HALF_UP).
-      const numerator = abs(a.u) * pow10(DIVISION_SCALE - a.s + b.s)
-      const divisor = abs(b.u)
-      let q = numerator / divisor
-      if ((numerator % divisor) * 2n >= divisor) q += 1n
-      const negative = (a.u < 0n) !== (b.u < 0n)
-      result = { u: negative ? -q : q, s: DIVISION_SCALE }
+      if (b.u === 0n) return { reason: 'DIVIDE_BY_ZERO', answers: 0 }
+      result = divide(a, b)
       break
     }
     case 'min':
@@ -166,9 +184,15 @@ function apply(op: string, values: Decimal[], scale: number): CalculationResult 
       result = values.reduce((a, b) => (compare(a, b) >= 0 ? a : b))
       break
     default:
-      return { reason: 'INVALID_OPERAND' }
+      return { reason: 'INVALID_OPERAND', answers: 0 }
   }
-  const rounded = roundDown(result.u, result.s - scale)
+  return { value: result, answers: 1 }
+}
+
+/** The one rounding, at the very end. */
+function round(part: Part, scale: number): CalculationResult {
+  if (!part.value) return { reason: part.reason }
+  const rounded = roundDown(part.value.u, part.value.s - scale)
   if (abs(rounded) >= pow10(MAX_INTEGER_DIGITS + scale)) return { reason: 'OVERFLOW' }
   return { value: format(rounded, scale) }
 }
@@ -186,37 +210,80 @@ function isAnswered(value: unknown): boolean {
  * invalid; both win over the operation. `calculation-vectors.json` runs through this.
  */
 export function compute(op: string, scale: number, rawOperands: unknown[]): CalculationResult {
-  let missing = false
-  let invalid = false
-  const values: Decimal[] = []
-  for (const raw of rawOperands) {
-    if (!isAnswered(raw)) {
-      missing = true
-      continue
-    }
-    const v = parseDecimal(raw)
-    if (v == null) invalid = true
-    else values.push(v)
-  }
-  if (missing) return { reason: 'MISSING_OPERAND' }
-  if (invalid) return { reason: 'INVALID_OPERAND' }
-  return apply(op, values, scale)
+  return round(combine(op, null, rawOperands.map(read)), scale)
 }
 
-interface ParsedFormula {
+function read(raw: unknown): Part {
+  if (!isAnswered(raw)) return { reason: 'MISSING_OPERAND', answers: 0 }
+  const value = parseDecimal(raw)
+  return value == null ? { reason: 'INVALID_OPERAND', answers: 0 } : { value, answers: 1 }
+}
+
+/** `minAnswered` null: every input must be answered. Otherwise empty ones are left out. */
+function combine(op: string, minAnswered: number | null, parts: Part[]): Part {
+  const reasons = parts.flatMap(p => (p.reason && (minAnswered == null || p.reason !== 'MISSING_OPERAND') ? [p.reason] : []))
+  const worst = REASONS.find(r => reasons.includes(r))
+  if (worst) return { reason: worst, answers: 0 }
+  if (minAnswered != null && parts.filter(p => p.answers === 1).length < minAnswered) {
+    return { reason: 'MISSING_OPERAND', answers: 0 }
+  }
+  return apply(op, parts.flatMap(p => (p.value ? [p.value] : [])))
+}
+
+interface ParsedOperand {
+  field?: string
+  constant?: string
+  group?: ParsedExpression
+}
+
+interface ParsedExpression {
   op: string
+  operands: ParsedOperand[]
+  minAnswered: number | null
+}
+
+interface ParsedFormula extends ParsedExpression {
   scale: number
-  operands: Array<{ field?: string; constant?: string }>
+}
+
+function evaluate(expr: ParsedExpression, answers: Record<string, unknown>): Part {
+  return combine(expr.op, expr.minAnswered, expr.operands.map((o): Part => {
+    if (o.group) return evaluate(o.group, answers)
+    if (o.field != null) return read(answers[o.field])
+    const constant = read(o.constant)
+    return constant.value ? { value: constant.value, answers: 0 } : constant
+  }))
+}
+
+function fieldKeysOf(expr: ParsedExpression): string[] {
+  return expr.operands.flatMap(o => (o.group ? fieldKeysOf(o.group) : o.field == null ? [] : [o.field]))
+}
+
+/** Null for anything this app does not know: no preview is better than a wrong one. */
+function parseExpression(raw: CalculationExpression | undefined, mayGroup: boolean): ParsedExpression | null {
+  if (!raw || !OPS.has(String(raw.op)) || !Array.isArray(raw.operands) || raw.operands.length < 2) return null
+  const operands: ParsedOperand[] = []
+  for (const o of raw.operands) {
+    if (typeof o === 'string') operands.push({ field: o })
+    else if ('group' in o) {
+      const group = mayGroup ? parseExpression(o.group, false) : null
+      if (!group) return null
+      operands.push({ group })
+    } else operands.push('field' in o ? { field: o.field } : { constant: o.const })
+  }
+  const minAnswered = raw.skipEmpty === true ? Number(raw.minAnswered) : null
+  if (minAnswered != null && !(minAnswered >= 1)) return null
+  return { op: String(raw.op), operands, minAnswered }
 }
 
 function parseFormula(formula: CalculationFormula | undefined): ParsedFormula | null {
-  if (!formula || !OPS.has(String(formula.op))) return null
+  if (!formula) return null
   const scale = formula.scale == null ? 2 : Number(formula.scale)
   if (!Number.isInteger(scale) || scale < 0 || scale > MAX_SCALE) return null
-  const operands = (formula.operands ?? []).map((o: CalculationOperand) =>
-    typeof o === 'string' ? { field: o } : 'field' in o ? { field: o.field } : { constant: o.const })
-  if (operands.length < 2) return null
-  return { op: String(formula.op), scale, operands }
+  const expr = formula.op === 'grouped'
+    ? parseExpression(formula.expr, true)
+    : parseExpression({ op: formula.op, operands: formula.operands ?? [] }, false)
+  return expr && { ...expr, scale }
 }
 
 /**
@@ -233,30 +300,16 @@ export function previewCalculation(
 ): CalculationResult | null {
   const formula = parseFormula(def.validation?.calculation)
   if (!formula) return null
-  let anyAnswered = false
-  let wrongType = false
-  const raw: unknown[] = []
-  for (const operand of formula.operands) {
-    if (operand.field == null) {
-      raw.push(operand.constant)
-      continue
-    }
-    const answer = answers?.[operand.field]
-    if (isAnswered(answer)) {
-      anyAnswered = true
-      if (typeByKey[operand.field] !== 'number') wrongType = true
-    }
-    raw.push(answer)
-  }
-  if (!anyAnswered) return null
-  if (wrongType) return { reason: 'INVALID_OPERAND' }
-  return compute(formula.op, formula.scale, raw)
+  const answered = fieldKeysOf(formula).filter(key => isAnswered(answers?.[key]))
+  if (answered.length === 0) return null
+  if (answered.some(key => typeByKey[key] !== 'number')) return { reason: 'INVALID_OPERAND' }
+  return round(evaluate(formula, answers ?? {}), formula.scale)
 }
 
 /** The field keys a formula reads — what a preview has to watch. */
 export function calculationOperandKeys(def: Pick<FieldDefinition, 'validation'>): string[] {
   const formula = parseFormula(def.validation?.calculation)
-  return formula ? formula.operands.flatMap(o => (o.field == null ? [] : [o.field])) : []
+  return formula ? fieldKeysOf(formula) : []
 }
 
 /** What a reader shows: the number, or «— (reason)». */
@@ -269,14 +322,25 @@ export function calculationDisplay(result: CalculationResult | CalculatedValue |
 /** «p_out × 1.5» — the formula in symbols for a hint beside the value. */
 export function formulaText(def: Pick<FieldDefinition, 'validation'>, labelOf: (key: string) => string): string {
   const formula = parseFormula(def.validation?.calculation)
-  if (!formula) return ''
-  const parts = formula.operands.map(o => (o.field != null ? labelOf(o.field) : String(o.constant)))
-  switch (formula.op) {
+  return formula ? expressionText(formula, labelOf) : ''
+}
+
+const FUNCTION_FA: Record<string, string> = { min: 'کمینه', max: 'بیشینه', average: 'میانگین' }
+
+function expressionText(expr: ParsedExpression, labelOf: (key: string) => string): string {
+  const parts = expr.operands.map(o => {
+    if (!o.group) return o.field != null ? labelOf(o.field) : String(o.constant)
+    const group = expressionText(o.group, labelOf)
+    return FUNCTION_FA[o.group.op] ? group : `(${group})`
+  })
+  switch (expr.op) {
     case 'sum': return parts.join(' + ')
     case 'subtract': return parts.join(' − ')
     case 'multiply': return parts.join(' × ')
     case 'divide': return parts.join(' ÷ ')
-    case 'min': return `کمینه(${parts.join('، ')})`
-    default: return `بیشینه(${parts.join('، ')})`
+    default: {
+      const least = expr.minAnswered == null ? '' : `؛ دست‌کم ${expr.minAnswered} پاسخ`
+      return `${FUNCTION_FA[expr.op]}(${parts.join('، ')}${least})`
+    }
   }
 }

@@ -33,6 +33,19 @@ export interface LoginRequest {
   deviceId?: number
   nonce?: string
   signature?: string
+  /** The answer to the server's picture (backend V86), present only when it gave one. */
+  captchaId?: string
+  captchaAnswer?: string
+}
+
+export type CaptchaAnswer = Required<Pick<LoginRequest, 'captchaId' | 'captchaAnswer'>>
+
+/** `POST /api/auth/captcha`: whether tablets are asked for a picture, and the picture as base64 PNG. */
+export interface LoginCaptcha {
+  required: boolean
+  captchaId?: string
+  image?: string
+  validSeconds?: number
 }
 
 export interface LoginResponse {

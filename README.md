@@ -119,7 +119,8 @@ The backend has the same arrangement — see its `README.md`, `AGENTS.md` and `d
   that starts at «now» with an «اکنون» button, short or long text, a number, yes/no, a choice, and
   photographs taken with the camera, compressed and uploaded at once (`uploadStageFile`), never
   queued. Only the stages the server allows now are offered; each one held back is listed with its
-  reason, and a recorded use's answer carries the next ones. Required fields are named before
+  reason, and a recorded use's answer carries the next ones. A number may have limits (2026-12-31): they are shown under the
+  box, an impossible value is refused, and a dangerous one is recorded and shown in red with the server's verdict. Required fields are named before
   anything is sent. A closing stage ends the permit: later lookups answer «بسته شده». A fresh lookup
   of the same filing keeps what was being entered, and an answer held while the connection dropped
   says so at once. Since 2026-12-20 a stage field may also be a reference-list choice (one, or up to
@@ -148,7 +149,8 @@ The backend has the same arrangement — see its `README.md`, `AGENTS.md` and `d
   Computed by `utils/calculation.ts` with the server's exact arithmetic (scaled `BigInt`, never a
   float, a missing input never zero) — both run the same `calculation-vectors.json`. Nothing is
   sent for it: the server computes and stores the value, which the form shows after sync. It does
-  not count toward «پر شده» and never blocks a submit
+  not count toward «پر شده» and never blocks a submit. Since 2026-12-31 also «میانگین», and a group inside the formula
+  (`میانگین(A، B، C) × D`), with empty inputs left out only where the administrator said so
 - **What this tablet shows** (backend V83) — an administrator may close an asset's history or the reference documents for all
   tablets or for some roles. The server then sends none, and the stored copy is removed
   ([docs/sync.md](docs/sync.md#tablet-visibility)).
@@ -691,6 +693,16 @@ then asks for it (`SignInCodeForm`), with a countdown and «ارسال دوبا�
 password is cleared from the login form when the code is asked for: «بازگشت» shows the name and an empty password. Only a sign-in
 with the server asks: a session already here, offline work and its delivery do not. The rules and the calls are in the backend's
 `docs/sign-in-code.md`.
+
+### The captcha (backend V86)
+
+Where the site asks tablets for one, the login page shows a picture of five digits above «ورود» and a field for them (`CaptchaBox`,
+`useLoginCaptcha`), with «تصویر جدید» beside it. The digits may be typed with a Persian, Arabic or Latin keyboard. The picture is
+drawn by the site's own server and arrives as data in the answer, so nothing is fetched from the internet. It answers for one attempt:
+after any failed one a new picture is shown, and one left open longer than it lives is renewed when somebody touches the form.
+The page asks for it only once the server answers. An older server (`404`) or a site that does not ask tablets shows no picture, and
+the sign-in is the one it always was. A session already here, offline work and its delivery never ask for it. A tablet with an app older
+than this one is told to update, so install the new app **before** switching the setting on for tablets.
 
 ### The device clock
 
@@ -2034,6 +2046,7 @@ Backend: `backend-offline-first`, default port **8081**.
 |--------|------|---------|
 | GET | `/api/health` | Health check |
 | POST | `/api/auth/login` | Login → JWT, or `202 OTP_REQUIRED` for a person with a one-time code |
+| POST | `/api/auth/captcha` | Whether a picture is asked before the password, and the picture (backend V86) |
 | POST | `/api/auth/otp`, `/api/auth/otp/resend` | The code → JWT; another code |
 | GET | `/api/bootstrap` | Operational units, accessible units, and `requiredFormLookups` when the server sends it |
 | GET | `/api/log-sheets/inbox` | Inbox (`assigned` = full bundles) |

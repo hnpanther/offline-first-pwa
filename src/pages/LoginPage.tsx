@@ -27,6 +27,8 @@ import { UnsentPeopleNotice } from '@/components/common/UnsentOnDevice'
 import { checkForWipeOrder, confirmPendingWipe, takeWipedNotice } from '@/services/device/deviceWipe'
 import { signOutNoticeForLock, type OfflineLockReason } from '@/services/auth/offlineSession'
 import type { SignOutNotice } from '@/store'
+import { CaptchaBox } from '@/components/auth/CaptchaBox'
+import { useLoginCaptcha } from '@/hooks/useLoginCaptcha'
 import { SignInCodeForm } from '@/components/auth/SignInCodeForm'
 import type { SignInCodeRequired } from '@/types/auth'
 
@@ -82,6 +84,7 @@ export function LoginPage() {
   // Set while the server waits for a one-time code (backend V82): the code form replaces the password's.
   const [awaitedCode, setAwaitedCode] = useState<SignInCodeRequired | null>(null)
   const { reachability, recheck } = useServerReachability(settings.serverUrl)
+  const picture = useLoginCaptcha(settings.serverUrl, authLoaded && !isAuthenticated && reachability === 'reachable')
 
   useEffect(() => {
     if (authLoaded && isAuthenticated) {
@@ -163,7 +166,9 @@ export function LoginPage() {
     setDeviceApproved(false)
     setSubmitting(true)
     try {
-      const result = await signIn(data.username.trim(), data.password)
+      const result = await signIn(data.username.trim(), data.password, picture.answer())
+      // A picture answers for one attempt, whatever came of it; «بازگشت» from the code needs a new one too.
+      if (!result.ok) picture.renew()
       if (result.ok) {
         setDeviceGate(null)
         navigate(postLoginPath(), { replace: true })
@@ -290,6 +295,7 @@ export function LoginPage() {
           <Box
             component="form"
             onSubmit={handleSubmit(onSubmit)}
+            onFocus={picture.renewIfStale}
             noValidate
             sx={{ display: awaitedCode ? 'none' : 'flex', flexDirection: 'column', gap: 1.5 }}
           >
@@ -329,12 +335,14 @@ export function LoginPage() {
               )}
             />
 
+            <CaptchaBox state={picture} disabled={submitting} />
+
             <Button
               type="submit"
               variant="contained"
               size="large"
               fullWidth
-              disabled={submitting}
+              disabled={submitting || (picture.captcha !== null && (picture.loading || !picture.typed.trim()))}
               startIcon={
                 submitting ? <CircularProgress size={18} color="inherit" /> : <LoginIcon />
               }

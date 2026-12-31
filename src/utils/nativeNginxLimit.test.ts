@@ -20,6 +20,7 @@ const inTheGuide = [...read('docs/deployment.md').matchAll(/location ~ (\S+) \{\
 describe('the sign-in limit of an installation without Docker', () => {
   it('covers every call the image limits, on Linux and on Windows', () => {
     expect(limitedByTheImage).toContain('/api/auth/otp')
+    expect(limitedByTheImage).toContain('/api/auth/captcha')
     expect(limitedByTheImage.length).toBeGreaterThanOrEqual(4)
     expect(inTheGuide).toHaveLength(2)
     for (const limited of inTheGuide) {

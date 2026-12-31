@@ -5,7 +5,7 @@ import {
   login as apiLogin,
   requestDeviceEnrollment
 } from '@/services/api'
-import type { LoginRequest, SignInAnswer } from '@/types/auth'
+import type { CaptchaAnswer, LoginRequest, SignInAnswer } from '@/types/auth'
 import {
   deviceErrorCode,
   type DeviceErrorCode,
@@ -225,16 +225,18 @@ async function prepareProof(username: string, deps: DeviceAuthDeps): Promise<Pro
 export async function loginWithDevice(
   username: string,
   password: string,
+  captcha?: CaptchaAnswer,
   deps: DeviceAuthDeps = defaultDeps
 ): Promise<SignInAnswer> {
   const proof = await prepareProof(username, deps)
   try {
-    return await deps.login({ username, password, ...(proof.kind === 'signed' ? proof.fields : {}) })
+    return await deps.login({ username, password, ...captcha, ...(proof.kind === 'signed' ? proof.fields : {}) })
   } catch (err) {
     if (proof.kind === 'none' && gateOf(err) === 'enrollment-required' && isApproved(await loadIdentity())) {
       const again = await prepareProof(username, deps)
       if (again.kind === 'signed') {
-        return deps.login({ username, password, ...again.fields })
+        // The same picture: the server looks at the device first, so the refusal did not use it up.
+        return deps.login({ username, password, ...captcha, ...again.fields })
       }
     }
     throw err

@@ -359,7 +359,8 @@ describe.skipIf(!API || !LIVE_DB)('a tablet and a running server', () => {
     it('the server no longer has, after a restored backup, stays here and is said to be unsent', async () => {
       const id = newRound('op1')
       await pull(); await read(id, 0, { temp: 77 }); await complete(id, me)
-      sql(`DELETE FROM log_sheets WHERE id = ${id}`)
+      // Backend V86 refuses to delete a round otherwise: this stands for a backup older than it.
+      sql(`BEGIN; SET LOCAL app.record_purge = 'on'; DELETE FROM log_sheets WHERE id = ${id}; COMMIT`)
       await syncManager.sync(); await pull(); await syncManager.sync()
       expect((await round(id)).entries.map(e => e.formData.temp)).toContain(77)
       expect((await unsentAtSignOut(me))?.counts.rounds).toBe(1)

@@ -1,5 +1,7 @@
 import type { FormApprovalPolicy } from '@/types'
 import type { StageFieldDto, StageViewDto } from '@/services/api/formVerification'
+import { normaliseDigits } from '@/utils/calculation'
+import { entryLimitError, entryLimitSummaryFa, evaluateFieldSeverity, readOnlyBandText } from '@/utils/fieldValidation'
 
 /**
  * The tablet's half of an approved form looked up by number (backend V74, forms.md «Looking up
@@ -183,6 +185,41 @@ function isEmpty(field: StageFieldDto, value: unknown): boolean {
   return false
 }
 
+/**
+ * What stands under a stage's number: why it cannot be recorded, that it is outside its band, or
+ * the limits themselves. Said while typing only — the server refuses and judges.
+ */
+export function stageNumberHint(
+  field: Pick<StageFieldDto, 'validation'>,
+  value: unknown
+): { text: string; tone: 'error' | 'warning' | 'hint' } | null {
+  const typed = asTyped(value)
+  const refused = entryLimitError(typed, field.validation)
+  if (refused) return { text: refused, tone: 'error' }
+  const severity = evaluateFieldSeverity('number', typed, field.validation)
+  if (severity === 'danger') return { text: 'خارج از حد مجاز؛ همین مقدار واقعی را ثبت کنید.', tone: 'error' }
+  if (severity === 'warning') return { text: 'در محدودهٔ هشدار است.', tone: 'warning' }
+  const text = [entryLimitSummaryFa(field.validation), readOnlyBandText('number', bandsOnly(field.validation))]
+    .filter(Boolean).join(' · ')
+  return text ? { text, tone: 'hint' } : null
+}
+
+/** A number box's text with Persian digits read as the server reads them. */
+function asTyped(value: unknown): unknown {
+  return typeof value === 'string' ? normaliseDigits(value) : value
+}
+
+function bandsOnly(validation: StageFieldDto['validation']): StageFieldDto['validation'] {
+  return validation && { ...validation, entryRange: undefined }
+}
+
+/** The labels of numbers that can never be recorded as typed: outside the entry range, or no number. */
+export function refusedStageNumbers(stage: StageViewDto | null | undefined, draft: StageDraft): string[] {
+  return (stage?.fields ?? [])
+    .filter(f => f.type === 'number' && !isEmpty(f, draft[f.key]) && entryLimitError(asTyped(draft[f.key]), f.validation) != null)
+    .map(f => f.label)
+}
+
 /** The labels of required fields still empty — said before a request is sent, not after. */
 export function missingStageFields(stage: StageViewDto | null | undefined, draft: StageDraft): string[] {
   return (stage?.fields ?? []).filter(f => f.required && isEmpty(f, draft[f.key])).map(f => f.label)
@@ -203,6 +240,7 @@ export function stageValuesPayload(stage: StageViewDto | null | undefined, draft
     else if (field.type === 'lookup' || field.type === 'lookupmulti') {
       out[field.key] = (value as StageChoice[]).map(c => c.code)
     } else if (field.type === 'asset') out[field.key] = { assetId: (value as StageAssetChoice).assetId }
+    else if (field.type === 'number') out[field.key] = asTyped(value)
     else if (typeof value === 'string') out[field.key] = value.trim()
     else out[field.key] = value
   }

@@ -28,7 +28,7 @@ import {
   signOutNoticeForLock,
   type OfflineLockReason
 } from '@/services/auth/offlineSession'
-import type { AuthSession, LoginResponse, SignInCodeRequired } from '@/types/auth'
+import type { AuthSession, CaptchaAnswer, LoginResponse, SignInCodeRequired } from '@/types/auth'
 import { isCodeRequired, isSessionValid } from '@/types/auth'
 import { postLoginPath } from '@/utils/loginRedirect'
 import { toIdString } from '@/utils/ids'
@@ -171,11 +171,11 @@ export function useAuth() {
   )
 
   const signIn = useCallback(
-    async (username: string, password: string): Promise<SignInResult> => {
+    async (username: string, password: string, captcha?: CaptchaAnswer): Promise<SignInResult> => {
       try {
         // Attaches a device proof only when the server enforces enrolment; otherwise this is
         // the same single login request it always was.
-        const response = await loginWithDevice(username, password)
+        const response = await loginWithDevice(username, password, captcha)
         if (isCodeRequired(response)) return { ok: false, message: '', codeRequired: response }
         return await openSession(response)
       } catch (err) {

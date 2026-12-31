@@ -577,6 +577,7 @@ Types and functions: **`src/services/api/index.ts`**.
 | Endpoint | Use |
 |----------|-----|
 | `POST /api/auth/login` | JWT + roles + permissions, or `202` with a one-time code to ask for |
+| `POST /api/auth/captcha` | Whether the login page shows a picture, and the picture (backend V86); its answer goes with the login. `404` from an older server means none |
 | `POST /api/auth/otp`, `/api/auth/otp/resend` | The code after the password (backend V82) |
 | `GET /api/bootstrap` | Units, `requiredFormLookups` when sent, primary and accessible unit ids (+ JSON context not all stored client-side) |
 | `GET /api/log-sheets/inbox` | Kartabl |
@@ -1003,6 +1004,10 @@ the round's blocking issues — counting it would leave a round that can never r
 Beside the box sits the same `ParameterInfo` a number has — the band (the box has no hint text),
 the last computed value as «قرائت قبلی», and the open-alarm mark, since alarm rules cover
 calculated parameters too.
+
+A formula with a group arrives as `{v: 2, op: 'grouped', expr}` (backend roadmap §85). A group keeps the arithmetic's 12 inner
+decimals and only the end is rounded: rounding a group gives another last digit than the server. A shape this app does not know
+gives no preview and never stops the round.
 
 ### A server read taken before a delivery must not merge over it (issue S-08, 2026-12-17)
 A reader of the server — the inbox pull, `fetchAndApplyBundle`, the fill page's open-refresh —

@@ -41,6 +41,7 @@ import {
   missingStageFields,
   newClientActionId,
   scanSourcesOf,
+  refusedStageNumbers,
   stageValuesPayload,
   unionOfMethods,
   verdictText,
@@ -203,6 +204,11 @@ export function FormVerifyPage() {
     const missing = missingStageFields(stage, stageDraft)
     if (missing.length > 0) {
       setRecordMessage({ tone: 'warning', text: `این موارد را پر کنید: ${missing.join('، ')}` })
+      return
+    }
+    const impossible = refusedStageNumbers(stage, stageDraft)
+    if (impossible.length > 0) {
+      setRecordMessage({ tone: 'warning', text: `عدد این موارد را دوباره بررسی کنید: ${impossible.join('، ')}` })
       return
     }
     pendingActionId.current ??= newClientActionId()
@@ -527,7 +533,14 @@ export function FormVerifyPage() {
                       </Typography>
                       {(u.values ?? []).map(v => (
                         <Typography key={v.key} variant="caption" color="text.secondary" component="div" sx={{ ps: 2 }}>
-                          {v.label}: {v.value}
+                          {v.label}:{' '}
+                          <Box component="span" sx={v.severity ? {
+                            color: v.severity === 'DANGER' ? 'error.main' : 'warning.dark',
+                            fontWeight: 700
+                          } : undefined}>
+                            {v.value}
+                            {v.severity === 'DANGER' ? ' — خارج از حد مجاز' : v.severity === 'WARNING' ? ' — هشدار' : ''}
+                          </Box>
                         </Typography>
                       ))}
                     </Box>

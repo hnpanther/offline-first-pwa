@@ -26,6 +26,26 @@ describe('calculation — the shared vectors', () => {
   }
 })
 
+describe('calculation — the shared formulas (backend roadmap §85)', () => {
+  for (const c of vectors.formulas as Array<{ name: string; formula: never; answers: Record<string, string>; expect?: string | null; reason?: string }>) {
+    it(c.name, () => {
+      const def = { validation: { calculation: c.formula } }
+      const types = Object.fromEntries(calculationOperandKeys(def).map(k => [k, 'number']))
+      const result = previewCalculation(def, c.answers, types)
+      if (c.reason) expect(result).toEqual({ reason: c.reason })
+      else expect(result).toEqual(c.expect == null ? null : { value: c.expect })
+    })
+  }
+
+  it('writes a group in the words of the panel', () => {
+    const calculation = {
+      v: 2, op: 'grouped' as const, scale: 2,
+      expr: { op: 'multiply' as const, operands: [{ group: { op: 'average' as const, operands: ['a', 'b'], skipEmpty: true, minAnswered: 1 } }, { group: { op: 'subtract' as const, operands: ['c', 'd'] } }] }
+    }
+    expect(formulaText({ validation: { calculation } }, k => k)).toBe('میانگین(a، b؛ دست‌کم 1 پاسخ) × (c − d)')
+  })
+})
+
 describe('calculation — the preview of one field', () => {
   const dp = { validation: { calculation: { op: 'subtract' as const, scale: 2, operands: ['p_out', 'p_in'] } } }
   const kw = { validation: { calculation: { op: 'multiply' as const, scale: 1, operands: [{ field: 'p_out' }, { const: '1.5' }] } } }

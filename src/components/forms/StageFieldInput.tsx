@@ -24,6 +24,7 @@ import { ApiError } from '@/services/api/client'
 import { uploadStageFile, type StageFieldDto } from '@/services/api/formVerification'
 import {
   MAX_STAGE_PHOTOS,
+  stageNumberHint,
   type StageAssetChoice,
   type StageChoice,
   type StagePhoto
@@ -120,7 +121,8 @@ export function StageFieldInput({
         <StageMediaInput field={field} label={label} stage={stage} checkId={checkId} disabled={disabled}
           value={Array.isArray(value) ? (value as StagePhoto[]) : []} onChange={onChange} />
       )
-    default:
+    default: {
+      const limits = field.type === 'number' ? stageNumberHint(field, value) : null
       return (
         <TextField
           size="small"
@@ -129,6 +131,9 @@ export function StageFieldInput({
           disabled={disabled}
           value={typeof value === 'string' ? value : ''}
           onChange={e => onChange(e.target.value)}
+          error={limits?.tone === 'error'}
+          color={limits?.tone === 'warning' ? 'warning' : undefined}
+          helperText={limits?.text}
           multiline={field.type === 'textarea'}
           minRows={field.type === 'textarea' ? 2 : undefined}
           inputProps={{
@@ -138,6 +143,7 @@ export function StageFieldInput({
           }}
         />
       )
+    }
   }
 }
 

@@ -3,6 +3,8 @@ import {
   formFilingGate,
   initialStageDraft,
   missingStageFields,
+  refusedStageNumbers,
+  stageNumberHint,
   stageValuesPayload,
   RESULT_FRESH_MS,
   approvalPolicyOf,
@@ -101,6 +103,24 @@ describe('stages recorded after a lookup (backend V75)', () => {
       f4: true
     })
     expect(payload).toEqual({ f1: { type: 'datetime', epochMs: 5 }, f2: ['p1'], f4: true })
+  })
+
+  it('refuses an impossible number, marks a dangerous one and never blocks it', () => {
+    const validation = { entryRange: { min: 0, max: 100 }, warning: { max: 5 }, danger: { max: 10 } }
+    const gas = {
+      label: 'تست گاز', available: true, once: false, closes: false,
+      fields: [{ key: 'f1', label: 'LEL', type: 'number' as const, required: true, validation }]
+    }
+    expect(stageNumberHint({ validation }, '')).toMatchObject({ tone: 'hint', text: expect.stringContaining('0–100') })
+    expect(stageNumberHint({ validation }, '')?.text).toContain('خطر')
+    expect(stageNumberHint({ validation }, '۲')?.tone).toBe('hint')
+    expect(stageNumberHint({ validation }, '۷')?.tone).toBe('warning')
+    expect(stageNumberHint({ validation }, '25')?.text).toContain('خارج از حد مجاز')
+    expect(refusedStageNumbers(gas, { f1: '25' })).toEqual([])
+    expect(refusedStageNumbers(gas, { f1: '101' })).toEqual(['LEL'])
+    expect(refusedStageNumbers(gas, { f1: '' })).toEqual([])
+    expect(stageValuesPayload(gas, { f1: ' ۷٫۵ ' })).toEqual({ f1: '7.5' })
+    expect(stageNumberHint({}, '101')).toBeNull()
   })
 
   it('words a closed filing', () => {
