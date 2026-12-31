@@ -1,5 +1,6 @@
 import type { LogSheetEntryData } from '@/types'
 import type { FieldDefinition } from '@/types/sync'
+import { askedFields } from '@/utils/fieldDependencies'
 
 function isValueFilled(value: unknown): boolean {
   if (value === undefined || value === null || value === '') return false
@@ -23,7 +24,9 @@ export function evaluateEntryCompletion(
 ): EntryCompletionState {
   // A calculated field (backend roadmap §64) is nothing the operator fills, so it never counts
   // toward «x / y پر شده» — or a round would never read as complete on the tablet.
-  const activeDefs = fieldDefs.filter(d => !d.deleted && d.dataType !== 'calculated')
+  // Nor does a field nobody is asked for with these answers (backend roadmap §84).
+  const activeDefs = askedFields(fieldDefs.filter(d => !d.deleted), entry.formData)
+    .filter(d => d.dataType !== 'calculated')
   const totalCount = activeDefs.length
 
   if (totalCount === 0) {

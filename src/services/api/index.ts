@@ -1115,7 +1115,7 @@ export interface FormDefinitionDto {
   referenceDocuments?: ReferenceDocumentDto[] | null
   /** Field references and read-only instructions. Absent when the form has no instruction. */
   layout?: Array<{ type?: string | null; key?: string | null; id?: number | string | null; body?: string | null }> | null
-  /** True when starting this form needs a tablet that sends `X-Client-Features: layout-v1`. */
+  /** True when this app did not send, in `X-Client-Features`, a feature the form needs (`layout-v1`, `conditional-v1`). */
   upgradeRequired?: boolean | null
 }
 

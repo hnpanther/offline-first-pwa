@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import vectors from './field-rule-vectors.json'
 import { attachmentIdsOf } from '@/services/storage/attachments'
 import { dateTimeBoundsError } from './dateTimeBounds'
+import type { FieldDefinition } from '@/types/sync'
+import { evaluateDependencies } from './fieldDependencies'
 import { decimalNumber, entryLimitError, evaluateFieldSeverity } from './fieldValidation'
 
 /**
@@ -65,6 +67,18 @@ describe('field rules — the shared cases', () => {
   describe('the files an answer names', () => {
     for (const c of vectors.fileIds as Array<{ name: string; value: unknown; expect: string[] }>) {
       it(c.name, () => expect(attachmentIdsOf(c.value)).toEqual(c.expect))
+    }
+  })
+
+  describe('which fields are asked, and which must be answered', () => {
+    for (const c of vectors.dependencies as unknown as Array<{
+      name: string; fields: FieldDefinition[]; answers: Record<string, unknown>; notAsked: string[]; required: string[]
+    }>) {
+      it(c.name, () => {
+        const state = evaluateDependencies(c.fields, c.answers)
+        expect(c.fields.filter(f => !state.asked(f)).map(f => f.key).sort()).toEqual([...c.notAsked].sort())
+        expect(c.fields.filter(state.required).map(f => f.key).sort()).toEqual([...c.required].sort())
+      })
     }
   })
 })

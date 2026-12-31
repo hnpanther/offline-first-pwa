@@ -1,3 +1,4 @@
+import { askedAnswers } from '@/utils/fieldDependencies'
 import type { FormSubmissionDto } from '@/services/api'
 import { mergeServerForm } from '@/services/forms/mergeServerForm'
 import { attachmentIdsOf, attachmentKindForDataType, removeAttachment } from './attachments'
@@ -258,7 +259,7 @@ export async function createLocalFormDraft(input: {
     reporterUnitId: input.reporterUnitId,
     subjectUnitId: input.subjectUnitId,
     status: 'draft',
-    formData: input.formData ?? {},
+    formData: askedAnswers(input.formData ?? {}, input.fieldDefinitionsSnapshot),
     fieldDefinitionsSnapshot: input.fieldDefinitionsSnapshot,
     ...(input.layoutSnapshot && input.layoutSnapshot.length > 0 ? { layoutSnapshot: input.layoutSnapshot } : {}),
     draftClientActionId: uuidv4(),
@@ -356,7 +357,8 @@ export async function saveLocalFormDraft(
     const finalizedWhileOpen = displayed?.status === 'draft' && existing.status === 'submitted' &&
       existing.syncStatus === 'synced'
     if (existing.status !== 'draft' && !finalizedWhileOpen) throw new FormSaveRefusedError('finalized', existing)
-    const formData = await withRemintedFileIds(localId, typed)
+    // Never an answer nobody is asked for (backend roadmap §84); its files go below, as any removed one.
+    const formData = askedAnswers(await withRemintedFileIds(localId, typed), existing.fieldDefinitionsSnapshot ?? [])
     const answersMoved = displayed != null && formEditorBaseDigest(existing) !== formEditorBaseDigest(
       { ...displayed, formData: await withRemintedFileIds(localId, displayed.formData) })
     const serverHoldsStored = !hasUnsentAnswers(existing) && existing.serverUpdatedAt !== displayed?.serverUpdatedAt

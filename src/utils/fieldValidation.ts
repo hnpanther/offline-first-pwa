@@ -17,6 +17,9 @@ export type FieldValidationSeverity = 'ok' | 'warning' | 'danger'
  */
 export const MAX_FREE_TEXT_LENGTH = 8000
 
+/** The words for the three severities a dependent field may wait for (backend `FieldDependency.SEVERITIES`). */
+export const FIELD_SEVERITY_LABELS_FA = { OK: 'عادی', WARNING: 'هشدار', DANGER: 'خطر' } as const
+
 export const FIELD_VALIDATION_MESSAGES = {
   warning: 'خارج از بازه هشدار است.',
   danger: 'خارج از بازه خطر است.'
@@ -223,7 +226,11 @@ function isAnswered(value: unknown): boolean {
   if (value === undefined || value === null) return false
   if (typeof value === 'string') return value.trim() !== ''
   if (Array.isArray(value)) return value.length > 0
-  if (typeof value === 'object') return Object.keys(value).length > 0
+  if (typeof value === 'object') {
+    // An emptied photo field keeps `{ type, ids: [] }`, which names no file.
+    const { ids } = value as { ids?: unknown }
+    return Array.isArray(ids) ? ids.length > 0 : Object.keys(value).length > 0
+  }
   return true
 }
 

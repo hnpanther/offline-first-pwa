@@ -1,5 +1,6 @@
 import type { LogSheet } from '@/types'
 import type { FieldDefinition } from '@/types/sync'
+import { askedFields } from '@/utils/fieldDependencies'
 import { entryLimitError } from '@/utils/fieldValidation'
 import { isFieldValueBlank } from '@/utils/formDataValidation'
 
@@ -30,7 +31,7 @@ export function roundQuestionProblems(
   answers: Record<string, unknown> | undefined,
   unfinished = false
 ): RoundQuestionProblems {
-  const questions = (sheet.sheetFieldDefinitions ?? []).filter(isActive)
+  const questions = askedFields((sheet.sheetFieldDefinitions ?? []).filter(q => !q.deleted), answers).filter(isActive)
   const missing = sheet.requireRoundAnswers && !unfinished
     ? questions.filter(q => q.required && isFieldValueBlank(answers?.[q.key], q.dataType)).map(labelOf)
     : []

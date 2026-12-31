@@ -69,6 +69,9 @@ import { formFilingGate } from '@/utils/formVerification'
 import { hasPlantWideScope } from '@/types/auth'
 import type { CachedFormDefinition, LocalFormSubmission, OperationalUnit } from '@/types'
 import { ReferenceDocumentList } from '@/components/common/ReferenceDocumentList'
+import { RecordActionsPanel } from '@/components/common/RecordActionsPanel'
+import { formActionsPath } from '@/services/api/recordActions'
+import { PERM_FORM_ACTIONS } from '@/utils/recordActions'
 import { formReadOnlyNotice, withDeliveryState } from '@/utils/formReadOnlyNotice'
 import { errorMessageFa } from '@/utils/storageError'
 
@@ -344,6 +347,11 @@ export function FormFillPage() {
     return () => subscription.unsubscribe()
   }, [watchedLocalId])
 
+  /** The save dropped an answer nobody is asked for: the screen must not offer it again as if it were kept. */
+  const forgetUnasked = (typed: Record<string, unknown>, saved: LocalFormSubmission) => {
+    if (Object.keys(typed).some(key => !(key in saved.formData))) form.reset(saved.formData)
+  }
+
   /** Writes what is on the screen; `finalize` also queues it, in the same transaction (issue S-46). */
   const saveAnswers = async (
     values: Record<string, unknown>, recordedAt: number, finalize = false
@@ -365,6 +373,7 @@ export function FormFillPage() {
         await clearRecovery()
         rebaseRecovery(saved)
         setSubmission(saved)
+        forgetUnasked(values, saved)
         return saved
       } catch (err) {
         if (!(err instanceof FormSaveRefusedError)) throw err
@@ -391,6 +400,7 @@ export function FormFillPage() {
       : created
     await clearRecovery()
     setSubmission(saved)
+    forgetUnasked(values, saved)
     // Route to stable edit URL so refresh keeps the draft.
     navigate(`/forms/${created.localId}`, { replace: true })
     return saved
@@ -821,6 +831,12 @@ export function FormFillPage() {
           signatureContext={{ owner: FORM_OWNER }}
         />
       ))}
+
+      <RecordActionsPanel
+        permission={PERM_FORM_ACTIONS}
+        path={submission?.status === 'submitted' && submission.syncStatus === 'synced' && submission.serverId
+          ? formActionsPath(submission.serverId) : undefined}
+      />
 
       {!readOnly && !!reporterUnitId && (
         <Stack direction="row" spacing={1} sx={{ mt: 3 }} justifyContent="flex-end" flexWrap="wrap">

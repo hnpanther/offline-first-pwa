@@ -293,6 +293,8 @@ React components
 
 ## Project Structure
 
+To find the file behind one matter (filling, sync, a button, sign-in, cleanup), use the map in [docs/architecture.md](docs/architecture.md#where-to-look-for-a-matter).
+
 ```
 src/
 ├── components/
@@ -1232,6 +1234,18 @@ Reference: [`docs/sync.md`](docs/sync.md) § *Restoring an archived round*.
 | Local submit (queue for sync) | Yes |
 | View last inbox snapshot | Yes |
 | Open **History** (including archived snapshots) | Yes (view-only for archives) |
+
+### Fields that wait for another answer (backend roadmap §84, 2026-12-31)
+
+A field may be shown, opened or required only while other answers hold. The rule runs on the tablet, so it works offline. A
+line names the answers that will not be saved because their field is no longer asked, and a finished record says «پرسیده نشد»
+there. The server repeats the rule on every delivery.
+
+### Buttons to other systems (backend V89)
+
+«ارتباط با سامانه‌های دیگر» stands on a delivered form, a delivered round and an asset of it, when the administrator put a
+button on the tablet for one of the operator's roles. The buttons are read from the server when the record is opened. A press
+needs a connection and is never queued; if its answer is lost, pressing again finds the same request.
 
 ### Online only
 

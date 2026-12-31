@@ -167,6 +167,17 @@ export interface CalculationFormula {
   expr?: CalculationExpression
 }
 
+/**
+ * Another answer of the same page that a field waits for (backend `domain/FieldDependency`).
+ * `severity` is judged on that answer's own band; its values are OK, WARNING and DANGER.
+ */
+export interface FieldDependency {
+  v?: number
+  effect: 'SHOW' | 'ENABLE' | 'REQUIRE'
+  match?: 'ALL' | 'ANY'
+  when: Array<{ field: string; op: string; values?: string[]; value?: string | number }>
+}
+
 export interface FieldValidation {
   /** @deprecated legacy — treated as warning range by backend */
   min?: number
@@ -218,6 +229,8 @@ export interface FieldValidation {
    * records OK — which is why the device half ships with the panel half rather than after it.
    */
   conditions?: FieldStateCondition[]
+  /** When this field is asked at all (backend roadmap §84); see `utils/fieldDependencies.ts`. */
+  dependsOn?: FieldDependency
   /**
    * The rate-of-change limit (backend V40): the largest absolute change from the previous
    * accepted reading of the same asset and parameter. The server judges it — a larger jump is

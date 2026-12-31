@@ -24,6 +24,70 @@ A tablet can open a downloaded round, record evidence and queue delivery while t
 
 Outside `src`, Vite builds assets and the service worker, `public/` carries static assets, `docker/` serves the browser deployment and `scripts/` contains build tooling. Android's `MainActivity.java` and `NfcPlugin.java` live under `android/app/src/main/java/com/hnp/mfdcs/`. Review [Android packaging](apk.md) and [hardware behavior](device-features.md) together when changing a bridge.
 
+## Where to look for a matter
+
+Find the matter and open the names from left to right: the screen the operator meets, the code that decides, the
+Dexie store or the server path it uses, and the test that shows it working. File names are unique under `src/`.
+`codeMap.test.ts` fails when a name here no longer exists. The server's half of each matter is in the backend's
+`docs/architecture.md` §7, which has the same headings.
+
+### Rounds (log sheets)
+
+| Matter | Screen | The code that decides | Stored in / sent to | Test to open first |
+|---|---|---|---|---|
+| The list of rounds and what may be started | `LogSheetListPage.tsx` | `useInboxSync.ts`, `pullInbox.ts`, `logSheetWorkflow.ts` | `logSheets`, `GET /api/log-sheets/inbox` | `pullInbox.test.ts` |
+| A round arriving from the server beside local work | — | `mergeLogSheetBundle.ts`, `localWork.ts` | `logSheets` | `liveBundleMerge.test.ts`, `mergeLogSheetBundle.test.ts` |
+| Filling one asset | `LogSheetFillPage.tsx`, `DynamicClassForm.tsx` | `sheetFieldDefinitions.ts`, `entryCompletion.ts`, `entryTimestamps.ts` | `logSheets` | `entryAttribution.test.ts` |
+| The round's own questions | `SheetQuestionsCard.tsx` | `roundQuestions.ts`, `sheetFormDelivery.ts` | `logSheets` | `roundAnswersArchive.test.ts` |
+| Sending progress while the round is open | — | `progressSync.ts` | `POST /api/log-sheets/progress` | `progressSync.test.ts` |
+| Final submission and what the server answered | `LogSheetFillPage.tsx` | `logSheetSync.ts`, `roundQueue.ts`, `submitChunks.ts`, `failureClassifier.ts` | `POST /api/log-sheets/batch` | `logSheetSync.test.ts`, `queuedCompletion.test.ts` |
+| A round given to somebody else, and the work kept from it | `RestoreArchivedWorkDialog.tsx` | `logSheetArchive.ts`, `restoreArchivedWork.ts` | `logSheetUserArchives` | `restoreRoundTrip.test.ts`, `reassignRoundTrip.test.ts` |
+| A reading a supervisor chose or rejected | `RejectedReadingNote.tsx` | `readingRejection.ts` | with the round | `readingDecisionReachesTablet.test.ts` |
+| Work left undone, with a reason | `ExcuseReasonDialog.tsx`, `RoundExcuseNotice.tsx` | `roundExcuse.ts`, `excuseSync.ts` | with the round | `excuseSync.test.ts` |
+
+### Fields and answers
+
+| Matter | Screen | The code that decides | Stored in / sent to | Test to open first |
+|---|---|---|---|---|
+| Drawing a field by its type | `DynamicFormField.tsx`, `DynamicClassForm.tsx` | `mapFormFields.ts`, `sheetFieldDefinitions.ts` | the frozen definition of the round or the form | `mapFormFields.help.test.ts` |
+| Bands, entry limits and what stops a submission | `DynamicFormField.tsx` | `fieldValidation.ts`, `formDataValidation.ts` | — | `fieldRuleVectors.test.ts` |
+| **A field that waits for another answer** | `WaitingField.tsx`, `DynamicClassForm.tsx`, `FormFillPage.tsx` | `fieldDependencies.ts` | inside the field's `validation.dependsOn` | `fieldDependencies.test.ts`, `fieldRuleVectors.test.ts` |
+| Calculated fields | `CalculatedFieldPreview.tsx` | `calculation.ts`; the server's value is the one kept | — | `CalculatedFieldPreview.test.ts` |
+| Reference lists | `LookupFieldInput.tsx` | `lookupSync.ts`, `lookupStore.ts` | `lookupItems`, `GET /api/lookups/{code}/items` | `lookups.test.ts` |
+| Photos, video, voice | `AttachmentFieldInput.tsx`, `ImageAnnotationDialog.tsx` | `attachments.ts`, `attachmentSync.ts`, `attachmentOwnership.ts` | `attachments`, `/api/attachments` | `attachmentSync.test.ts`, `handoverWithEvidence.test.ts` |
+| Signatures and when one goes stale | `SignatureFieldInput.tsx` | `signatureValue.ts`, `signatureVerdict.ts` | `attachments` | `signatureWatch.test.ts` |
+| Scanning into a field or to an asset | `QrScanDialog.tsx`, `ScanFieldAdornment.tsx` | `qrScanner.ts`, `nfcFieldCapture.ts`, `matchLogSheetEntry.ts` | — | `scanFieldFill.test.ts`, `matchLogSheetEntry.test.ts` |
+
+### Forms
+
+| Matter | Screen | The code that decides | Stored in / sent to | Test to open first |
+|---|---|---|---|---|
+| Which forms this person may file | `FormListPage.tsx` | `formCatalogSync.ts`, `formFillGate.ts`, `formFilingUnits.ts` | `formDefinitions` | `formDefinitions.test.ts` |
+| Draft, final submission, delivery | `FormFillPage.tsx` | `formSubmissions.ts`, `formDraftSync.ts`, `formSubmitSync.ts`, `deliveryOrder.ts` | `formSubmissions`, `/api/form-submissions` | `formSync.test.ts`, `formLostAnswer.test.ts` |
+| History from the server | `FormListPage.tsx` | `formHistorySync.ts`, `removedForms.ts` | `formSubmissions` | `formHistorySync.test.ts` |
+| Looking a permit up and its stages | `FormVerifyPage.tsx`, `StageFieldInput.tsx` | `formVerification.ts` | online only | `formLookupLogout.test.ts` |
+
+### Buttons, sync, session and device
+
+| Matter | Screen | The code that decides | Stored in / sent to | Test to open first |
+|---|---|---|---|---|
+| **A button that asks another system** | `RecordActionsPanel.tsx` on `FormFillPage.tsx` and `LogSheetFillPage.tsx` | `recordActions.ts` (one press, one request); the server decides which buttons there are | nothing on the device; `…/actions` | `recordActions.test.ts`, `liveSyncScenarios.test.ts` |
+| When a pass runs and in what order | `SyncStatusBar.tsx` | `useSync.ts`, `index.ts` in `services/sync`, `deliveryOrder.ts` | — | `offlineBehaviour.test.ts`, `deliveryOrder.test.ts` |
+| Is the server there | `SyncStatusBar.tsx` | `serverProbe.ts`, `useServerReachability.ts` | — | `serverProbe.test.ts` |
+| Whose unsent work it is, and telling them | `UnsentOnDevice.tsx`, `SignOutDialog.tsx` | `unsentByOwner.ts`, `undelivered.ts`, `describeUnsent.ts` | — | `localWorkProtection.test.ts` |
+| Sign-in, captcha, one-time code | `LoginPage.tsx`, `CaptchaBox.tsx`, `SignInCodeForm.tsx` | `loginCaptcha.ts`, `signInCode.ts`, `sessionContext.ts` | `/api/auth` | `loginCaptcha.test.ts`, `signInCode.test.ts` |
+| Offline session lock | `OfflineSessionNotice.tsx` | `offlineSession.ts` | — | `offlineSession.test.ts` |
+| Enrolment, revoke and wipe | `DeviceEnrollmentCard.tsx` | `deviceIdentity.ts`, `deviceAuth.ts`, `deviceWipe.ts` | its own database | `deviceWipe.test.ts` |
+| What is removed from the tablet and when | `DataAgeNotice.tsx` | `cleanupLogSheets.ts`, `cleanupFormSubmissions.ts`, `dataAgeCeiling.ts` | every store | `cleanupRetention.test.ts`, `dataAgeCeiling.test.ts` |
+| The clock | `ClockNotice.tsx` | `serverClock.ts` | — | `serverClockDecisions.test.ts` |
+| The local database and its versions | — | `db.ts` | IndexedDB | `dbSchema.test.ts`, `dbVersionGuard.test.ts` |
+| Talking to the server: headers, features, timeouts | — | `client.ts` | `X-Client-Features` | `requestTimeout.test.ts` |
+
+**Adding something.** A new field type or rule: `DynamicFormField`, then `formDataValidation`, then its cases in
+`field-rule-vectors.json` in both repositories. New local work: `localWork.ts`, a condition in both cleanups, and a row in
+[sync.md](sync.md). A new call that needs the server: `services/api`, a permission checked in the screen, and a line that says
+it needs a connection.
+
 ## Follow a reading
 
 1. The authenticated device downloads the assigned round's bundle. `logSheetSync` persists the round and its issued entry dictionary. Opening another sheet of the same equipment class must preserve the first sheet's questions.

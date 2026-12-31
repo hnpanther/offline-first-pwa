@@ -163,6 +163,23 @@ export async function removeAttachment(id: string): Promise<'queued' | 'dropped'
   return 'dropped'
 }
 
+/**
+ * Removes the files this operator captured here for answers a save dropped, because the field is not
+ * asked for any more (backend roadmap §84). The page says so before the save. A file somebody else
+ * took, or that only the server holds, is left to the server's own rules.
+ */
+export async function removeUnaskedFiles(
+  typed: Record<string, unknown>, kept: Record<string, unknown>, ownerUserId: string | null
+): Promise<void> {
+  for (const [key, value] of Object.entries(typed)) {
+    if (key in kept) continue
+    for (const id of attachmentIdsOf(value)) {
+      const row = await getAttachment(id)
+      if (row && ownerUserId && row.createdByUserId === ownerUserId) await removeAttachment(id)
+    }
+  }
+}
+
 /** Which of these files the operator deleted here while the deletion still waits for the server. */
 export async function getDeletedAttachmentIds(ids: string[]): Promise<string[]> {
   if (ids.length === 0) return []

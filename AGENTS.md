@@ -2029,3 +2029,21 @@ know an id.
 
 `entry.rejection` says a supervisor rejected its reading (backend V87). It is the server's, like `assetCard`: thread it through `mapServerEntryToLocal` from the server's entry only, never keep the
 local one, never send it. Show it through `rejectedReading`, which is null once something is recorded here.
+
+### A field that waits for another answer is judged in `fieldDependencies.ts` only (backend roadmap §84, 2026-12-31)
+
+Required checks, bands, counts («۲ از ۳»), calculated previews, the signature's fingerprint and the photographs of a field all ask
+it which fields are asked. The rule has a twin on the server and shared cases in `field-rule-vectors.json`. The typed answer of a
+field that is hidden stays in the open editor and is dropped at the save, never before: a slip must cost nothing. The client says
+it knows the rule with `conditional-v1` in `X-Client-Features`; an older app is refused such work before it starts.
+
+### A press on a button is one request, whatever the network does (backend V89, 2026-12-31)
+
+`pressOnce` mints the id once and keeps it until the server answers. After a press with no answer it **reads the record first**,
+because the earlier press may have arrived. A test that loses «the next call» therefore loses the read, not the press: name the
+path of the POST. Nothing about a button is stored or queued: a request that leaves on the next shift surprises both sides.
+
+### A test that drives the panel follows its markup and its addresses
+
+`liveSyncScenarios.test.ts` posts the panel's own forms. The attributes of a button may change their order and an endpoint may be
+split, so read the button's tag and then its attributes, and check that the POST was accepted.

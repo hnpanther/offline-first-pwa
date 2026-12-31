@@ -61,6 +61,9 @@ import { ExcuseReasonDialog, type ExcuseDialogKind, type GivenReason } from '@/c
 import { RoundExcuseNotice } from '@/components/logsheet/RoundExcuseNotice'
 import { hasRefusedExcuse, maySayNotDone } from '@/utils/roundExcuse'
 import { roundQuestionProblems, type RoundQuestionProblems } from '@/utils/roundQuestions'
+import { RecordActionsPanel } from '@/components/common/RecordActionsPanel'
+import { roundActionsPath, roundAssetActionsPath } from '@/services/api/recordActions'
+import { PERM_ROUND_ACTIONS, PERM_ROUND_ASSET_ACTIONS } from '@/utils/recordActions'
 import { AssetAlarmChip, AssetCardPanel } from '@/components/logsheet/AssetCardPanel'
 import { ReferenceDocumentList } from '@/components/common/ReferenceDocumentList'
 import { assetDocuments, templateDocuments } from '@/utils/referenceDocuments'
@@ -104,6 +107,8 @@ import {
   SYNC_OUTCOME_MESSAGES
 } from '@/utils/logSheetStatus'
 import { canContinueReopenedLogSheet } from '@/utils/logSheetWorkflow'
+import { askedAnswers } from '@/utils/fieldDependencies'
+import { removeUnaskedFiles } from '@/services/storage/attachments'
 import { evaluateEntryCompletion } from '@/utils/entryCompletion'
 import { fillGapsFromAssets } from '@/utils/roundEntryGaps'
 import { applyOperatorEntrySave } from '@/utils/entryTimestamps'
@@ -172,7 +177,7 @@ interface AssetFillDialogProps {
   open: boolean
   readOnly: boolean
   onClose: () => void
-  onSave: (assetId: string, formData: Record<string, unknown>) => Promise<void>
+  onSave: (assetId: string, formData: Record<string, unknown>, fields: FieldDefinition[]) => Promise<void>
   /**
    * Where in-progress values are kept, owned by the page rather than by this dialog.
    *
@@ -273,7 +278,7 @@ function AssetFillDialog({
     if (!entry) return
     const answers = issuedKeys
       ? Object.fromEntries(Object.entries(values).filter(([key]) => issuedKeys.has(key))) : values
-    await onSave(entry.assetId, answers)
+    await onSave(entry.assetId, answers, fields)
   }
 
   return (
@@ -432,6 +437,11 @@ function AssetFillDialog({
                 }
               />
             )}
+            <RecordActionsPanel
+              permission={PERM_ROUND_ASSET_ACTIONS}
+              path={logSheet?.serverId && logSheet.status === 'submitted' && logSheet.syncStatus === 'synced'
+                ? roundAssetActionsPath(logSheet.serverId, toIdString(entry.assetId)) : undefined}
+            />
             {!readOnly && (
               <DialogActions sx={{ px: 0, pb: 0, pt: 2, gap: 1 }}>
                 <Button variant="outlined" color="inherit" onClick={onClose} type="button">
@@ -1000,9 +1010,11 @@ export function LogSheetFillPage() {
 
   const handleSaveEntry = async (
     assetId: string,
-    formData: Record<string, unknown>
+    typed: Record<string, unknown>,
+    fields: FieldDefinition[]
   ) => {
     if (!logSheet || !localId) return
+    const formData = askedAnswers(typed, fields)
     setSaveError(null)
     try {
       // Defaults to 'nfc' only because that is how every entry was opened before the other
@@ -1023,6 +1035,7 @@ export function LogSheetFillPage() {
           progressSyncStatus: 'pending'
         }
       })
+      await removeUnaskedFiles(typed, formData, sessionUserId)
       draftCache.forget(assetId)
       const refreshed = await getLogSheet(localId)
       if (refreshed) {
@@ -1045,8 +1058,9 @@ export function LogSheetFillPage() {
    * is the whole lesson of `mapServerEntryToLocal` — and `progressSyncStatus` queues a report
    * so a supervisor sees the answer without waiting for the round to end.
    */
-  const handleSheetQuestionsSave = async (values: Record<string, unknown>) => {
+  const handleSheetQuestionsSave = async (typed: Record<string, unknown>) => {
     if (!logSheet || !localId) return
+    const values = askedAnswers(typed, logSheet.sheetFieldDefinitions ?? [])
     setSaveError(null)
     try {
       await updateLogSheetFrom(localId, current => {
@@ -1058,6 +1072,7 @@ export function LogSheetFillPage() {
           progressSyncStatus: 'pending'
         }
       })
+      await removeUnaskedFiles(typed, values, sessionUserId)
       draftCache.forget(QUESTIONS_DRAFT)
       const refreshed = await getLogSheet(localId)
       if (refreshed) {
@@ -1169,7 +1184,8 @@ export function LogSheetFillPage() {
       // a tablet whose clock nobody corrects must not make on-time work late, or late work on time.
       const completedAt = serverNow()
       const clientActionId = logSheet.clientActionId ?? uuidv4()
-      const typedAnswers = draftCache.read(QUESTIONS_DRAFT)
+      const onScreen = draftCache.read(QUESTIONS_DRAFT)
+      const typedAnswers = onScreen && askedAnswers(onScreen, logSheet.sheetFieldDefinitions ?? [])
       await updateLogSheetFrom(localId, current => {
         // The row as it is now: given to somebody else or finished on the panel meanwhile, it holds
         // their readings, and finishing it here would send them under this operator's name.
@@ -1195,6 +1211,7 @@ export function LogSheetFillPage() {
             : {})
         }
       })
+      if (onScreen && typedAnswers) await removeUnaskedFiles(onScreen, typedAnswers, sessionUserId)
       draftCache.forget(QUESTIONS_DRAFT)
       const refreshed = await getLogSheet(localId)
       if (refreshed) {
@@ -1888,6 +1905,11 @@ export function LogSheetFillPage() {
           {submittedHint(entries.length > 0)}
         </Alert>
       )}
+
+      <RecordActionsPanel
+        permission={PERM_ROUND_ACTIONS}
+        path={isSynced && logSheet.serverId ? roundActionsPath(logSheet.serverId) : undefined}
+      />
 
       {saveError && (
         <Alert severity="error" sx={{ mb: 2 }} onClose={() => setSaveError(null)}>

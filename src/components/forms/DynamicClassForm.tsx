@@ -73,6 +73,14 @@ import {
 // Its own module because it IS the «does this field subscribe, and to what» decision, and that
 // decision was wrong once in a way no test here could see. See gateSources.ts.
 import { resolveGateSources, type GateWatchPlan } from './gateSources'
+import { UnaskedAnswersNotice, WaitingField } from './WaitingField'
+import {
+  askedAnswers,
+  dependencyOf,
+  dependencyReasonFa,
+  dependencySourceKeys,
+  evaluateDependencies
+} from '@/utils/fieldDependencies'
 import { formLayoutSlots, type FormLayoutItem } from '@/utils/formLayout'
 
 // ---------------------------------------------------------------------------
@@ -406,7 +414,10 @@ function SignatureFieldWithVerdict({
   )
   const scope = scopeOfValue(value, scopeOfField(def))
   const roundEntries = signatureContext?.roundEntries
-  const fingerprint = () => coveredFingerprint(scope, answers, ownKeys, roundEntries)
+  // Without the answers nobody is asked for: the save drops them, and a fingerprint that covered
+  // one would then read as «changed after signing» (backend roadmap §84).
+  const covered = askedAnswers(answers, fields)
+  const fingerprint = () => coveredFingerprint(scope, covered, ownKeys, roundEntries)
   const key = signatureContext ? signatureKey(signatureContext.owner, def.key) : null
   const verdict = key
     ? signatureVerdict({
@@ -432,7 +443,7 @@ function SignatureFieldWithVerdict({
       scope={scopeOfField(def)}
       verdict={verdict}
       // The scope the field declares now — a fresh drawing is judged under today's definition.
-      coveredFingerprint={() => coveredFingerprint(scopeOfField(def), answers, ownKeys, roundEntries)}
+      coveredFingerprint={() => coveredFingerprint(scopeOfField(def), covered, ownKeys, roundEntries)}
     />
   )
 }
@@ -552,7 +563,17 @@ function hasAttachmentOwner(
   return !!(ctx?.logSheetLocalId || ctx?.formSubmissionLocalId)
 }
 
-export function DynamicClassForm({
+/**
+ * Mounted again when the answers that decide what is asked are other ones: `useWatch` keeps reading
+ * the names it was first given.
+ */
+export function DynamicClassForm(props: DynamicClassFormProps) {
+  const sources = useMemo(() => dependencySourceKeys(props.fields), [props.fields])
+  return <ClassFormBody key={sources.join('|')} {...props} sources={sources} />
+}
+
+function ClassFormBody({
+  sources,
   fields,
   control,
   errors,
@@ -565,7 +586,7 @@ export function DynamicClassForm({
   previousReadings,
   alarmedFields,
   layout
-}: DynamicClassFormProps) {
+}: DynamicClassFormProps & { sources: string[] }) {
   // Memoised, and that is load-bearing rather than tidy: `DynamicFormField` watches an ARRAY of
   // names built from the gate plan, and react-hook-form keys its subscription effect on that
   // array by reference. A plan rebuilt on every render would tear down and re-create one
@@ -581,6 +602,16 @@ export function DynamicClassForm({
     }
     return out
   }, [sorted, fieldPrefix])
+
+  // Only the answers something waits for, so a keystroke anywhere else does not re-render the form.
+  const sourceNames = useMemo(
+    () => sources.map(key => (fieldPrefix ? `${fieldPrefix}.${key}` : key)), [sources, fieldPrefix])
+  const sourceValues = useWatch({
+    control, name: sourceNames, disabled: readOnly || sources.length === 0
+  }) as unknown[] | undefined
+  const state = evaluateDependencies(sorted, readOnly
+    ? readOnlyValues
+    : Object.fromEntries(sources.map((key, i) => [key, sourceValues?.[i]])))
 
   if (slots.length === 0) {
     return (
@@ -598,6 +629,17 @@ export function DynamicClassForm({
           if (slot.kind === 'note') return <InstructionNote key={`note-${slot.id}`} body={slot.body} />
           const def = slot.def
           const rawValue = readOnlyValues[def.key]
+
+          if (!state.asked(def) && isFieldValueBlank(rawValue, def.dataType)) {
+            return (
+              <Box key={def.key} sx={{ py: 1.25, px: 0.5, borderBottom: '1px solid', borderColor: 'divider' }}>
+                <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.75 }}>
+                  {def.label}
+                </Typography>
+                <Typography variant="body2" color="text.secondary">پرسیده نشد</Typography>
+              </Box>
+            )
+          }
 
           if (isSignatureDataType(def.dataType) && attachmentContext) {
             return (
@@ -741,7 +783,7 @@ export function DynamicClassForm({
             >
               <Typography variant="caption" color="text.secondary" display="block" sx={{ mb: 0.75 }}>
                 {def.label}
-                {def.required ? ' *' : ''}
+                {state.required(def) ? ' *' : ''}
               </Typography>
               {def.helpText ? (
                 <Typography
@@ -796,262 +838,283 @@ export function DynamicClassForm({
     )
   }
 
+  /** One field as it stands now: `required` follows its condition, and one not asked for blocks nothing. */
+  const renderInput = (def: FieldDefinition, fieldName: string, asked: boolean) => {
+    const formField = toFormField(def, fieldName)
+    const rules = asked ? buildValidationRules(def) : {}
+    const error = getError(errors, fieldName)
+    const gate = gatePlans.get(def.key)
+
+    // Backend roadmap §64: shown, never typed — no Controller, so nothing is sent for it.
+    if (isCalculatedDataType(def.dataType)) {
+      return (
+        <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
+          <Box>
+            <CalculatedFieldPreview def={def} siblings={sorted} control={control} fieldPrefix={fieldPrefix} />
+            {/* The band too: a typed number has it in the hint under the field, this has none. */}
+            <ParameterInfo
+              readings={previousReadings}
+              fieldKey={def.key}
+              dataType={def.dataType}
+              band={readOnlyBandText(def.dataType, def.validation)}
+              alarm={alarmedFields?.[def.key]}
+            />
+          </Box>
+        </FieldHelp>
+      )
+    }
+
+    // A reference-list choice holds an object too — `{ code, label }` — and searches the
+    // device's own copy of its list, or takes a code when the list is not here.
+    if (isLookupDataType(def.dataType)) {
+      return (
+        <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
+        <Controller
+          name={fieldName}
+          control={control}
+          rules={rules}
+          render={({ field: f }) => (
+            <LookupFieldInput
+              label={def.label + (def.required ? ' *' : '')}
+              listCode={def.validation?.lookupList}
+              parentCodes={lookupParentCodes(def, sorted, answers)}
+              acceptsUnlistedCode={def.validation?.lookupAcceptsUnlistedCode === true}
+              onlineOnly={def.validation?.capture === 'ONLINE'}
+              scan={readOnly ? undefined : identityScanConfig(def)}
+              multi={isLookupMulti(def.dataType)}
+              value={f.value}
+              onChange={f.onChange}
+              error={error}
+            />
+          )}
+        />
+        </FieldHelp>
+      )
+    }
+
+    if (def.dataType === 'lines') {
+      return (
+        <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
+        <Controller
+          name={fieldName}
+          control={control}
+          rules={rules}
+          render={({ field: f }) => (
+            <LineGroupInput
+              label={def.label + (def.required ? ' *' : '')}
+              formId={formDefinitionId}
+              fieldKey={def.key}
+              validation={def.validation}
+              assetValue={answers?.[def.validation?.assetFieldKey ?? '']}
+              attachmentContext={attachmentContext}
+              readOnly={readOnly}
+              value={f.value}
+              onChange={f.onChange}
+              error={error}
+            />
+          )}
+        />
+        </FieldHelp>
+      )
+    }
+
+    if (isAssetDataType(def.dataType)) {
+      return (
+        <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
+        <Controller
+          name={fieldName}
+          control={control}
+          rules={rules}
+          render={({ field: f }) => (
+            <AssetFieldInput
+              label={def.label + (def.required ? ' *' : '')}
+              formId={formDefinitionId}
+              logSheetId={attachmentContext?.logSheetServerId}
+              fieldKey={def.key}
+              onlineOnly={def.validation?.capture !== 'OFFLINE'}
+              plantWide={searchesWholePlant(def.validation)}
+              scan={readOnly ? undefined : identityScanConfig(def)}
+              value={f.value}
+              onChange={f.onChange}
+              error={error}
+            />
+          )}
+        />
+        </FieldHelp>
+      )
+    }
+
+    // Neither media nor location goes through DynamicFormField: both hold an object
+    // rather than a scalar, and both are captured from the device rather than typed.
+    if (isLocationDataType(def.dataType)) {
+      return (
+        <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
+        <Controller
+          name={fieldName}
+          control={control}
+          rules={rules}
+          render={({ field: f }) => (
+            <LocationFieldInput
+              label={def.label}
+              required={def.required}
+              value={f.value}
+              onChange={f.onChange}
+              error={error}
+            />
+          )}
+        />
+        </FieldHelp>
+      )
+    }
+
+    if (isDateTimeDataType(def.dataType)) {
+      return (
+        <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
+        <Controller
+          name={fieldName}
+          control={control}
+          rules={rules}
+          render={({ field: f }) => (
+            <DateTimeFieldInput
+              validation={def.validation}
+              label={def.label}
+              required={def.required}
+              value={f.value}
+              onChange={f.onChange}
+              error={error}
+            />
+          )}
+        />
+        </FieldHelp>
+      )
+    }
+
+    // Before the attachment branch: a signature IS an image for storage, and that branch
+    // would hand the operator a camera for a field that wants a pen.
+    if (isSignatureDataType(def.dataType) && attachmentContext) {
+      return (
+        <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
+        <Controller
+          name={fieldName}
+          control={control}
+          rules={rules}
+          render={({ field }) => (
+            <Box aria-invalid={!!error} sx={error ? { border: 1, borderColor: 'error.main', borderRadius: 1, p: 1 } : undefined}>
+              <SignatureFieldWithVerdict
+                def={def}
+                fields={sorted}
+                control={control}
+                value={field.value}
+                readOnly={false}
+                attachmentContext={attachmentContext}
+                signatureContext={signatureContext}
+                label={def.label + (def.required ? ' *' : '')}
+                onChange={field.onChange}
+              />
+              {error && <Typography variant="caption" color="error">{error}</Typography>}
+            </Box>
+          )}
+        />
+        </FieldHelp>
+      )
+    }
+
+    const attachmentKind = attachmentKindForDataType(def.dataType)
+    if ((isSignatureDataType(def.dataType) || attachmentKind) && !hasAttachmentOwner(attachmentContext)) {
+      return (
+        <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
+        <Alert severity="info">
+          برای ثبت «{def.label}» ابتدا پیش‌نویس را ذخیره کنید.
+        </Alert>
+        </FieldHelp>
+      )
+    }
+    if (attachmentKind && hasAttachmentOwner(attachmentContext)) {
+      return (
+        <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
+        <Controller
+          name={fieldName}
+          control={control}
+          rules={rules}
+          render={({ field }) => (
+            <Box aria-invalid={!!error} sx={error ? { border: 1, borderColor: 'error.main', borderRadius: 1, p: 1 } : undefined}>
+              <AttachmentFieldInput
+                kind={attachmentKind}
+                label={def.label + (def.required ? ' *' : '')}
+                value={field.value}
+                logSheetLocalId={attachmentContext.logSheetLocalId}
+                logSheetServerId={attachmentContext.logSheetServerId}
+                formSubmissionLocalId={attachmentContext.formSubmissionLocalId}
+                formSubmissionId={attachmentContext.formSubmissionId}
+                assetId={attachmentContext.assetId}
+                fieldKey={def.key}
+                onChange={field.onChange}
+              />
+              {error && <Typography variant="caption" color="error">{error}</Typography>}
+            </Box>
+          )}
+        />
+        </FieldHelp>
+      )
+    }
+
+    return (
+      <Box key={fieldName}>
+      <DynamicFormField
+        field={formField}
+        control={control}
+        error={error}
+        rules={rules}
+        // Every type that HAS a threshold, not just numbers. Gating this on 'number'
+        // meant a select was handed no validation at all, so nothing coloured until
+        // the entry was saved and reopened through the read-only path.
+        rangeValidation={supportsSeverity(def.dataType) ? def.validation : undefined}
+        // The siblings this field's condition reads, resolved HERE because this is the
+        // component that holds the field list — and resolved case-insensitively, since the
+        // server's key uniqueness is case-folded. Undefined for every ungated field.
+        gateSources={gate?.names}
+        gateKeys={gate?.keys}
+        // Passed in rather than wrapped around: the scan icons belong inside the input so
+        // the field keeps its label and its validation. An earlier version wrapped the
+        // whole thing in a second Controller for the same name, which registered the field
+        // twice and left it with no label at all.
+        scan={readOnly ? undefined : (scanFieldConfig(def) ?? undefined)}
+      />
+      <ParameterInfo
+        readings={previousReadings}
+        fieldKey={def.key}
+        dataType={def.dataType}
+        rate={rateOfChangeSummaryFa(def.dataType, def.validation, def.unit)}
+        alarm={alarmedFields?.[def.key]}
+      />
+      </Box>
+    )
+  }
+
+  const unasked = sorted.filter(def => !state.asked(def) && !isCalculatedDataType(def.dataType))
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, py: 0.5, px: 0.5 }}>
       {slots.map(slot => {
         if (slot.kind === 'note') return <InstructionNote key={`note-${slot.id}`} body={slot.body} />
-        const def = slot.def
-        const fieldName = fieldPrefix ? `${fieldPrefix}.${def.key}` : def.key
-        const formField = toFormField(def, fieldName)
-        const rules = buildValidationRules(def)
-        const error = getError(errors, fieldName)
-        const gate = gatePlans.get(def.key)
-
-        // Backend roadmap §64: shown, never typed — no Controller, so nothing is sent for it.
-        if (isCalculatedDataType(def.dataType)) {
-          return (
-            <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
-              <Box>
-                <CalculatedFieldPreview def={def} siblings={sorted} control={control} fieldPrefix={fieldPrefix} />
-                {/* The band too: a typed number has it in the hint under the field, this has none. */}
-                <ParameterInfo
-                  readings={previousReadings}
-                  fieldKey={def.key}
-                  dataType={def.dataType}
-                  band={readOnlyBandText(def.dataType, def.validation)}
-                  alarm={alarmedFields?.[def.key]}
-                />
-              </Box>
-            </FieldHelp>
-          )
-        }
-
-        // A reference-list choice holds an object too — `{ code, label }` — and searches the
-        // device's own copy of its list, or takes a code when the list is not here.
-        if (isLookupDataType(def.dataType)) {
-          return (
-            <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
-            <Controller
-              name={fieldName}
-              control={control}
-              rules={rules}
-              render={({ field: f }) => (
-                <LookupFieldInput
-                  label={def.label + (def.required ? ' *' : '')}
-                  listCode={def.validation?.lookupList}
-                  parentCodes={lookupParentCodes(def, sorted, answers)}
-                  acceptsUnlistedCode={def.validation?.lookupAcceptsUnlistedCode === true}
-                  onlineOnly={def.validation?.capture === 'ONLINE'}
-                  scan={readOnly ? undefined : identityScanConfig(def)}
-                  multi={isLookupMulti(def.dataType)}
-                  value={f.value}
-                  onChange={f.onChange}
-                  error={error}
-                />
-              )}
-            />
-            </FieldHelp>
-          )
-        }
-
-        if (def.dataType === 'lines') {
-          return (
-            <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
-            <Controller
-              name={fieldName}
-              control={control}
-              rules={rules}
-              render={({ field: f }) => (
-                <LineGroupInput
-                  label={def.label + (def.required ? ' *' : '')}
-                  formId={formDefinitionId}
-                  fieldKey={def.key}
-                  validation={def.validation}
-                  assetValue={answers?.[def.validation?.assetFieldKey ?? '']}
-                  attachmentContext={attachmentContext}
-                  readOnly={readOnly}
-                  value={f.value}
-                  onChange={f.onChange}
-                  error={error}
-                />
-              )}
-            />
-            </FieldHelp>
-          )
-        }
-
-        if (isAssetDataType(def.dataType)) {
-          return (
-            <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
-            <Controller
-              name={fieldName}
-              control={control}
-              rules={rules}
-              render={({ field: f }) => (
-                <AssetFieldInput
-                  label={def.label + (def.required ? ' *' : '')}
-                  formId={formDefinitionId}
-                  logSheetId={attachmentContext?.logSheetServerId}
-                  fieldKey={def.key}
-                  onlineOnly={def.validation?.capture !== 'OFFLINE'}
-                  plantWide={searchesWholePlant(def.validation)}
-                  scan={readOnly ? undefined : identityScanConfig(def)}
-                  value={f.value}
-                  onChange={f.onChange}
-                  error={error}
-                />
-              )}
-            />
-            </FieldHelp>
-          )
-        }
-
-        // Neither media nor location goes through DynamicFormField: both hold an object
-        // rather than a scalar, and both are captured from the device rather than typed.
-        if (isLocationDataType(def.dataType)) {
-          return (
-            <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
-            <Controller
-              name={fieldName}
-              control={control}
-              rules={rules}
-              render={({ field: f }) => (
-                <LocationFieldInput
-                  label={def.label}
-                  required={def.required}
-                  value={f.value}
-                  onChange={f.onChange}
-                  error={error}
-                />
-              )}
-            />
-            </FieldHelp>
-          )
-        }
-
-        if (isDateTimeDataType(def.dataType)) {
-          return (
-            <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
-            <Controller
-              name={fieldName}
-              control={control}
-              rules={rules}
-              render={({ field: f }) => (
-                <DateTimeFieldInput
-                  validation={def.validation}
-                  label={def.label}
-                  required={def.required}
-                  value={f.value}
-                  onChange={f.onChange}
-                  error={error}
-                />
-              )}
-            />
-            </FieldHelp>
-          )
-        }
-
-        // Before the attachment branch: a signature IS an image for storage, and that branch
-        // would hand the operator a camera for a field that wants a pen.
-        if (isSignatureDataType(def.dataType) && attachmentContext) {
-          return (
-            <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
-            <Controller
-              name={fieldName}
-              control={control}
-              rules={rules}
-              render={({ field }) => (
-                <Box aria-invalid={!!error} sx={error ? { border: 1, borderColor: 'error.main', borderRadius: 1, p: 1 } : undefined}>
-                  <SignatureFieldWithVerdict
-                    def={def}
-                    fields={sorted}
-                    control={control}
-                    value={field.value}
-                    readOnly={false}
-                    attachmentContext={attachmentContext}
-                    signatureContext={signatureContext}
-                    label={def.label + (def.required ? ' *' : '')}
-                    onChange={field.onChange}
-                  />
-                  {error && <Typography variant="caption" color="error">{error}</Typography>}
-                </Box>
-              )}
-            />
-            </FieldHelp>
-          )
-        }
-
-        const attachmentKind = attachmentKindForDataType(def.dataType)
-        if ((isSignatureDataType(def.dataType) || attachmentKind) && !hasAttachmentOwner(attachmentContext)) {
-          return (
-            <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
-            <Alert severity="info">
-              برای ثبت «{def.label}» ابتدا پیش‌نویس را ذخیره کنید.
-            </Alert>
-            </FieldHelp>
-          )
-        }
-        if (attachmentKind && hasAttachmentOwner(attachmentContext)) {
-          return (
-            <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
-            <Controller
-              name={fieldName}
-              control={control}
-              rules={rules}
-              render={({ field }) => (
-                <Box aria-invalid={!!error} sx={error ? { border: 1, borderColor: 'error.main', borderRadius: 1, p: 1 } : undefined}>
-                  <AttachmentFieldInput
-                    kind={attachmentKind}
-                    label={def.label + (def.required ? ' *' : '')}
-                    value={field.value}
-                    logSheetLocalId={attachmentContext.logSheetLocalId}
-                    logSheetServerId={attachmentContext.logSheetServerId}
-                    formSubmissionLocalId={attachmentContext.formSubmissionLocalId}
-                    formSubmissionId={attachmentContext.formSubmissionId}
-                    assetId={attachmentContext.assetId}
-                    fieldKey={def.key}
-                    onChange={field.onChange}
-                  />
-                  {error && <Typography variant="caption" color="error">{error}</Typography>}
-                </Box>
-              )}
-            />
-            </FieldHelp>
-          )
-        }
-
+        const fieldName = fieldPrefix ? `${fieldPrefix}.${slot.def.key}` : slot.def.key
+        const asked = state.asked(slot.def)
+        const required = state.required(slot.def)
+        const def = required === slot.def.required ? slot.def : { ...slot.def, required }
+        if (dependencyOf(def)?.effect !== 'ENABLE') return asked ? renderInput(def, fieldName, true) : null
         return (
-          <Box key={fieldName}>
-          <DynamicFormField
-            field={formField}
-            control={control}
-            error={error}
-            rules={rules}
-            // Every type that HAS a threshold, not just numbers. Gating this on 'number'
-            // meant a select was handed no validation at all, so nothing coloured until
-            // the entry was saved and reopened through the read-only path.
-            rangeValidation={supportsSeverity(def.dataType) ? def.validation : undefined}
-            // The siblings this field's condition reads, resolved HERE because this is the
-            // component that holds the field list — and resolved case-insensitively, since the
-            // server's key uniqueness is case-folded. Undefined for every ungated field.
-            gateSources={gate?.names}
-            gateKeys={gate?.keys}
-            // Passed in rather than wrapped around: the scan icons belong inside the input so
-            // the field keeps its label and its validation. An earlier version wrapped the
-            // whole thing in a second Controller for the same name, which registered the field
-            // twice and left it with no label at all.
-            scan={readOnly ? undefined : (scanFieldConfig(def) ?? undefined)}
-          />
-          <ParameterInfo
-            readings={previousReadings}
-            fieldKey={def.key}
-            dataType={def.dataType}
-            rate={rateOfChangeSummaryFa(def.dataType, def.validation, def.unit)}
-            alarm={alarmedFields?.[def.key]}
-          />
-          </Box>
+          <WaitingField key={fieldName} open={asked} reason={dependencyReasonFa(def, sorted)}>
+            {renderInput(def, fieldName, asked)}
+          </WaitingField>
         )
       })}
+      {unasked.length > 0 && (
+        <UnaskedAnswersNotice
+          key={unasked.map(def => def.key).join('|')}
+          fields={unasked}
+          control={control}
+          fieldPrefix={fieldPrefix}
+        />
+      )}
     </Box>
   )
 }

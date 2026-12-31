@@ -2,6 +2,7 @@ import { attachmentIdsOf, attachmentKindForDataType } from '@/services/storage/a
 import type { LogSheet } from '@/types'
 import type { FieldDefinition } from '@/types/sync'
 import { sheetFieldDefinitions } from '@/utils/sheetFieldDefinitions'
+import { askedFields } from '@/utils/fieldDependencies'
 import { entryLimitError } from '@/utils/fieldValidation'
 import { isLookupDataType, lookupChoices } from '@/utils/lookupValue'
 import { isAssetBlank, isAssetDataType } from '@/utils/assetValue'
@@ -161,9 +162,10 @@ export function findSubmitBlockingIssues(
     // and may well accept it. Blocking here would strand the operator over our missing data.
     if (defs.length === 0) continue
 
-    for (const def of defs) {
+    // A field nobody was asked for blocks nothing (backend roadmap §84); the server drops its answer.
+    for (const def of askedFields(defs.filter(d => !d.deleted), entry.formData)) {
       // A calculated field is the server's to compute (backend roadmap §64): never blocking here.
-      if (def.deleted || def.dataType === 'calculated') continue
+      if (def.dataType === 'calculated') continue
       const value = entry.formData?.[def.key]
       if (def.required && isFieldValueBlank(value, def.dataType)) {
         issues.push({

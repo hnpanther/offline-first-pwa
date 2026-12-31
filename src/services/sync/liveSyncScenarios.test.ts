@@ -18,6 +18,8 @@ import { getAllFormDefinitions } from '@/services/storage/formDefinitions'
 import { pullInbox } from '@/services/sync/pullInbox'
 import { pullOwnFormHistory } from '@/services/sync/formHistorySync'
 import { syncManager } from '@/services/sync'
+import { fetchRecordActions, formActionsPath, roundActionsPath, roundAssetActionsPath } from '@/services/api/recordActions'
+import { pressOnce } from '@/utils/recordActions'
 import { peopleWithUnsentWork, unsentAtSignOut } from '@/services/sync/unsentByOwner'
 import { createNfcFaultReport } from '@/services/storage/nfcFaultReports'
 import { applyOperatorEntrySave } from '@/utils/entryTimestamps'
@@ -183,8 +185,10 @@ async function panel(username: string) {
       const path = `/log-sheets/${id}/entries/${entry}/readings`
       const page = await ask(path)
       const seenUpdatedAt = /name="seenUpdatedAt" value="(\d+)"/.exec(page)![1]
-      const sourceId = new RegExp(`data-kind="${choice.kind}" data-source="(\\d+)"`).exec(page)?.[1] ?? ''
-      await ask(path, { sourceId, seenUpdatedAt, reason: 'دلیل زنده', _csrf: token(page), ...choice })
+      const button = page.split('<button').find(tag => tag.includes(`/readings/${choice.kind.toLowerCase()}"`) && tag.includes('data-source'))
+      const sourceId = /data-source="(\d+)"/.exec(button ?? '')?.[1] ?? ''
+      const { kind, ...rest } = choice
+      await ask(`${path}/${kind.toLowerCase()}`, { sourceId, seenUpdatedAt, reason: 'دلیل زنده', _csrf: token(page), ...rest })
     }
   }
 }
@@ -612,6 +616,100 @@ describe.skipIf(!API || !LIVE_DB)('a tablet and a running server', () => {
       await finishForm(draft.localId, draft.formData)
       await syncManager.sync()
       expect(formRow(draft.localId)).toBe('1 SUBMITTED پیش از بازیابی')
+    })
+  })
+
+  describe('a field that waits for another answer', () => {
+    /** The note and the photograph of an asset are asked for only while its temperature is above 80. */
+    const roundThatWaits = () => {
+      const id = newRound('op1')
+      sql(`UPDATE log_sheets SET field_definitions_snapshot = (SELECT jsonb_agg(CASE WHEN f->>'key' IN ('note', 'photo')
+             THEN f || '{"validation":{"dependsOn":{"v":1,"effect":"SHOW","match":"ALL","when":[{"field":"temp","op":"gt","value":80}]}}}'::jsonb
+             ELSE f END) FROM jsonb_array_elements(field_definitions_snapshot) f) WHERE id = ${id}`)
+      return id
+    }
+    const answers = (id: string) => sql(`SELECT coalesce(form_data->>'temp', '-') || ' ' || coalesce(form_data->>'note', '-') || ' '
+      || coalesce(jsonb_array_length(form_data->'photo'->'ids')::text, '-') FROM log_sheet_entries WHERE log_sheet_id = ${id} ORDER BY asset_id LIMIT 1`)
+
+    it('keeps the answer and its photograph while it is asked, whichever arrives first', async () => {
+      const id = roundThatWaits()
+      await pull()
+      breakLink('offline')
+      await photograph(id, 0, me); await read(id, 0, { temp: 85, note: 'داغ است' })
+      // The photograph is stored first; the temperature that opens its field comes with the finish.
+      breakLink('offline', /progress|batch/, 2); await syncManager.sync()
+      mendLink(); await complete(id, me); await syncManager.sync(); await syncManager.sync()
+      expect(answers(id)).toBe('85 داغ است 1')
+      expect(await unsentAtSignOut(me)).toBeNull()
+    })
+
+    it('drops an answer nobody was asked for, refuses nothing and leaves nothing waiting', async () => {
+      const id = roundThatWaits()
+      await pull(); await photograph(id, 0, me); await read(id, 0, { temp: 85, note: 'داغ است' }); await syncManager.sync()
+      expect(answers(id)).toBe('85 داغ است 1')
+      // Corrected without a link; what the page would have dropped is sent all the same.
+      breakLink('offline'); await read(id, 0, { temp: 40 }); await complete(id, me); await syncManager.sync()
+      breakLink('lost-answer', /batch/, 1); await syncManager.sync()
+      mendLink(); await syncManager.sync(); await syncManager.sync()
+      expect(onServer(id)).toEqual({ status: 'SUBMITTED', temps: '40,-,-' })
+      expect(answers(id)).toBe('40 - -')
+      expect(voids(id)).toBe('0')
+      expect(await unsentAtSignOut(me)).toBeNull()
+    })
+  })
+
+  describe('a button to another system', () => {
+    // The other system is unreachable on purpose: a press is over when this server holds the request.
+    const button = (subject: string, more = '') => sql(`WITH t AS (INSERT INTO outbound_targets (name, url, signing_secret, created_at, updated_at)
+        VALUES ('انبار ' || md5(random()::text), 'http://127.0.0.1:9/none', md5(random()::text), 1, 1) RETURNING id)
+      INSERT INTO outbound_actions (label, subject, target_id, form_definition_id, one_open, on_tablet, created_at, updated_at${more && ', all_roles'})
+        SELECT 'درخواست', '${subject}', t.id, ${subject === 'FORM_SUBMISSION' ? "(SELECT id FROM form_definitions WHERE code = 'F1')" : 'NULL'}, false, true, 1, 1${more} FROM t RETURNING id`)
+    const made = (action: string) => sql(`SELECT count(*) FROM outbound_requests WHERE action_id = ${action}`)
+    const offered = async (path: string) => (await fetchRecordActions(path)).buttons.map(b => String(b.id))
+
+    it('is one request whatever answer is lost, and none while there is no link', async () => {
+      const id = newRound('op1')
+      const action = button('LOG_SHEET')
+      const path = roundActionsPath(id)
+      await pull(); await read(id, 0, { temp: 30 })
+      expect(await offered(path)).not.toContain(action)
+      await complete(id, me); await syncManager.sync()
+      expect(await offered(path)).toContain(action)
+
+      breakLink('offline')
+      await expect(pressOnce(path, action, {})).rejects.toThrow()
+      mendLink(); await syncManager.sync()
+      expect(made(action)).toBe('0')
+
+      breakLink('lost-answer', new RegExp(`actions/${action}$`), 1)
+      await expect(pressOnce(path, action, {})).rejects.toThrow()
+      expect(made(action)).toBe('1')
+      mendLink()
+      expect((await pressOnce(path, action, {})).alreadyMade).toBe(true)
+      expect(made(action)).toBe('1')
+      expect((await pressOnce(path, action, {})).alreadyMade).toBe(false)
+      expect(made(action)).toBe('2')
+    })
+
+    it('stands on one asset and on a form, and only for whoever it was made for', async () => {
+      const id = newRound('op1')
+      const onAsset = button('LOG_SHEET_ASSET')
+      const onForm = button('FORM_SUBMISSION')
+      const forSupervisors = button('FORM_SUBMISSION', ', false')
+      sql(`INSERT INTO outbound_action_roles SELECT ${forSupervisors}, id FROM roles WHERE code = 'SUPERVISOR'`)
+      await pull(); await read(id, 0, { temp: 30 }); await complete(id, me)
+      const form = await newForm('دکمه‌دار'); await finishForm(form.localId, { note: 'دکمه‌دار' })
+      await syncManager.sync()
+
+      const assets = assetsOf(await round(id))
+      expect(await offered(roundAssetActionsPath(id, assets[0]))).toContain(onAsset)
+      expect(await offered(roundAssetActionsPath(id, assets[1]))).toEqual([])
+      const filing = formActionsPath(sql(`SELECT id FROM form_submissions WHERE local_id = '${form.localId}'`))
+      const seen = await offered(filing)
+      expect(seen).toContain(onForm)
+      expect(seen).not.toContain(forSupervisors)
+      await expect(pressOnce(filing, forSupervisors, {})).rejects.toThrow()
+      expect(made(forSupervisors)).toBe('0')
     })
   })
 

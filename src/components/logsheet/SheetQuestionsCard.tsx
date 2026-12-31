@@ -16,6 +16,7 @@ import SaveIcon from '@mui/icons-material/Save'
 import CheckCircleOutlineIcon from '@mui/icons-material/CheckCircleOutline'
 import ErrorOutlineIcon from '@mui/icons-material/ErrorOutline'
 import HelpOutlineIcon from '@mui/icons-material/HelpOutline'
+import { dependencyOf } from '@/utils/fieldDependencies'
 import { DynamicClassForm, type SignatureContext } from '@/components/forms/DynamicClassForm'
 import { formatJalaliDateTime } from '@/utils/formatDate'
 import type { FieldDefinition } from '@/types/sync'
@@ -113,8 +114,9 @@ export function SheetQuestionsCard({
   useEffect(() => {
     const recovered = readOnly ? undefined : draftCache?.read('round-questions')
     reset(recovered ?? values, { keepDefaultValues: !!recovered })
+    // `savedAt` too: a save that only dropped an answer nobody is asked for leaves `values` as it was.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [JSON.stringify(values), draftCache, readOnly])
+  }, [JSON.stringify(values), savedAt, draftCache, readOnly])
 
   // The back button asks before leaving answers that the button below has not saved.
   useUnsavedChangesGuard(!readOnly && isDirty)
@@ -131,7 +133,7 @@ export function SheetQuestionsCard({
 
   // Only to word the hint. The refusal itself is react-hook-form's, from the rules
   // `DynamicClassForm` already builds out of `required` — not a second check that could disagree.
-  const hasRequired = questions.some(q => q.required)
+  const hasRequired = questions.some(q => q.required || dependencyOf(q)?.effect === 'REQUIRE')
 
   return (
     <Card variant="outlined" sx={{ mb: 2 }} data-testid="sheet-questions">

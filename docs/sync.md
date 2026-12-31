@@ -202,6 +202,17 @@ writes them today — the web panel's form does not post them — but the server
 sanitiser allows them and `AssetFieldResolver` reads them, so a value arriving by any other
 route must not produce one form on the web and another on the tablet.
 
+### A field may wait for another answer (backend roadmap §84, 2026-12-31)
+
+`validation.dependsOn` arrives inside the frozen definition of the round or the form, so it needs no store and no pull of its own.
+`fieldDependencies.ts` decides which fields are asked. What is not asked is left out of the saved answers, so neither the progress
+report nor the final submission carries it, and the server removes it again if an older build sends it. A photograph already taken
+for such a field is removed with its answer.
+
+**The client must say it knows.** `X-Client-Features` carries `conditional-v1`. A server answers a build without it with
+`CLIENT_UPGRADE_REQUIRED` before the work starts; what that build had already started is still accepted. Update every tablet
+before the first such field is used.
+
 ## The round's own questions
 
 A round can carry questions of its own — «آیا همه لوله‌ها بازدید شد؟», asked once per sheet
