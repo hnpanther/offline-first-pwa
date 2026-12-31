@@ -399,6 +399,13 @@ export type LogSheetAssignmentType = 'SELF_CLAIMED' | 'SUPERVISOR_ASSIGNED'
  */
 export type AssetScanMode = 'NFC' | 'QR' | 'NFC_OR_QR' | 'NONE'
 
+/** Why an asset of the round is empty again: a supervisor rejected its reading, when and why. */
+export interface ReadingRejection {
+  at?: number | null
+  byName?: string | null
+  reason?: string | null
+}
+
 export interface LogSheetEntryData {
   assetId: string
   assetName: string
@@ -459,6 +466,11 @@ export interface LogSheetEntryData {
    * filled it yet.
    */
   filledByName?: string
+  /**
+   * The rejection the server holds for this asset, shown while nothing is recorded here so the
+   * operator knows what to look at. Server-authoritative display. Not sent on submit.
+   */
+  rejection?: ReadingRejection
   /**
    * Previous accepted reading per parameter, as the server formatted it.
    * Server-authoritative display. Not sent on submit. A future asset catalogue

@@ -254,7 +254,8 @@ export function mapServerEntryToLocal(
     previousReadings: entry.previousReadings ?? undefined,
     // Same rule as previousReadings: the server's latest picture of the asset, taken whoever's
     // answers win, and never part of the upload.
-    assetCard: entry.assetCard ?? undefined
+    assetCard: entry.assetCard ?? undefined,
+    rejection: entry.rejection ?? undefined
   }
 }
 

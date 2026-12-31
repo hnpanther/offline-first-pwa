@@ -1774,6 +1774,23 @@ from the server, so a marker still standing describes an opinion that no longer 
 are also cleared outright when the server accepts the work. Both, not one — the reopen-and-continue
 path turns a delivered row back into a draft, which re-arms the gate for anything left behind.
 
+#### A supervisor's decision about a reading (backend V87)
+
+On a finished round a supervisor may choose another recorded reading, correct one or reject it, and then open the
+round again for anybody (backend `docs/log-sheets.md` §6, *A supervisor decides which reading of one asset stands*). Nothing
+here merges it specially: the round comes back as server work, no entry carries `locallyEditedAt`, and the server's entry
+wins with its real author.
+
+- **A rejected asset arrives empty with `rejection {at, byName, reason}`.** The asset's card shows «ثبت قبلی رد شد» and its
+  dialog the reason (`RejectedReadingNote`), offline too. `rejectedReading` hides it as soon as anything is recorded here; the
+  next bundle drops it. An older server sends none and nothing is shown. It is never sent back.
+- **An old copy on this tablet does not undo the decision.** An operator whose own unsent copy is still marked as local
+  work sends it, and the server ignores an entry equal to a reading that was set aside and not newer than it. The next pull
+  brings the reading that stands. A new reading of the same equipment stands, even with the same numbers.
+
+`readingDecisionReachesTablet.test.ts`, and against a running server «continued after a supervisor chose one reading and
+rejected another shows what they decided» in `liveSyncScenarios.test.ts`.
+
 #### The asset card is the server's, whoever wins the answers (backend V57–V58)
 
 Each bundle entry carries an `assetCard`: criticality, operational status, live alarms, live

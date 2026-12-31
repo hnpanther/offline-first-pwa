@@ -166,6 +166,29 @@ const finishForm = async (localId: string, data: Record<string, unknown>) => {
 const formRow = (localId: string) =>
   sql(`SELECT count(*) || ' ' || coalesce(max(status), '-') || ' ' || coalesce(max(form_data->>'note'), '-') FROM form_submissions WHERE local_id = '${localId}'`)
 
+/** The supervisor's browser: signed in with a form and a cookie, as the panel is. */
+async function panel(username: string) {
+  let cookie = ''
+  const ask = async (path: string, fields?: Record<string, string>): Promise<string> => {
+    const body = fields && new URLSearchParams(fields)
+    const answer = await realFetch(API + path, { method: body ? 'POST' : 'GET', body, headers: { cookie }, redirect: 'manual' })
+    for (const set of answer.headers.getSetCookie()) if (set.startsWith('JSESSIONID')) cookie = set.split(';')[0]
+    return answer.text()
+  }
+  const token = (page: string) => /name="_csrf"[^>]*value="([^"]+)"/.exec(page)![1]
+  await ask('/login', { username, password: LIVE_PASSWORD, _csrf: token(await ask('/login')) })
+  return {
+    decide: async (id: string, asset: number, choice: Record<string, string>) => {
+      const entry = sql(`SELECT id FROM log_sheet_entries WHERE log_sheet_id = ${id} ORDER BY asset_id OFFSET ${asset} LIMIT 1`)
+      const path = `/log-sheets/${id}/entries/${entry}/readings`
+      const page = await ask(path)
+      const seenUpdatedAt = /name="seenUpdatedAt" value="(\d+)"/.exec(page)![1]
+      const sourceId = new RegExp(`data-kind="${choice.kind}" data-source="(\\d+)"`).exec(page)?.[1] ?? ''
+      await ask(path, { sourceId, seenUpdatedAt, reason: 'دلیل زنده', _csrf: token(page), ...choice })
+    }
+  }
+}
+
 describe.skipIf(!API || !LIVE_DB)('a tablet and a running server', () => {
   beforeAll(async () => {
     vi.stubGlobal('navigator', { onLine: true, userAgent: 'live' })
@@ -269,6 +292,45 @@ describe.skipIf(!API || !LIVE_DB)('a tablet and a running server', () => {
       const held = (await db.logSheets.toArray()).concat((await db.logSheetUserArchives.toArray()).map(a => a.sheet))
       expect(JSON.stringify(held)).toContain('66')
     })
+
+    it('continued after a supervisor chose one reading and rejected another shows what they decided', async () => {
+      const user = (name: string) => `(SELECT id FROM users WHERE username = '${name}')`
+      const id = newRound('op1')
+      // op1 walks it without a link; meanwhile it is given to op2, who finishes it.
+      await pull(); await read(id, 0, { temp: 85 }); await complete(id, me)
+      const first = await putAway()
+      sql(`UPDATE log_sheets SET assignee_user_id = ${user('op2')}, updated_at = updated_at + 5 WHERE id = ${id}`)
+      const op2 = await signIn('op2')
+      await pull()
+      await read(id, 0, { temp: 31 }); await read(id, 1, { temp: 32 }); await read(id, 2, { temp: 33 })
+      await complete(id, op2); await syncManager.sync(); await pull()
+      expect(onServer(id)).toEqual({ status: 'SUBMITTED', temps: '31,32,33' })
+      const second = await putAway()
+      await pickUp(first, 'op1'); await syncManager.sync()
+      expect(voids(id)).toBe('1')
+
+      const supervisor = await panel('sup1')
+      await supervisor.decide(id, 0, { kind: 'TAKE' })
+      await supervisor.decide(id, 1, { kind: 'REJECT' })
+      expect(onServer(id)).toEqual({ status: 'SUBMITTED', temps: '85,-,33' })
+
+      // Opened again for op2, whose tablet still holds 31 and 32 as its own delivered work.
+      const reopen = (assignee: string) => sql(`UPDATE log_sheets SET status = 'IN_PROGRESS', assignee_user_id = ${user(assignee)},
+        completed_at = NULL, submitted_at = NULL, completed_by_user_id = NULL, updated_at = updated_at + 5 WHERE id = ${id}`)
+      reopen('op2')
+      await putAway(); await pickUp(second, 'op2'); await pull()
+      expect([await readings(id, 0), await readings(id, 1), await readings(id, 2)].map(r => r.temp ?? null)).toEqual([85, null, 33])
+      const sheet = await round(id)
+      expect(sheet.entries.find(e => e.assetId === assetsOf(sheet)[1])!.rejection).toMatchObject({ reason: 'دلیل زنده' })
+      await read(id, 1, { temp: 50 }); await complete(id, op2); await syncManager.sync()
+      expect(onServer(id)).toEqual({ status: 'SUBMITTED', temps: '85,50,33' })
+      expect(await unsentAtSignOut(op2)).toBeNull()
+
+      // And for op1, on a tablet that never saw any of it.
+      reopen('op1')
+      await putAway(); await signIn('op1'); await pull()
+      expect([await readings(id, 0), await readings(id, 1), await readings(id, 2)].map(r => r.temp)).toEqual([85, 50, 33])
+    }, 30_000)
 
     it('past its deadline is kept by the server, not lost', async () => {
       const id = newRound('op1', 1_500)

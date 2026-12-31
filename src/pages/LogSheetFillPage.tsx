@@ -108,6 +108,8 @@ import { evaluateEntryCompletion } from '@/utils/entryCompletion'
 import { fillGapsFromAssets } from '@/utils/roundEntryGaps'
 import { applyOperatorEntrySave } from '@/utils/entryTimestamps'
 import { formatJalaliDateTime } from '@/utils/formatDate'
+import { RejectedReadingNote } from '@/components/logsheet/RejectedReadingNote'
+import { rejectedReading } from '@/utils/readingRejection'
 import { EntryTimestampsMeta } from '@/components/logsheet/EntryTimestampsMeta'
 import { getFieldsForClass } from '@/services/storage/fieldDefinitions'
 import type { FieldDefinition } from '@/types/sync'
@@ -363,6 +365,7 @@ function AssetFillDialog({
           </DialogTitle>
 
           <DialogContent sx={{ pt: 2.5, px: 2, pb: 2, overflow: 'auto' }}>
+            <RejectedReadingNote entry={entry} />
             <Box
               component="form"
               onSubmit={e => {
@@ -2012,6 +2015,15 @@ export function LogSheetFillPage() {
                       )}
                       {/* An open alarm on the asset, before the row is opened. */}
                       <AssetAlarmChip card={entry.assetCard} />
+                      {rejectedReading(entry) && (
+                        <Chip
+                          label="ثبت قبلی رد شد"
+                          size="small"
+                          color="error"
+                          variant="outlined"
+                          sx={{ fontSize: '0.65rem', height: 18 }}
+                        />
+                      )}
                       {entry.filledByName && (
                         /* At a glance, before opening anything: which rows are somebody
                            else's work. Without it the operator has to open every asset to

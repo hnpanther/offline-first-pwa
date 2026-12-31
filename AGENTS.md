@@ -2024,3 +2024,8 @@ one row, settle its marks in the archive too (S-54). After any change here, look
 
 After a restored backup the server gives the same ids to other records. Compare a filing by its `serverId` **and** its `localId` (`isSameFiling`), and never delete local work because the server does not
 know an id.
+
+### An empty asset may have been read (2026-12-31)
+
+`entry.rejection` says a supervisor rejected its reading (backend V87). It is the server's, like `assetCard`: thread it through `mapServerEntryToLocal` from the server's entry only, never keep the
+local one, never send it. Show it through `rejectedReading`, which is null once something is recorded here.

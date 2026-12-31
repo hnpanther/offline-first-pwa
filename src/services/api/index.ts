@@ -26,6 +26,7 @@ import type {
   LogSheetServerStatus,
   LogSheetAssignmentType,
   OperationalUnit,
+  ReadingRejection,
   RoundExcuse
 } from '@/types'
 import type { AssetFieldOverrideSnapshot, FieldDefinition, IssuedEntrySchema } from '@/types/sync'
@@ -223,6 +224,8 @@ export interface ServerLogSheetEntry {
    * nobody — this is the value the fill screen can actually show.
    */
   filledByName?: string | null
+  /** Set while the asset is empty because a supervisor rejected its reading (backend V87). Never sent back. */
+  rejection?: ReadingRejection | null
   /**
    * Previous accepted reading of each simple parameter, formatted on the server
    * (`value · jalali time`). Display only: a submit must not send it back.

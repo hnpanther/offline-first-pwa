@@ -1112,6 +1112,10 @@ that state, because the `synced` stamp only exists after the server committed th
 > the sheet `EXPIRED` rather than restoring `SUBMITTED` — a completed round becomes a missed one
 > in the compliance report. Reopen only when the correction will actually be made.
 
+**A reading the supervisor chose, corrected or rejected (backend V87)** comes with the reopened round: every asset shows the reading
+that stands and who took it, and an asset whose reading was rejected is empty, says «ثبت قبلی رد شد» and gives the reason.
+See [docs/sync.md](docs/sync.md).
+
 **A round the supervisor has approved cannot be reopened until they withdraw the approval.** The
 server gained an `APPROVED` status — a sign-off laid on top of `SUBMITTED` — and `reopen`, `void`
 and `extend` all refuse it, so the history always records who took the sign-off back. On this
