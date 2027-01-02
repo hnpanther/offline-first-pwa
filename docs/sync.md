@@ -1261,6 +1261,8 @@ two cannot disagree.
 | Settings, «کارهای ارسال‌نشدهٔ این تبلت» | Owner, kind and count, for a person with plant-wide access |
 | The report to the panel, the wipe report, the age ceiling, the purge | **The whole device**, as before |
 
+The count reads each table in one piece and keeps no remembered number: another tab may have written since (issue S-60).
+
 Work with no recorded owner counts as the present person's, and when the person's id is not known yet the dialog speaks about the device: a warning too many is better
 than work forgotten.
 
@@ -2222,7 +2224,35 @@ LIVE_API=http://127.0.0.1:8081 LIVE_DB=<container> LIVE_DB_USER=<user and databa
 npx vitest run src/services/sync/liveSyncScenarios.test.ts
 ```
 
-It has 34 cases (2027-01-02). It passed on a new database, and again after a real `pg_dump`, two more rounds, a restore and a restart.
+It has 35 cases (2027-01-02) and takes about two minutes. One of them takes a real `pg_dump`, delivers more work, restores the dump, twice, and expects everything back
+once. It drops and creates the database named by `LIVE_DB_USER` in that container: never point it at one that matters.
+
+<a id="restored-server"></a>
+## The server came back from a backup (issue S-61, backend V91)
+
+Every inbox and bundle names the life of the database (`databaseLife`). The tablet keeps the last one it saw for each site (`syncMeta`, `server-life:…`). When it is another
+one, `restoredServer.ts` queues again what this tablet delivered and still has, **in one transaction and before the new inbox is merged**:
+
+| Here | Sent again as |
+|---|---|
+| A delivered completion, or one the server kept for a supervisor | The same completion under the same `clientActionId`, marked `redelivery`. A server that has it answers `DUPLICATE` |
+| The readings and answers of an open round | This device's edits. Where the server holds the same or a newer reading, the server's stays (`restoredMarker`) |
+| Another person's delivered round in the archive | The same, when that person signs in here |
+| Photographs, voices and videos whose bytes are still here | The same id; the server stores it once |
+| Tag reports | Again, under their own id |
+| Reference lists | Read again from the start |
+
+Form filings have their own answer to a restore, [below](#concurrent-edits-and-incremental-form-history-v36v37): the author decides.
+
+**What does not come back by itself:**
+
+- Work already removed from the tablet. The delivered-work window (24 hours at first) must be at least the time between two backups.
+- A file whose bytes were dropped after delivery.
+- A round made after the backup. The server does not know it, so its work stays here as «ارسال‌نشده».
+- A round the restored server shows as given to somebody else, or finished on the panel. It stays here as it was.
+- «نتوانستم انجام دهم» for a round: it has to be said again.
+- A reading another person took and this tablet only held is recorded under whoever delivers it.
+- Everything, if the tablet never had contact with a server of V91 before the restore: there is nothing to compare with.
 
 ## Conflict rules
 
@@ -2511,6 +2541,9 @@ omitted, so an older snapshot still matches.
 The PWA advertises `X-Entry-Schema: 1` when requesting rounds. A filtered bundle carries final definitions including per-asset limits and stable binding ids. A missing mapping rejects the bundle before IndexedDB is updated. The server reports an unissued answer as `VALIDATION_ERROR` with its key. The operator can reopen the draft, review the indicated fields and save the corrected entry before retrying.
 
 ### Delivery races and server compatibility
+
+A round this version of the app cannot show arrives with `upgradeRequired` and no content (issue R-81). It stays in the list as the person's, with «این لاگ‌شیت با نسخهٔ فعلی برنامه
+باز نمی‌شود». A copy already held stays usable and is delivered as usual; no empty round is created.
 
 The retention pass rechecks the current parent, current settings and linked uploads or deletes in one IndexedDB transaction. An unacknowledged file pins the parent. Failed form finals stay recoverable under the legacy and configured policies. Network errors, HTTP 401, 408, 425, 429 and server errors keep the final retryable with the original action ID.
 

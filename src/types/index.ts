@@ -762,6 +762,14 @@ export interface LocalAttachment {
 }
 
 export interface LogSheet {
+  /** The completion the server took, by its key; absent on a row that mirrors somebody else's. */
+  deliveredActionId?: string
+  /** Set while that completion is being sent again to a restored server (`restoredServer.ts`). */
+  redeliveryOf?: string
+  /** The edit marker given to delivered readings after a restore; an operator's own save is higher. */
+  restoredMarker?: number
+  /** `sheet_form_updated_at` of the server's answers this row shows. */
+  sheetFormServerAt?: number
   deliveryRetry?: { actionId?: string; attempts: number; after: number }
   id: string
   localId: string

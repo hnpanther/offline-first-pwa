@@ -2394,7 +2394,8 @@ follow-up work with a recovery path or a narrower trigger. **P3** records deferr
 reassessment trigger. A single record can race with a refresh, expose a secret or trigger a duplicate.
 The queue cap reduces volume-related risk. The clean install removes the immediate mixed-version case.
 
-**Fixed on 2027-01-02:** R-73 to R-78 and S-55 to S-59 (backend V90). Each entry says how. R-79 to R-84, S-60 and the new S-61 are open.
+**Fixed on 2027-01-02:** R-73 to R-78 and S-55 to S-59 (backend V90); R-79 to R-84, S-60 and S-61 (backend V91), and S-62, found in the check after them. Each entry says how.
+Nothing of this review is open.
 
 | Priority | Original | ID | Finding | Reason for this priority |
 |---|---:|---|---|---|
@@ -2403,20 +2404,21 @@ The queue cap reduces volume-related risk. The clean install removes the immedia
 | P1 | 2 | [R-74](../../backend-offline-first/docs/issue.md#r-74) | A queued request can reach a different destination with retained credentials | Before enabling outbound delivery. One queued request can expose data. |
 | P1 | 3 | [S-56](#s-56) | A lost response followed by a restart can duplicate a work order | Before enabling tablet buttons. A restart lost the request ID in simulation. |
 | P1 | 8 | [R-75](../../backend-offline-first/docs/issue.md#r-75) | Resending a disabled button can skip its role restriction | Before enabling panel resends. Disabling a button can broaden access. |
-| P1 | new | [S-61](#s-61) | A restored server empties the delivered rounds a tablet still shows | Found 2027-01-02. Before a recovery drill. |
+| P1 | new | [S-61](#s-61) | A restored server empties the delivered rounds a tablet still shows | Fixed 2027-01-02. |
+| P3 | new | [S-62](#s-62) | The clean-up of old files could drop the bytes of one just queued again | Found and fixed 2027-01-02. |
 | P2 | 6 | [S-57](#s-57) | A draft can be queued while the sign-out warning says it is delivered | Reproduced. The next sync can recover it if the tablet retains it. |
 | P2 | 7 | [S-58](#s-58) | A hidden capture can remain pending indefinitely | Reproduced. Media size and retention drive the cost even with few forms. |
 | P2 | 10 | [R-76](../../backend-offline-first/docs/issue.md#r-76) | Restoring or rejecting a reading can hide an outdated request | Affects the warning shown during review. |
 | P2 | 11 | [R-77](../../backend-offline-first/docs/issue.md#r-77) | An old request can use new response rules | Requires an edit during a delay or before a resend. |
 | P2 | 9 | [R-78](../../backend-offline-first/docs/issue.md#r-78) | Service DEBUG logs can include confidential header values | Service logging defaults to INFO. Fix before diagnostic logging with live secrets. |
-| P2 | 12 | [R-79](../../backend-offline-first/docs/issue.md#r-79) | Restoring the same backup twice can reuse IDs | Two recoveries are uncommon. Test before the recovery drill. |
+| P2 | 12 | [R-79](../../backend-offline-first/docs/issue.md#r-79) | Restoring the same backup twice can reuse IDs | Fixed 2027-01-02 (V91). |
 | P2 | 13 | [S-59](#s-59) | A clock rollback can hide an unsent edit on another asset | Requires an earlier late receipt and non-monotonic edit times. |
-| P2 | API | [R-80](../../backend-offline-first/docs/issue.md#r-80) | Completion windows can miss subsequent approvals or corrections | Contract limitation. Prioritize before relying on an incremental consumer. |
-| P3 | 4 | [R-81](../../backend-offline-first/docs/issue.md#r-81) | Inbox compatibility checks differ from claim and bundle | Deferred for a clean rollout. Revisit before mixed client versions. |
-| P3 | 14 | [R-82](../../backend-offline-first/docs/issue.md#r-82) | Unchanged bundles still cost server work | Deferred pending fleet measurements. The per-device queue is small. |
-| P3 | 15 | [R-83](../../backend-offline-first/docs/issue.md#r-83) | Record actions load their entire request history | Deferred until histories grow. The queue limit does not bound historical rows. |
-| P3 | 16 | [S-60](#s-60) | Counting unsent work scans local stores | Deferred. The measured median stayed below 4 ms for 20 small completed records. |
-| P3 | 17 | [R-84](../../backend-offline-first/docs/issue.md#r-84) | A batch lease can expire before its last delivery | Deferred for one worker process. Revisit before adding workers. |
+| P2 | API | [R-80](../../backend-offline-first/docs/issue.md#r-80) | Completion windows can miss subsequent approvals or corrections | Fixed 2027-01-02 (V91). |
+| P3 | 4 | [R-81](../../backend-offline-first/docs/issue.md#r-81) | Inbox compatibility checks differ from claim and bundle | Fixed 2027-01-02. |
+| P3 | 14 | [R-82](../../backend-offline-first/docs/issue.md#r-82) | Unchanged bundles still cost server work | Measured and closed 2027-01-02. |
+| P3 | 15 | [R-83](../../backend-offline-first/docs/issue.md#r-83) | Record actions load their entire request history | Fixed 2027-01-02. |
+| P3 | 16 | [S-60](#s-60) | Counting unsent work scans local stores | Fixed 2027-01-02. |
+| P3 | 17 | [R-84](../../backend-offline-first/docs/issue.md#r-84) | A batch lease can expire before its last delivery | Fixed 2027-01-02. |
 
 **Installation checks carried forward.** Verify APK trust policy on the newly installed tablets
 ([S-26](#s-26)). The Android build trusts both system and plant CAs. Check the effective deployment
@@ -2570,25 +2572,39 @@ Verify warnings until delivery and verify each receipt covers only the edits act
 
 **A restored server empties the delivered rounds a tablet still shows.**
 
-*P1 before a recovery drill · Open · found 2027-01-02 while answering what a restore does*
+*P1 before a recovery drill · Fixed 2027-01-02 · found 2027-01-02 while answering what a restore does*
 
 **Reproduced with Dexie and fake IndexedDB.** A round existed at the backup and was filled and delivered afterwards. The restored server lists it again as
 `ASSIGNED` without readings. The tablet has no unsent edit, so the inbox merge takes the server's empty entries: of a delivered final, and of a draft whose progress
 was delivered. The tablet held the last copy of those readings. Work not sent yet is not touched, and form filings are not affected: they are read again and kept
 (`removedForms.ts`).
 
+**Fixed.** Every inbox and every bundle carries the life of the database (backend V91). When it changes, everything this tablet delivered and still has is queued again
+before anything is merged (`restoredServer.ts`): completions under their own key, the readings of an open round, late work, photographs and tag reports. What the server
+never lost is answered `DUPLICATE`; where it holds a newer reading, that one stays. What cannot come back is listed in
+[sync.md](sync.md#restored-server). Tests: `restoredServer.test.ts`, and the live case «a backup restored», with a real dump.
+
 **Proposed fix.** The inbox carries the life of the database, as the form history already does (`generation`). When it changes, every reading delivered since the backup
 and still on the tablet becomes unsent again before the first merge, and is delivered as such.
 
-**Until then** see [backup.md](../../backend-offline-first/docs/backup.md#ids-after-restore).
-
 **Code.** `src/services/sync/logSheetSync.ts` (`localEditsPending`), `mergeLogSheetBundle.ts`.
+
+### S-62
+
+**The clean-up of old files could drop the bytes of one just queued again.**
+
+*P3 · Fixed 2027-01-02 · found in the check after S-61*
+
+`purgeSyncedAttachmentBlobs` read the delivered files and then emptied each one by its id, without looking again. A file that became unsent in between, which is what a
+restored server now causes, would have lost its only copy. **Fixed:** the question is asked again inside the write. Test: `attachmentsDb.test.ts`.
+
+**Code.** `src/services/storage/attachments.ts`.
 
 ### S-60
 
 **Counting unsent work scans local stores.**
 
-*P3 · Deferred · Original item 16*
+*P3 · Fixed 2027-01-02 · Original item 16*
 
 **Deferred.** `unsentByOwner` walks rounds, archives, forms and files. A login, sign-out or
 inventory rebuild can therefore slow down as this shared device accumulates old work. At the current
@@ -2607,6 +2623,10 @@ median of 21 runs after three warm-ups. Completed work was pending delivery. Arc
 A separate draft workload with ten rounds and ten forms measured 3.16, 4.44 and 18.38 ms with
 0, 50 and 500 tiny placeholder blobs respectively. The measurements cover counting only. Actual
 camera files, Android storage, the network and server delivery need separate measurements.
+
+**Fixed.** The count still reads every row, because other tabs write too and a remembered number would be wrong at the one moment it matters, the sign-out. What was slow
+was reading row by row: each table is now read in one piece. In Edge with the processor slowed six times: 20 rounds and 20 forms 105 to 30 ms, with 100 files 177 to 38 ms,
+60 rounds and 500 files 640 to 135 ms, 200 rounds and 1,000 files 1,371 to 318 ms. No index and no change of the local database.
 
 **Trigger and proposed check.** Revisit if sign-out or inventory refresh stalls, stored history
 grows or tablets carry many files. Profile a target tablet with retained work from several users.

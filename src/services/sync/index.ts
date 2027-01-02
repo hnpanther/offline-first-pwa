@@ -443,6 +443,8 @@ class SyncManager {
     await updateLogSheet(sheet.localId, {
       syncStatus: 'synced',
       syncedAt: Date.now(),
+      deliveredActionId: sheet.clientActionId,
+      redeliveryOf: undefined,
       serverId,
       serverStatus: 'SUBMITTED',
       syncError: undefined,
@@ -792,6 +794,8 @@ class SyncManager {
         ? {
             syncStatus: 'synced',
             syncedAt: Date.now(),
+            deliveredActionId: expectedActionId,
+            redeliveryOf: undefined,
             serverStatus: 'SUBMITTED',
             syncError: undefined
           }

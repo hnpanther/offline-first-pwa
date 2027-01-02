@@ -729,6 +729,63 @@ describe.skipIf(!API || !LIVE_DB)('a tablet and a running server', () => {
     })
   })
 
+  describe('a backup restored', () => {
+    const shell = (command: string) => execFileSync('docker', ['exec', LIVE_DB!, 'sh', '-c', command], { encoding: 'utf8' })
+    const backUp = () => shell(`pg_dump -U ${LIVE_DB_USER} -Fc -f /tmp/live.dump ${LIVE_DB_USER}`)
+    /** As docs/backup.md says to, and the step the application takes on its next start. */
+    const restore = (): boolean => {
+      shell(`psql -qU ${LIVE_DB_USER} -d postgres -v ON_ERROR_STOP=1 -c 'DROP DATABASE ${LIVE_DB_USER} WITH (FORCE)' -c 'CREATE DATABASE ${LIVE_DB_USER}'
+        pg_restore -U ${LIVE_DB_USER} -d ${LIVE_DB_USER} --exit-on-error /tmp/live.dump`)
+      return sql('SELECT skip_ids_after_restore()') === 't'
+    }
+    const files = (id: string) => sql(`SELECT count(*) FROM attachments WHERE log_sheet_id = ${id}`)
+
+    it('gets back from the tablet what was delivered after it, once, and gives no id out twice', async () => {
+      sql('SELECT skip_ids_after_restore()')
+      const [finished, walked, untouched] = [newRound('op1'), newRound('op1'), newRound('op1')]
+      await pull()
+      await read(finished, 0, { temp: 10 }); await read(untouched, 0, { temp: 5 })
+      await syncManager.sync(); await pull()
+      backUp()
+
+      await read(finished, 0, { temp: 41 }); await photograph(finished, 1, me); await complete(finished, me)
+      await read(walked, 2, { temp: 43 }); await photograph(walked, 0, me)
+      const form = await newForm('پس از بک‌آپ'); await finishForm(form.localId, { note: 'پس از بک‌آپ' })
+      await syncManager.sync(); await syncManager.sync(); await pull()
+      expect(onServer(finished)).toEqual({ status: 'SUBMITTED', temps: '41,-,-' })
+      expect(await unsentAtSignOut(me)).toBeNull()
+      const lost = newRound('op1')
+
+      expect(restore()).toBe(true)
+      expect(onServer(finished)).toEqual({ status: 'IN_PROGRESS', temps: '10,-,-' })
+      expect([files(finished), files(walked)]).toEqual(['0', '0'])
+      // Written on the restored server before this tablet is seen again: newer than what the tablet has.
+      sql(`UPDATE log_sheet_entries SET form_data = '{"temp": 6}', updated_at = ${Date.now() + 1_000} WHERE id =
+             (SELECT min(id) FROM log_sheet_entries WHERE log_sheet_id = ${untouched})`)
+
+      breakLink('lost-answer', /batch/, 1)
+      await pull(); await syncManager.sync(); mendLink(); await syncManager.sync(); await pull(); await syncManager.sync()
+      expect(onServer(finished)).toEqual({ status: 'SUBMITTED', temps: '41,-,-' })
+      expect(onServer(walked)).toEqual({ status: 'IN_PROGRESS', temps: '-,-,43' })
+      expect(onServer(untouched).temps.split(',')[0]).toBe('6')
+      expect([files(finished), files(walked), voids(finished)]).toEqual(['1', '1', '0'])
+      expect(await readings(untouched, 0)).toMatchObject({ temp: 6 })
+
+      const kept = (await getFormSubmission(form.localId))!
+      expect(formRow(form.localId) === '1 SUBMITTED پس از بک‌آپ' || kept.serverRemoved).toBeTruthy()
+      expect(kept.formData).toEqual({ note: 'پس از بک‌آپ' })
+
+      // The same backup a second time: still no id of the first life after it.
+      const first = newRound('op1')
+      expect(Number(first)).toBeGreaterThan(Number(lost))
+      expect(restore()).toBe(true)
+      expect(Number(newRound('op1'))).toBeGreaterThan(Number(first))
+      await pull(); await syncManager.sync(); await syncManager.sync()
+      expect(onServer(finished)).toEqual({ status: 'SUBMITTED', temps: '41,-,-' })
+      expect([files(finished), files(walked), voids(finished)]).toEqual(['1', '1', '0'])
+    }, 90_000)
+  })
+
   it('reports a broken tag once when the answer is lost', async () => {
     const id = newRound('op1')
     await pull()

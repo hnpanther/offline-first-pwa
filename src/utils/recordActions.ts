@@ -46,7 +46,7 @@ export async function pressOnce(
 ): Promise<PressOutcome> {
   const { requestId, earlier } = await claimPress(path, actionId)
   if (earlier) {
-    const view: RecordActionsDto = await fetchRecordActions(path, signal)
+    const view: RecordActionsDto = await fetchRecordActions(path, signal, [requestId])
     const made = view.requests.find(request => request.id === requestId)
     if (made) {
       await forgetPress(path, actionId, requestId)
@@ -62,6 +62,11 @@ export async function pressOnce(
     if (err instanceof ApiError && err.status >= 400 && err.status < 500) await forgetPress(path, actionId, requestId)
     throw err
   }
+}
+
+/** The record as the server has it now, with whatever became of the presses this tablet has no answer for. */
+export async function readRecordActions(path: string, signal?: AbortSignal): Promise<RecordActionsDto> {
+  return fetchRecordActions(path, signal, [...(await pendingPresses(path)).values()])
 }
 
 /**

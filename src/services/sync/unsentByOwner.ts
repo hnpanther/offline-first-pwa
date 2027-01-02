@@ -37,6 +37,11 @@ export function totalUnsent(counts: UnsentCounts): number {
   return Object.values(counts).reduce((sum, count) => sum + count, 0)
 }
 
+/**
+ * Every row of five stores, because what makes work unsent is no index: an edit newer than its receipt,
+ * a deletion still to be told. Each store is read in one call (issue S-60): walked row by row, 500 photos
+ * took a slow tablet half a second, most of it stepping the cursor. A photo's bytes stay on the disk.
+ */
 export async function unsentByOwner(): Promise<Map<string, UnsentCounts>> {
   return db.transaction('r', [db.logSheets, db.logSheetUserArchives, db.formSubmissions, db.attachments, db.nfcFaultReports], async () => {
     const owners = new Map<string, UnsentCounts>()
@@ -50,25 +55,29 @@ export async function unsentByOwner(): Promise<Map<string, UnsentCounts>> {
     const live = new Set<string>()
     const rounds = new Map<string, LogSheet>()
     const action = (owner: string | null | undefined, id: string) => `${owner || NO_OWNER}:${id}`
-    await db.logSheets.each(sheet => {
+    const [sheets, archives, forms, files, faults] = await Promise.all([
+      db.logSheets.toArray(), db.logSheetUserArchives.toArray(), db.formSubmissions.toArray(), db.attachments.toArray(),
+      db.nfcFaultReports.where('syncStatus').notEqual('synced').toArray()
+    ])
+    sheets.forEach(sheet => {
       if (sheet.serverId) rounds.set(sheet.serverId, sheet)
       if (!holdsUndeliveredWork(sheet)) return
       const owner = resolveLocalWorkOwner(sheet)
       count(owner, 'rounds')
       if (sheet.clientActionId) live.add(action(owner, sheet.clientActionId))
     })
-    await db.logSheetUserArchives.each(({ sheet, serverId, userId }) => {
+    archives.forEach(({ sheet, serverId, userId }) => {
       if (holdsUndeliveredReadings(sheet) && !isArchiveAlreadyDelivered(sheet, rounds.get(serverId)) && !(sheet.clientActionId && live.has(action(userId, sheet.clientActionId)))) {
         count(userId, 'archives')
       }
     })
-    await db.formSubmissions.each(row => {
+    forms.forEach(row => {
       if (row.pendingDiscard || holdsUndeliveredAnswers(row)) count(row.createdByUserId, 'forms')
     })
-    await db.attachments.each(file => {
+    files.forEach(file => {
       if (holdsUndeliveredFile(file)) count(file.createdByUserId, 'files')
     })
-    await db.nfcFaultReports.where('syncStatus').notEqual('synced').each(row => count(row.createdByUserId, 'nfc'))
+    faults.forEach(row => count(row.createdByUserId, 'nfc'))
     return owners
   })
 }
@@ -103,7 +112,7 @@ export async function peopleWithUnsentWork(): Promise<number> {
 /** Names this device happens to know, by user id: the session's own, assignees and who filled an asset. */
 export async function knownUserNames(): Promise<Map<string, string>> {
   const names = new Map<string, string>()
-  await db.logSheets.each(sheet => {
+  ;(await db.logSheets.toArray()).forEach(sheet => {
     if (sheet.assigneeUserId && sheet.operatorName) names.set(sheet.assigneeUserId, sheet.operatorName)
   })
   const [userId, session] = await Promise.all([getSessionUserId(), peekAuthSession()])

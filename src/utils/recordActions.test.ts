@@ -4,7 +4,7 @@ import { ApiError } from '@/services/api/client'
 import { fetchRecordActions, pressRecordAction, type ActionRequestDto } from '@/services/api/recordActions'
 import { setSessionUserId } from '@/services/auth/sessionContext'
 import { db } from '@/services/storage/db'
-import { answerProblems, pressOnce, settlePresses } from './recordActions'
+import { answerProblems, pressOnce, readRecordActions, settlePresses } from './recordActions'
 
 vi.mock('@/services/api/recordActions', () => ({ fetchRecordActions: vi.fn(), pressRecordAction: vi.fn() }))
 
@@ -158,4 +158,18 @@ it('asks for what is required and says when a text is too long', () => {
   expect(Object.keys(answerProblems(questions, { why: '  ' }))).toEqual(['why'])
   expect(answerProblems(questions, { why: 'abcd' }).why).toContain('3')
   expect(answerProblems(questions, { why: 'abc' })).toEqual({})
+})
+
+it('names the presses it has no answer for, so an old one is found behind a long history (backend R-83)', async () => {
+  const p = fresh()
+  press.mockRejectedValueOnce(new ApiError(0, 'x'))
+  await expect(pressOnce(p, 1, {})).rejects.toThrow()
+  const waiting = sentId(0)
+  read.mockResolvedValue({ recordId: 1, buttons: [], requests: [request(waiting)] })
+  await readRecordActions(p)
+  expect(read).toHaveBeenLastCalledWith(p, undefined, [waiting])
+  await pressOnce(p, 1, {})
+  expect(read).toHaveBeenLastCalledWith(p, undefined, [waiting])
+  await readRecordActions(p)
+  expect(read).toHaveBeenLastCalledWith(p, undefined, [])
 })

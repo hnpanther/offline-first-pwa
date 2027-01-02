@@ -14,6 +14,7 @@ import {
   type SyncStatus
 } from '@/types'
 import { hasUnsentDraftEdit, isFormUnderCorrection, isRefusedForm } from '@/services/sync/undelivered'
+import { canBeSentAgain, fileAgain } from '@/services/sync/restoredServer'
 import { isFormSubmissionVisibleToSession } from '@/utils/formSubmissionVisibility'
 import { replaceAttachmentReference } from '@/utils/attachmentReference'
 import { formEditorBaseDigest } from '@/utils/formEditorRecovery'
@@ -644,6 +645,12 @@ export async function saveReviewedFormDraft(localId: string, remote: FormSubmiss
     }
     await reconcileRemovedMedia(row, values)
     await reconcileRemovedMedia({ ...row, formData: remote.formData ?? {} }, values)
+    // A restored server may have lost the files with the answers that named them (issue S-61).
+    for (const file of await db.attachments.where('formSubmissionLocalId').equals(localId).toArray()) {
+      if (canBeSentAgain(file) && !attachmentIdsOf(remote.formData?.[file.fieldKey]).includes(file.id)) {
+        await db.attachments.put({ ...fileAgain(file), formSubmissionId: String(remote.id) })
+      }
+    }
     const next: LocalFormSubmission = {
       ...row, formData: values, reporterUnitId, subjectUnitId: reporterUnitId,
       deviceTimeAt: recordedAt ?? row.deviceTimeAt, lastSavedByName: saverName ?? row.lastSavedByName,

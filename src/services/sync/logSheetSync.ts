@@ -28,6 +28,7 @@ import {
   mergeBundleContextToDb,
   mergeEntriesPreservingFormData,
   normalizeFieldDefinitions,
+  sameAnswers,
   bundleScopeDisplayLabel
 } from '@/services/sync/mergeLogSheetBundle'
 import {
@@ -39,6 +40,8 @@ import {
   resolveReopenedSheetUpdates
 } from '@/utils/logSheetWorkflow'
 import { serverNow } from '@/services/clock/serverClock'
+import { classifyDeliveryFailure } from '@/services/sync/failureClassifier'
+import { noteServerLife } from '@/services/sync/restoredServer'
 
 export interface EnsureLocalLogSheetOptions {
   /** When online, fetch the latest bundle from the server before opening. */
@@ -71,6 +74,9 @@ export class InvalidLogSheetBundleError extends Error {
   }
 }
 
+/** A round another build can show and this one cannot (backend R-81). */
+export const NEEDS_NEWER_APP = 'این لاگ‌شیت با نسخهٔ فعلی برنامه باز نمی‌شود. برنامهٔ تبلت را به‌روزرسانی کنید؛ لاگ‌شیت همچنان به نام شماست.'
+
 export interface ApplyLogSheetBundleOptions {
   /**
    * `markBeforeServerRead()` taken before the request that produced this bundle. When this
@@ -84,12 +90,15 @@ export async function applyLogSheetBundle(
   bundle: LogSheetBundleDto,
   options?: ApplyLogSheetBundleOptions
 ): Promise<LogSheet> {
+  // The server named the round and sent nothing of it (backend R-81). What is held stays as it is.
+  if (bundle.upgradeRequired) throw new InvalidLogSheetBundleError(NEEDS_NEWER_APP)
   const issued = bundle.sheet.entrySchema
   if (issued && (issued.version !== 1 || !Array.isArray(issued.definitions) || !issued.byAsset ||
       !Object.values(issued.byAsset).every(i => Number.isInteger(i) && Array.isArray(issued.definitions[i])) ||
       !(bundle.entries ?? []).every(entry => Object.prototype.hasOwnProperty.call(issued.byAsset, toIdString(entry.assetId))))) {
     throw new InvalidLogSheetBundleError('تعریف صادرشدهٔ پارامترهای این لاگ‌شیت ناقص است.')
   }
+  await noteServerLife(bundle.databaseLife)
   const issuedPatch = issued ? { entrySchema: {
     ...issued,
     definitions: issued.definitions.map(fields => normalizeFieldDefinitions(fields.map(field => ({
@@ -402,6 +411,7 @@ export function mergeValuesFromRow(
   const entries = mergeEntriesPreservingFormData(bundle.entries ?? [], row?.entries, {
     preserveLocal,
     localEditsPending,
+    restoredMarker: row?.restoredMarker,
     deliveredSince: assetId => readingDeliveredAfterRead(toIdString(serverSheet.id), assetId, readMark)
   })
 
@@ -410,7 +420,11 @@ export function mergeValuesFromRow(
   // save itself recorded — for the same reason: no question asked of the data can tell a value
   // this device entered from one it was sent. See `mapServerEntryToLocal`.
   const sheetFormLocalWins =
-    preserveLocal && localEditsPending && row?.sheetFormLocallyEditedAt != null
+    preserveLocal && localEditsPending && row?.sheetFormLocallyEditedAt != null &&
+    // Marked again only because the server was restored: what it holds now wins when it is newer.
+    !(row.sheetFormLocallyEditedAt === row.restoredMarker && ((serverSheet.sheetFormUpdatedAt ?? 0) >
+      Math.max(row.sheetFormDeliveredAt ?? 0, row.sheetFormServerAt ?? 0) ||
+      sameAnswers(row.sheetFormData, serverSheet.sheetFormData)))
   // …and one more case where the device's answers stand: the bundle is OLDER than the answers
   // this device has already delivered. A bundle fetched a moment before a progress push landed
   // and merged a moment after it carries the server's previous answers, and the accepted push
@@ -428,6 +442,7 @@ export function mergeValuesFromRow(
     ? {}
     : {
         sheetFormData: serverSheet.sheetFormData ?? undefined,
+        sheetFormServerAt: serverSheet.sheetFormUpdatedAt ?? undefined,
         // Dropped with the values it belonged to. A marker left standing after the server
         // won would hand this device every future merge of these answers — which is the
         // failure `localEditsPending` exists to stop at entry level.
@@ -498,12 +513,17 @@ export async function ensureLocalLogSheet(
   if (options?.refreshBundleOnline) {
     try {
       return await fetchAndApplyBundle(serverId)
-    } catch {
-      // Fall through to local cache when server is unreachable.
+    } catch (err) {
+      // Fall through to the local copy, if there is one, when the server is unreachable. A round this
+      // build cannot show is said so: opened empty, it would be filled without its conditions.
+      if (classifyDeliveryFailure(err) === 'upgrade' && !(await getLogSheetByServerId(serverId))) {
+        throw new InvalidLogSheetBundleError(NEEDS_NEWER_APP)
+      }
     }
   }
 
   const existing = await getLogSheetByServerId(serverId)
+  if (!existing && (serverSheet.entrySchema?.version as number | undefined) === 0) throw new InvalidLogSheetBundleError(NEEDS_NEWER_APP)
   if (existing) {
     await updateLogSheetFrom(existing.localId, current =>
       isQueuedCompletion(current) ? {} : serverSheetMetadataPatch(serverSheet, current))
@@ -592,6 +612,14 @@ async function mergeAssignedBundle(bundle: LogSheetBundleDto, now: number, readM
   // Both halves below write the bundle's status and deadline, so the older-than-delivery check
   // has to stop the second half too, not only the bundle merge.
   if (deliveredAfterRead(serverId, readMark)) return
+  if (bundle.upgradeRequired) {
+    // Still this operator's round, with its present deadline; a copy held from before stays usable.
+    const held = await getLogSheetByServerId(serverId)
+    if (held?.status === 'draft') {
+      await updateLogSheetFrom(held.localId, current =>
+        current.status === 'draft' ? serverSheetMetadataPatch(bundle.sheet, current) : {})
+    }
+  }
   await applyLogSheetBundle(bundle, { readMark })
 
   const local = await getLogSheetByServerId(serverId)
@@ -755,6 +783,7 @@ export function toBatchPayload(sheet: LogSheet): import('@/services/api').LogShe
     templateId: sheet.templateId ? Number(sheet.templateId) : undefined,
     templateName: sheet.templateName,
     evidenceOnly: sheet.evidenceOnly,
+    ...(sheet.redeliveryOf != null && sheet.redeliveryOf === clientActionId ? { redelivery: true } : {}),
     scopeSummary: sheet.scopeSummary,
     operatorName: sheet.operatorName,
     status: 'SUBMITTED',

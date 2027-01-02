@@ -141,12 +141,23 @@ export async function mergeBundleContextToDb(
   await upsertFieldDefinitionsForBundle(fieldDefs)
 }
 
+/** The same answers, whatever order their keys are in; a question left blank is no answer. */
+export function sameAnswers(a: Record<string, unknown> | null | undefined, b: Record<string, unknown> | null | undefined): boolean {
+  const plain = (value: unknown): unknown => Array.isArray(value) ? value.map(plain)
+    : value !== null && typeof value === 'object'
+      ? Object.fromEntries(Object.entries(value).filter(([, v]) => v != null && v !== '').sort(([x], [y]) => x < y ? -1 : 1)
+        .map(([k, v]) => [k, plain(v)]))
+      : value
+  return JSON.stringify(plain(a ?? {})) === JSON.stringify(plain(b ?? {}))
+}
+
 export function mapServerEntryToLocal(
   entry: ServerLogSheetEntry,
   existing?: LogSheetEntryData,
   preserveLocal = true,
   localEditsPending = true,
-  bundleOlderThanReading = false
+  bundleOlderThanReading = false,
+  restoredMarker?: number
 ): LogSheetEntryData {
   const localForm = existing?.formData ?? {}
   const serverForm = entry.formData ?? {}
@@ -196,7 +207,12 @@ export function mapServerEntryToLocal(
   // `bundleOlderThanReading` is the one case without a marker: the server took this reading while
   // this bundle was on its way, so the marker is gone and the bundle still says what the reading
   // replaced (issue S-55). The next bundle speaks for the server again.
-  const localWins = preserveLocal && localEditsPending && existing != null &&
+  //
+  // A reading marked again because the server was restored (`restoredServer.ts`) is no opinion of its
+  // own: it stands only where the server lost it, not against the same reading or a newer one.
+  const giveWay = existing?.locallyEditedAt != null && existing.locallyEditedAt === restoredMarker &&
+    ((entry.updatedAt ?? 0) > (existing.updatedAt ?? 0) || sameAnswers(localForm, serverForm))
+  const localWins = preserveLocal && localEditsPending && existing != null && !giveWay &&
     (existing.locallyEditedAt != null || bundleOlderThanReading)
   const formData = localWins ? localForm : serverForm
 
@@ -274,6 +290,8 @@ export function mergeEntriesPreservingFormData(
     localEditsPending?: boolean
     /** Whether the server took this asset's reading after the bundle was asked for. */
     deliveredSince?: (assetId: string) => boolean
+    /** See `LogSheet.restoredMarker`. */
+    restoredMarker?: number
   }
 ): LogSheetEntryData[] {
   const preserveLocal = options?.preserveLocal !== false
@@ -287,7 +305,8 @@ export function mergeEntriesPreservingFormData(
       existingByAsset.get(toIdString(entry.assetId)),
       preserveLocal,
       localEditsPending,
-      options?.deliveredSince?.(toIdString(entry.assetId)) ?? false
+      options?.deliveredSince?.(toIdString(entry.assetId)) ?? false,
+      options?.restoredMarker
     )
   )
 }

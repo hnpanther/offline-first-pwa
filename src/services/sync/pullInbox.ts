@@ -2,6 +2,7 @@ import { fetchLogSheetInbox } from '@/services/api'
 import type { LogSheetBundleDto, ServerLogSheet } from '@/services/api'
 import { heldBundle, heldBundleVersions, keepBundles } from '@/services/storage/inboxBundles'
 import { readPullScope } from '@/services/sync/pullScope'
+import { noteServerLife } from '@/services/sync/restoredServer'
 
 export interface InboxPullResult {
   assigned: LogSheetBundleDto[]
@@ -19,6 +20,8 @@ export async function pullInbox(signal?: AbortSignal): Promise<InboxPullResult> 
   const held = Object.entries(await heldBundleVersions(scope)).slice(0, MAX_HELD)
     .map(([id, version]) => `${id}:${version}`).join(',')
   let response = await fetchLogSheetInbox(held, signal)
+  // Before anything is merged: a restored server's rounds are older than what was delivered from here.
+  await noteServerLife(response.databaseLife, scope)
   let assigned = await withHeldBundles(response.assigned ?? [], response.serverTime)
   if (!assigned) {
     // The kept copy went away between the two; ask again for everything.

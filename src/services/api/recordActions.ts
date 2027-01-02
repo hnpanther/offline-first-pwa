@@ -57,8 +57,10 @@ export const roundActionsPath = (sheetId: number | string) =>
 export const roundAssetActionsPath = (sheetId: number | string, assetId: number | string) =>
   `/api/log-sheets/${encodeURIComponent(String(sheetId))}/assets/${encodeURIComponent(String(assetId))}/actions`
 
-export function fetchRecordActions(path: string, signal?: AbortSignal): Promise<RecordActionsDto> {
-  return apiClient.get<RecordActionsDto>(path, signal)
+/** @param pressed presses this tablet has no answer for; the server adds them however old they are (backend R-83) */
+export function fetchRecordActions(path: string, signal?: AbortSignal, pressed: string[] = []): Promise<RecordActionsDto> {
+  const query = pressed.map(id => `pressed=${encodeURIComponent(id)}`).join('&')
+  return apiClient.get<RecordActionsDto>(query ? `${path}?${query}` : path, signal)
 }
 
 export function pressRecordAction(

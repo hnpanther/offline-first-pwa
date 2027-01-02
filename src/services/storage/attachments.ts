@@ -315,14 +315,17 @@ export async function purgeSyncedAttachmentBlobs(
   olderThanMs = ATTACHMENT_RETENTION_MS,
   now = Date.now()
 ): Promise<number> {
-  const rows = await db.attachments.where('syncStatus').equals('synced').toArray()
+  const old = (row: LocalAttachment) => row.syncStatus === 'synced' && row.blob != null &&
+    now - (row.uploadedAt ?? row.createdAt) >= olderThanMs
   let purged = 0
-  for (const row of rows) {
-    if (!row.blob) continue
-    const uploadedAt = row.uploadedAt ?? row.createdAt
-    if (now - uploadedAt < olderThanMs) continue
-    await db.attachments.update(row.id, { blob: undefined })
-    purged++
+  for (const { id } of await db.attachments.where('syncStatus').equals('synced').filter(old).toArray()) {
+    // Asked again in the write itself: a file queued again since the read (the server came back from a
+    // backup, issue S-61) has its only copy here.
+    await db.attachments.where('id').equals(id).modify(row => {
+      if (!old(row)) return
+      row.blob = undefined
+      purged++
+    })
   }
   return purged
 }

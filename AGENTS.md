@@ -2044,6 +2044,12 @@ because the earlier press may have arrived. A test that loses «the next call» 
 path of the POST. Only the id is stored, before the POST (`pendingPresses.ts`): in memory it was lost with a restart and the next press made a
 second work order (issue S-56). Nothing is queued: a request that leaves on the next shift surprises both sides.
 
+### «Synced» is a fact about one life of the server (backend V91, 2027-01-02)
+
+After a restored backup the server may hold none of what it confirmed, and its next inbox would replace the last copy. Any new kind of delivered work must be added to
+`restoredServer.ts`, or listed in `docs/sync.md` as something that does not come back (issue S-61). A clean-up that empties or deletes delivered rows must ask «still
+delivered?» **inside the write**, not in the read before it (issue S-62).
+
 ### A test that drives the panel follows its markup and its addresses
 
 `liveSyncScenarios.test.ts` posts the panel's own forms. The attributes of a button may change their order and an endpoint may be

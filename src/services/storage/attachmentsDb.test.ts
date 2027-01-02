@@ -191,6 +191,14 @@ describe('purgeSyncedAttachmentBlobs', () => {
     expect((await getAttachment('f'))?.blob).toBeInstanceOf(Blob)
   })
 
+  it('leaves the bytes of a file queued again while it was choosing what to drop', async () => {
+    await saveAttachment(attachment({ syncStatus: 'synced', uploadedAt: 0 }))
+    const purge = purgeSyncedAttachmentBlobs(ATTACHMENT_RETENTION_MS, NOW)
+    await db.attachments.toCollection().modify({ syncStatus: 'pending' })
+    expect(await purge).toBe(0)
+    expect((await getAttachment('att-1'))?.blob).toBeInstanceOf(Blob)
+  })
+
   it('falls back to the capture time when the upload time was never recorded', async () => {
     await saveAttachment({
       ...attachment({ syncStatus: 'synced', createdAt: NOW - ATTACHMENT_RETENTION_MS - 1 }),

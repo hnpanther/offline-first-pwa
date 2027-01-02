@@ -6,14 +6,14 @@ import {
 import SendIcon from '@mui/icons-material/Send'
 import { DateTimeFieldInput } from '@/components/forms/DateTimeFieldInput'
 import {
-  fetchRecordActions, type ActionButtonDto, type ActionQuestionDto, type ActionRequestDto, type RecordActionsDto
+  type ActionButtonDto, type ActionQuestionDto, type ActionRequestDto, type RecordActionsDto
 } from '@/services/api/recordActions'
 import { useAppStore } from '@/store'
 import { hasPermission } from '@/types/auth'
 import { canReachServer } from '@/utils/connectivity'
 import { parseDateTimeEpoch } from '@/utils/dateTimeValue'
 import { formatJalaliDateTime } from '@/utils/formatDate'
-import { answerProblems, pressOnce, requestStateColor, settlePresses } from '@/utils/recordActions'
+import { answerProblems, pressOnce, readRecordActions, requestStateColor, settlePresses } from '@/utils/recordActions'
 import { errorMessageFa } from '@/utils/storageError'
 
 interface RecordActionsPanelProps {
@@ -51,7 +51,7 @@ function Loaded({ path }: { path: string }) {
     const controller = new AbortController()
     request.current = controller
     try {
-      const next = await fetchRecordActions(path, controller.signal)
+      const next = await readRecordActions(path, controller.signal)
       if (controller.signal.aborted) return
       // Shown before it is forgotten: the notice is the only word of a press the tablet closed on.
       const settled = await settlePresses(path, next)

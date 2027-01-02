@@ -312,6 +312,10 @@ export interface LogSheetBundleDto {
   version?: string
   /** Set, with `version` and nothing else, for a round this device said it holds at that version. */
   unchangedId?: number | string
+  /** On a round fetched alone; for a whole inbox it is on the response (backend V91). */
+  databaseLife?: string | null
+  /** This app cannot show the round: `sheet` names it and nothing of it was sent (backend R-81). */
+  upgradeRequired?: boolean
   evidenceOnlySupported?: boolean
   sheet: ServerLogSheet
   entries: ServerLogSheetEntry[]
@@ -338,6 +342,8 @@ export interface LogSheetBundleDto {
 
 export interface LogSheetInboxResponse {
   serverTime: number
+  /** Which life of the database answered (backend V91); it changes when a backup is restored. */
+  databaseLife?: string | null
   assigned: LogSheetBundleDto[]
   available: ServerLogSheet[]
   teamOpen?: ServerLogSheet[]
@@ -859,6 +865,8 @@ export interface LogSheetBatchItem {
   operationalUnitId?: number | string
   completedAt?: number
   evidenceOnly?: boolean
+  /** Sent again because the server was restored: what it still holds is `DUPLICATE`, never a conflict. */
+  redelivery?: boolean
   clientActionId?: string
   /** Backend V28: the clock correction that went into `completedAt`. Evidence only. */
   clientClockOffsetMs?: number
