@@ -13,7 +13,7 @@ import { hasPermission } from '@/types/auth'
 import { canReachServer } from '@/utils/connectivity'
 import { parseDateTimeEpoch } from '@/utils/dateTimeValue'
 import { formatJalaliDateTime } from '@/utils/formatDate'
-import { answerProblems, pressOnce, requestStateColor } from '@/utils/recordActions'
+import { answerProblems, pressOnce, requestStateColor, settlePresses } from '@/utils/recordActions'
 import { errorMessageFa } from '@/utils/storageError'
 
 interface RecordActionsPanelProps {
@@ -43,6 +43,7 @@ function Loaded({ path }: { path: string }) {
   const [stale, setStale] = useState(false)
   const [pressed, setPressed] = useState<ActionButtonDto | null>(null)
   const [message, setMessage] = useState<string | null>(null)
+  const [unsent, setUnsent] = useState<string[]>([])
   const request = useRef<AbortController | null>(null)
 
   const load = useCallback(async () => {
@@ -51,8 +52,13 @@ function Loaded({ path }: { path: string }) {
     request.current = controller
     try {
       const next = await fetchRecordActions(path, controller.signal)
+      if (controller.signal.aborted) return
+      // Shown before it is forgotten: the notice is the only word of a press the tablet closed on.
+      const settled = await settlePresses(path, next)
+      if (settled.made.length > 0) setMessage(madeEarlier(settled.made))
       if (!controller.signal.aborted) {
         setView(next)
+        setUnsent(settled.unsent)
         setStale(false)
       }
     } catch {
@@ -92,6 +98,11 @@ function Loaded({ path }: { path: string }) {
           «{b.label}» یک درخواست باز دارد ({b.openRequest?.number}).
         </Typography>
       ))}
+      {view.buttons.filter(b => unsent.includes(String(b.id))).map(b => (
+        <Alert key={b.id} severity="warning" sx={{ mt: 1 }} data-testid="unsent-press">
+          ارسال قبلی «{b.label}» بی‌پاسخ ماند و در سرور ثبت نشده است. اگر هنوز لازم است، دوباره بفرستید.
+        </Alert>
+      ))}
       {message && <Alert severity="success" sx={{ mt: 1 }} onClose={() => setMessage(null)}>{message}</Alert>}
       {stale && online && (
         <Alert severity="warning" sx={{ mt: 1 }} action={<Button type="button" size="small" onClick={() => void load()}>تلاش دوباره</Button>}>
@@ -108,17 +119,21 @@ function Loaded({ path }: { path: string }) {
       )}
       {pressed && (
         <PressDialog path={path} button={pressed} online={online}
-          onClose={() => setPressed(null)}
+          onClose={() => { setPressed(null); void load() }}
           onMade={(made, alreadyMade) => {
             setPressed(null)
             setMessage(alreadyMade
-              ? `درخواست قبلی شما با شمارهٔ ${made.number} ثبت شده بود؛ درخواست تازه‌ای فرستاده نشد.`
+              ? madeEarlier([made])
               : `درخواست با شمارهٔ ${made.number} ثبت شد.`)
             void load()
           }} />
       )}
     </Box>
   )
+}
+
+function madeEarlier(made: ActionRequestDto[]): string {
+  return `درخواست قبلی شما با شمارهٔ ${made.map(r => r.number).join('، ')} ثبت شده بود؛ درخواست تازه‌ای فرستاده نشد.`
 }
 
 function RequestLine({ made }: { made: ActionRequestDto }) {

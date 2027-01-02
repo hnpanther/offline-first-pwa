@@ -1,6 +1,9 @@
 # Open issues — review of 2026-11-16
 
-**Latest review.** [December 30 review of offline data integrity and delivery](#december-30-review-of-offline-data-integrity-and-delivery)
+**Latest review.** [V89 review for the first tablet rollout](#v89-review-for-the-first-tablet-rollout)
+covers S-55 to S-60 and R-73 to R-84, including the 20-record offline workload.
+
+**Previous review.** [December 30 review of offline data integrity and delivery](#december-30-review-of-offline-data-integrity-and-delivery)
 includes the shared priority list for S-42 to S-52 and R-66 to R-70.
 
 A read-only review of this PWA and its backend
@@ -2366,3 +2369,248 @@ by older builds `isArchiveAlreadyDelivered` compares with the round. A reading t
 Backend: 4,264 tests, no failure, and the 18 files of `src/test/js`. PWA: 2,425 tests passed and 48 skipped, because they need a running server or its captures; of those, the 28 live
 scenarios were run on their own against a server and its PostgreSQL, and passed, on a new database and (27 of them, before the last one was added) after a real backup, restore and
 restart. **Not done:** the APK on a physical tablet, a real camera and microphone at the new quality levels, and an upgrade of a copy of the production database.
+
+---
+
+## V89 review for the first tablet rollout
+
+**Decision on 2026-12-31.** No tablets are in production. All receive the current build on first install.
+Plan for **at most 20 completed records offline per tablet in total**, including both forms and log sheets,
+then a sync of the whole backlog. The earlier estimate of up to 50 assets per round still applies.
+Twenty rounds could therefore carry 1,000 asset entries. A form travels through its own draft and final
+requests. The round queue groups at most 20 sheets and targets 8 MiB per chunk
+(`src/services/sync/submitChunks.ts`). The backend default of 500 counts sheets per batch.
+Keep those limits. Measure file uploads, payload bytes and simultaneous reconnects separately.
+
+**Scope.** Backend `739dc24` (V85–V89) and PWA `79548ee`. The table preserves the original review
+numbers in revised priority order. The API row records the separate integration concern. Follow each ID
+to its owning repository. These entries describe open risks and proposed checks. The verification above
+belongs to the earlier fixes. The evidence here comes from code review and isolated Node simulations
+with synthetic data and mocked dependencies. Live PostgreSQL, actual network failures, production
+settings and physical tablets remain unverified for this review.
+
+**P1** covers correctness before rollout or before enabling the affected integration. **P2** covers
+follow-up work with a recovery path or a narrower trigger. **P3** records deferred work and its
+reassessment trigger. A single record can race with a refresh, expose a secret or trigger a duplicate.
+The queue cap reduces volume-related risk. The clean install removes the immediate mixed-version case.
+
+**Fixed on 2027-01-02:** R-73 to R-78 and S-55 to S-59 (backend V90). Each entry says how. R-79 to R-84, S-60 and the new S-61 are open.
+
+| Priority | Original | ID | Finding | Reason for this priority |
+|---|---:|---|---|---|
+| P1 | 1 | [S-55](#s-55) | A late inbox response can undo a saved reading | One asset suffices. The simulated final payload reverted from 82 to 65. |
+| P1 | 5 | [R-73](../../backend-offline-first/docs/issue.md#r-73) | An obsolete status request can still change an asset | One supervisor decision can leave the wrong request eligible. |
+| P1 | 2 | [R-74](../../backend-offline-first/docs/issue.md#r-74) | A queued request can reach a different destination with retained credentials | Before enabling outbound delivery. One queued request can expose data. |
+| P1 | 3 | [S-56](#s-56) | A lost response followed by a restart can duplicate a work order | Before enabling tablet buttons. A restart lost the request ID in simulation. |
+| P1 | 8 | [R-75](../../backend-offline-first/docs/issue.md#r-75) | Resending a disabled button can skip its role restriction | Before enabling panel resends. Disabling a button can broaden access. |
+| P1 | new | [S-61](#s-61) | A restored server empties the delivered rounds a tablet still shows | Found 2027-01-02. Before a recovery drill. |
+| P2 | 6 | [S-57](#s-57) | A draft can be queued while the sign-out warning says it is delivered | Reproduced. The next sync can recover it if the tablet retains it. |
+| P2 | 7 | [S-58](#s-58) | A hidden capture can remain pending indefinitely | Reproduced. Media size and retention drive the cost even with few forms. |
+| P2 | 10 | [R-76](../../backend-offline-first/docs/issue.md#r-76) | Restoring or rejecting a reading can hide an outdated request | Affects the warning shown during review. |
+| P2 | 11 | [R-77](../../backend-offline-first/docs/issue.md#r-77) | An old request can use new response rules | Requires an edit during a delay or before a resend. |
+| P2 | 9 | [R-78](../../backend-offline-first/docs/issue.md#r-78) | Service DEBUG logs can include confidential header values | Service logging defaults to INFO. Fix before diagnostic logging with live secrets. |
+| P2 | 12 | [R-79](../../backend-offline-first/docs/issue.md#r-79) | Restoring the same backup twice can reuse IDs | Two recoveries are uncommon. Test before the recovery drill. |
+| P2 | 13 | [S-59](#s-59) | A clock rollback can hide an unsent edit on another asset | Requires an earlier late receipt and non-monotonic edit times. |
+| P2 | API | [R-80](../../backend-offline-first/docs/issue.md#r-80) | Completion windows can miss subsequent approvals or corrections | Contract limitation. Prioritize before relying on an incremental consumer. |
+| P3 | 4 | [R-81](../../backend-offline-first/docs/issue.md#r-81) | Inbox compatibility checks differ from claim and bundle | Deferred for a clean rollout. Revisit before mixed client versions. |
+| P3 | 14 | [R-82](../../backend-offline-first/docs/issue.md#r-82) | Unchanged bundles still cost server work | Deferred pending fleet measurements. The per-device queue is small. |
+| P3 | 15 | [R-83](../../backend-offline-first/docs/issue.md#r-83) | Record actions load their entire request history | Deferred until histories grow. The queue limit does not bound historical rows. |
+| P3 | 16 | [S-60](#s-60) | Counting unsent work scans local stores | Deferred. The measured median stayed below 4 ms for 20 small completed records. |
+| P3 | 17 | [R-84](../../backend-offline-first/docs/issue.md#r-84) | A batch lease can expire before its last delivery | Deferred for one worker process. Revisit before adding workers. |
+
+**Installation checks carried forward.** Verify APK trust policy on the newly installed tablets
+([S-26](#s-26)). The Android build trusts both system and plant CAs. Check the effective deployment
+values of `APP_SECURITY_ENFORCE_PRODUCTION_CONFIG`, `SERVER_SERVLET_SESSION_COOKIE_SECURE` and
+`APP_ALARM_WEBHOOK_REQUIRE_ALLOWED_HOSTS`. Their source defaults are false. Live values are unknown.
+
+**Reading the entries.** Backend Java paths start at `src/main/java/com/hnp/backendofflinefirst/`.
+A bare filename follows the preceding directory. All proposed checks below are acceptance criteria
+for future fixes. The companion register contains the other side of the shared table.
+
+### S-55
+
+**A late inbox response can undo a saved reading.**
+
+*P1 · Fixed 2027-01-02 · Original item 1*
+
+**Observed in isolation.** An inbox read starts with temperature 65. The operator saves 82 and the
+progress response arrives first. `applyProgressOutcome` clears the matching local edit marker. The
+older inbox then finds a clean entry and restores 65. With the next refresh still pending, the operator
+finishes the round. In a controlled run of `pushPendingLogSheetProgress`, `mergeEntriesPreservingFormData`
+and `toBatchPayload`, progress carried 82 and the final carried 65. The backend can accept the older
+nonempty value and keep 82 as a revision. This can change the active reading, reports and alarms.
+
+**Fixed.** Accepted progress is ordered like an accepted final: a bundle asked for before the delivery keeps the delivered reading, clear or round answer
+(`deliveryOrder.ts`). The order lives in memory, without a server revision per entry. What it cannot see, another tab or a restart between the two, is caught by the
+server: a value equal to a reading that was replaced, with that reading's own times, is a returning old copy and changes nothing (`StaleReadingIntegrationTest`).
+Tests: `lateBundleAfterProgress.test.ts`.
+
+**Proposed fix.** Extend delivery ordering to accepted progress. Persist a server revision for each
+entry, including clears, and compare it when merging a bundle. Send the base revision with edits and
+return per-entry conflicts on stale writes. Preserve dirty values for review. The existing
+`sheetFormDeliveredAt` protects sheet questions only. Cover older bundles with a fresh read when
+ordering is ambiguous. Keep the final action ID stable across retries.
+
+**Check.** Delay a full inbox and a cached unchanged reply across progress acceptance. Finalize before
+another pull and assert 82 on the tablet, in the final payload and in the database. Repeat with a
+deliberate clear, an intervening supervisor edit and a restart.
+
+**Code.** `src/services/sync/progressSync.ts:287`, `mergeLogSheetBundle.ts:193`, `logSheetSync.ts:410,739`
+and backend `service/LogSheetService.java:571,1853`.
+
+### S-56
+
+**A lost response followed by a restart can duplicate a work order.**
+
+*P1 · Fixed 2027-01-02 · Original item 3*
+
+**Observed in isolation.** The server receives request A and the response is lost. A page reload
+destroys the module-level `unanswered` map. Retrying the same work order generated B in a simulated
+module reload. The server deduplicates by request ID. With `oneOpen` disabled, or after the first
+request closes, two IDs can produce two orders. The test established different IDs. Actual order
+creation depends on the receiver and button settings.
+
+**Fixed.** The id of a press is written to the device before it is sent, per site, person, record and button, and stays until the answer is known
+(`pendingPresses.ts`). Opening the record afterwards says which earlier press was made and which never arrived; pressing again repeats the same id. A device that cannot
+write it down sends nothing. Only the id is stored, no answers, so changed answers need no comparison: the record is read first and an earlier request is shown instead.
+Tests: `recordActions.test.ts`.
+
+**Proposed fix.** Persist the pending confirmation before the POST, scoped to site, user, subject,
+record and action. Retain the UUID and a digest of the submitted answers. After reopening, check
+the original receipt online. Show the prior result or offer an explicit retry of the same intent
+with the same ID. Require confirmation for changed answers. Keep the online-only button policy.
+
+**Check.** Drop the reply after commit, restart, sign in as another operator and then return as the
+original operator. Verify one server request and one receiver event for both settings of `oneOpen`.
+Also test a request that never reached the backend.
+
+**Code.** `src/utils/recordActions.ts:33`, `src/components/common/RecordActionsPanel.tsx:157`
+and backend `service/outbound/OutboundRequestService.java:182`.
+
+### S-57
+
+**A draft can be queued while the sign-out warning says it is delivered.**
+
+*P2 · Fixed 2027-01-02 · Original item 6*
+
+**Observed in isolation.** A draft edit at marker 100 is in flight. A second save advances
+`locallyEditedAt` to 200. The first receipt sets `draftSyncStatus` to `synced` while `draftSyncedAt`
+stays at 80. The actual queue predicate returned true and `holdsUndeliveredAnswers` returned false.
+The sign-out dialog and device inventory can miss the second edit. On a disconnected device the age
+ceiling can classify it as a clean draft and omit the warning and loss report. A later sync can
+still send it if retained.
+
+**Fixed.** A receipt that covers an earlier edit leaves the form pending, and sign-out, the inventory and the age limit ask the same question as the queue.
+Tests: `formUnsentAndUnused.test.ts`.
+
+**Proposed fix.** Record the acknowledged server base and mark the draft pending whenever the
+receipt covers an earlier edit. Share one dirty-edit predicate across the queue, inventory,
+retention and sign-out, preserving the handling of older clean server drafts and conflicts.
+
+**Check.** Pause receipt A, save B, release A and go offline. Verify B is counted at sign-out and
+protected by the warning policy. Reopen, reconnect, deliver B once and verify the counts clear.
+
+**Code.** `src/services/storage/formSubmissions.ts:54,494`, `src/services/sync/undelivered.ts:110`,
+`unsentByOwner.ts:65` and `dataAgeCeiling.ts:301`.
+
+### S-58
+
+**A hidden capture can remain pending indefinitely.**
+
+*P2 · Fixed 2027-01-02 · Original item 7*
+
+**Observed with Dexie and fake IndexedDB.** A saved draft has no photo. The operator selects
+“off”, takes a photo, then selects “on” before saving. The condition hides the photo. The save drops
+its reference. `reconcileRemovedMedia` looks for a reference in the previous saved answers and misses
+the new capture. The test found one local file, zero eligible uploads and a true cleanup blocker.
+The editor offers unused captures for recovery while editable. Once finalized, a pending file can
+keep the delivered form past normal retention and cause a persistent unsent warning.
+
+**Fixed.** The final-submit dialog counts photos, videos and voices that no answer names and removes them on «ثبت نهایی»; an unnamed capture no longer keeps a delivered
+form on the tablet. Tests: `formUnsentAndUnused.test.ts`.
+
+**Proposed fix.** Track captures from the current edit separately. On save, reconcile the previous,
+typed and retained references in one transaction. Give recoverable files an explicit state and
+resolve them before finalization. Preserve other owners' files, active recovery references and any
+server deletion still awaiting confirmation.
+
+**Check.** Repeat with a photo, video and voice note. Reopen offline before finalization, then
+reconnect. Verify intended files remain recoverable, unselected files stay out of uploads, and
+ordinary cleanup can retire a delivered form after the retention window.
+
+**Code.** `src/components/forms/AttachmentFieldInput.tsx:324,471`, `src/services/storage/formSubmissions.ts:279,360`,
+`attachments.ts:399` and `src/services/sync/cleanupFormSubmissions.ts:80`.
+
+### S-59
+
+**A clock rollback can hide an unsent edit on another asset.**
+
+*P2 · Fixed 2027-01-02 · Original item 13*
+
+**Predicate test.** A late receipt covers asset A at marker 200. The clock moves back. Asset B
+is edited at 150 while editing is possible, for example after an extension. The maximum remains
+200. With sent and kept markers at 200, both the late-send and undelivered predicates returned false.
+An extension clears the sent marker and allows a normal retry, but the kept marker can still hide
+the edit from inventory before that retry. The full expiry and extension flow needs a device test.
+
+**Fixed.** The mark of an edit is always higher than every mark of its round (`nextEditMarker`), whatever the clock says; the time of the reading is still the clock's.
+Tests: `clockSetBack.test.ts`.
+
+**Proposed fix.** Use a persistent monotonic edit sequence per sheet or per-entry acknowledgement
+versions. Keep the actual observation time for reporting. On reopening, invalidate coverage that
+cannot be established for the current answers.
+
+**Check.** Keep a late reading, extend, move the clock back, edit another asset offline and restart.
+Verify warnings until delivery and verify each receipt covers only the edits actually sent.
+
+**Code.** `src/utils/entryTimestamps.ts:91`, `src/services/sync/undelivered.ts:37,77`,
+`progressSync.ts:235` and `logSheetSync.ts:627`.
+
+### S-61
+
+**A restored server empties the delivered rounds a tablet still shows.**
+
+*P1 before a recovery drill · Open · found 2027-01-02 while answering what a restore does*
+
+**Reproduced with Dexie and fake IndexedDB.** A round existed at the backup and was filled and delivered afterwards. The restored server lists it again as
+`ASSIGNED` without readings. The tablet has no unsent edit, so the inbox merge takes the server's empty entries: of a delivered final, and of a draft whose progress
+was delivered. The tablet held the last copy of those readings. Work not sent yet is not touched, and form filings are not affected: they are read again and kept
+(`removedForms.ts`).
+
+**Proposed fix.** The inbox carries the life of the database, as the form history already does (`generation`). When it changes, every reading delivered since the backup
+and still on the tablet becomes unsent again before the first merge, and is delivered as such.
+
+**Until then** see [backup.md](../../backend-offline-first/docs/backup.md#ids-after-restore).
+
+**Code.** `src/services/sync/logSheetSync.ts` (`localEditsPending`), `mergeLogSheetBundle.ts`.
+
+### S-60
+
+**Counting unsent work scans local stores.**
+
+*P3 · Deferred · Original item 16*
+
+**Deferred.** `unsentByOwner` walks rounds, archives, forms and files. A login, sign-out or
+inventory rebuild can therefore slow down as this shared device accumulates old work. At the current
+volume the measured cost alone does not justify a storage migration.
+
+**Measurement.** The current function ran with Dexie and fake IndexedDB in Node, synthetic records,
+one owner, 50 assets per round, ten numeric values per asset and ten per form. Each row reports the
+median of 21 runs after three warm-ups. Completed work was pending delivery. Archives were empty.
+
+| Completed rounds | Completed forms | Files | Median |
+|---:|---:|---:|---:|
+| 0 | 20 | 0 | 1.59 ms |
+| 10 | 10 | 0 | 2.24 ms |
+| 20 | 0 | 0 | 3.57 ms |
+
+A separate draft workload with ten rounds and ten forms measured 3.16, 4.44 and 18.38 ms with
+0, 50 and 500 tiny placeholder blobs respectively. The measurements cover counting only. Actual
+camera files, Android storage, the network and server delivery need separate measurements.
+
+**Trigger and proposed check.** Revisit if sign-out or inventory refresh stalls, stored history
+grows or tablets carry many files. Profile a target tablet with retained work from several users.
+If scans dominate, index pending metadata and verify the totals against a full scan after retry,
+archive restoration and account changes.
+
+**Code.** `src/services/sync/unsentByOwner.ts:40` and `backlogReport.ts:99`.

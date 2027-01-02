@@ -112,6 +112,7 @@ import { removeUnaskedFiles } from '@/services/storage/attachments'
 import { evaluateEntryCompletion } from '@/utils/entryCompletion'
 import { fillGapsFromAssets } from '@/utils/roundEntryGaps'
 import { applyOperatorEntrySave } from '@/utils/entryTimestamps'
+import { nextEditMarker } from '@/services/sync/undelivered'
 import { formatJalaliDateTime } from '@/utils/formatDate'
 import { RejectedReadingNote } from '@/components/logsheet/RejectedReadingNote'
 import { rejectedReading } from '@/utils/readingRejection'
@@ -1024,7 +1025,7 @@ export function LogSheetFillPage() {
         assertStillEditable(current)
         return {
           entries: current.entries.map(entry => entry.assetId === assetId
-            ? applyOperatorEntrySave(entry, formData, filledVia) : entry),
+            ? applyOperatorEntrySave(entry, formData, filledVia, Date.now(), nextEditMarker(current)) : entry),
           ...(sessionUserId ? { localOwnerUserId: sessionUserId } : {}),
           // Queue a progress report so a supervisor can see how far this round has got. A
           // separate field from `syncStatus` on purpose: this is a live report about unfinished
@@ -1067,7 +1068,7 @@ export function LogSheetFillPage() {
         assertStillEditable(current)
         return {
           sheetFormData: values,
-          sheetFormLocallyEditedAt: Math.max(Date.now(), (current.sheetFormLocallyEditedAt ?? 0) + 1),
+          sheetFormLocallyEditedAt: nextEditMarker(current),
           ...(sessionUserId ? { localOwnerUserId: sessionUserId } : {}),
           progressSyncStatus: 'pending'
         }
@@ -1192,7 +1193,7 @@ export function LogSheetFillPage() {
         assertStillEditable(current)
         return {
           ...(typedAnswers
-            ? { sheetFormData: typedAnswers, sheetFormLocallyEditedAt: Math.max(Date.now(), (current.sheetFormLocallyEditedAt ?? 0) + 1) }
+            ? { sheetFormData: typedAnswers, sheetFormLocallyEditedAt: nextEditMarker(current) }
             : {}),
           // Whatever was said about the round not being done is over; the server ends it as well.
           excuseRequest: undefined,

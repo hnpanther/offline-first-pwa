@@ -2041,7 +2041,8 @@ it knows the rule with `conditional-v1` in `X-Client-Features`; an older app is 
 
 `pressOnce` mints the id once and keeps it until the server answers. After a press with no answer it **reads the record first**,
 because the earlier press may have arrived. A test that loses «the next call» therefore loses the read, not the press: name the
-path of the POST. Nothing about a button is stored or queued: a request that leaves on the next shift surprises both sides.
+path of the POST. Only the id is stored, before the POST (`pendingPresses.ts`): in memory it was lost with a restart and the next press made a
+second work order (issue S-56). Nothing is queued: a request that leaves on the next shift surprises both sides.
 
 ### A test that drives the panel follows its markup and its addresses
 

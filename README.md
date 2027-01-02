@@ -1245,7 +1245,8 @@ there. The server repeats the rule on every delivery.
 
 «ارتباط با سامانه‌های دیگر» stands on a delivered form, a delivered round and an asset of it, when the administrator put a
 button on the tablet for one of the operator's roles. The buttons are read from the server when the record is opened. A press
-needs a connection and is never queued; if its answer is lost, pressing again finds the same request.
+needs a connection and is never queued; if its answer is lost, even when the app is closed meanwhile, pressing again finds the same request.
+Opening the record says whether the earlier press arrived.
 
 ### Online only
 

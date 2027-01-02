@@ -71,7 +71,7 @@ Dexie store or the server path it uses, and the test that shows it working. File
 
 | Matter | Screen | The code that decides | Stored in / sent to | Test to open first |
 |---|---|---|---|---|
-| **A button that asks another system** | `RecordActionsPanel.tsx` on `FormFillPage.tsx` and `LogSheetFillPage.tsx` | `recordActions.ts` (one press, one request); the server decides which buttons there are | nothing on the device; `…/actions` | `recordActions.test.ts`, `liveSyncScenarios.test.ts` |
+| **A button that asks another system** | `RecordActionsPanel.tsx` on `FormFillPage.tsx` and `LogSheetFillPage.tsx` | `recordActions.ts` (one press, one request); the server decides which buttons there are | `syncMeta` (`pendingPresses.ts`: only the id of an unanswered press); `…/actions` | `recordActions.test.ts`, `liveSyncScenarios.test.ts` |
 | When a pass runs and in what order | `SyncStatusBar.tsx` | `useSync.ts`, `index.ts` in `services/sync`, `deliveryOrder.ts` | — | `offlineBehaviour.test.ts`, `deliveryOrder.test.ts` |
 | Is the server there | `SyncStatusBar.tsx` | `serverProbe.ts`, `useServerReachability.ts` | — | `serverProbe.test.ts` |
 | Whose unsent work it is, and telling them | `UnsentOnDevice.tsx`, `SignOutDialog.tsx` | `unsentByOwner.ts`, `undelivered.ts`, `describeUnsent.ts` | — | `localWorkProtection.test.ts` |

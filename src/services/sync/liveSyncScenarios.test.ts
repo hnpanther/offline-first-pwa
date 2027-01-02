@@ -691,6 +691,22 @@ describe.skipIf(!API || !LIVE_DB)('a tablet and a running server', () => {
       expect(made(action)).toBe('2')
     })
 
+    it('is found again by a tablet that was closed before the answer came', async () => {
+      const id = newRound('op1')
+      const action = button('LOG_SHEET')
+      const path = roundActionsPath(id)
+      await pull(); await read(id, 0, { temp: 31 }); await complete(id, me); await syncManager.sync()
+
+      breakLink('lost-answer', new RegExp(`actions/${action}$`), 1)
+      await expect(pressOnce(path, action, {})).rejects.toThrow()
+      mendLink()
+      vi.resetModules()
+      const reopened = await import('@/utils/recordActions')
+      const settled = await reopened.settlePresses(path, await fetchRecordActions(path))
+      expect(settled).toMatchObject({ made: [{ label: expect.anything() }], unsent: [] })
+      expect(made(action)).toBe('1')
+    })
+
     it('stands on one asset and on a form, and only for whoever it was made for', async () => {
       const id = newRound('op1')
       const onAsset = button('LOG_SHEET_ASSET')

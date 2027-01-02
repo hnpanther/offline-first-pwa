@@ -3,6 +3,7 @@ import { getLogSheetByServerId, saveLogSheet } from '@/services/storage'
 import { removeArchivedLogSheet } from '@/services/storage/logSheetArchive'
 import { attachmentIdsOf, buildAttachmentRef } from '@/services/storage/attachments'
 import { getFieldsForClass } from '@/services/storage/fieldDefinitions'
+import { nextEditMarker } from '@/services/sync/undelivered'
 import { hasEntryFormData, isValueFilled } from '@/utils/entryTimestamps'
 import { resolveLocalWorkOwner } from '@/utils/logSheetLocalData'
 import { sheetFieldDefinitions } from '@/utils/sheetFieldDefinitions'
@@ -402,10 +403,13 @@ function isRestorable(live: LogSheet, userId: string): boolean {
  * stamping it now is what makes the next merge an honest account of that. Carrying the archived
  * timestamp would claim the edit happened before values the server has since sent.
  *
- * <p>`createdAt`/`updatedAt` are deliberately **not** restored. Those two are the version of the
+ * <p>The archive's `createdAt`/`updatedAt` are deliberately **not** restored. Those two are the version of the
  * entry this device last saw, echoed back on submit and compared by the server's
  * `wouldBlankUnseenAnswer`; the live row's are current, the archive's are stale, and replacing
- * them would tell the server the device is working from a base it no longer holds.
+ * them would tell the server the device is working from a base it no longer holds. A reading brought
+ * back is an edit made now, so its `updatedAt` is now: under its old time the server takes it for a
+ * stale copy of a value it has replaced since (backend issue S-55 guard). One a supervisor rejected
+ * keeps the server's word, because only somebody at the equipment may answer that.
  */
 export async function restoreArchivedEntries(
   serverId: string,
@@ -437,6 +441,7 @@ export async function restoreArchivedEntries(
     (archiveRow.sheet.entries ?? []).map(e => [toIdString(e.assetId), e])
   )
 
+  const marker = nextEditMarker(live, now)
   const restoredAssetIds: string[] = []
   const entries: LogSheetEntryData[] = live.entries.map(entry => {
     const assetId = toIdString(entry.assetId)
@@ -459,7 +464,8 @@ export async function restoreArchivedEntries(
       // Attribution is the server's to decide and it re-stamps on the next bundle. Clearing it
       // is what the ordinary save path does, for the same reason.
       filledByName: undefined,
-      locallyEditedAt: now
+      ...(hasEntryFormData(merged.formData) && !entry.rejection ? { updatedAt: now } : {}),
+      locallyEditedAt: marker
     }
   })
 
@@ -471,7 +477,7 @@ export async function restoreArchivedEntries(
     const merged = mergeEntry(archiveRow.sheet.sheetFormData ?? {}, live.sheetFormData ?? {}, '', attachments)
     roundPatch = {
       sheetFormData: merged.formData,
-      sheetFormLocallyEditedAt: now,
+      sheetFormLocallyEditedAt: marker,
       progressSyncStatus: 'pending'
     }
     restoredAssetIds.push(ROUND_RESTORE_ID)

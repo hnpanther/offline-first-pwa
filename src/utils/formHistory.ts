@@ -1,3 +1,4 @@
+import { hasUnsentDraftEdit } from '@/services/sync/undelivered'
 import type { FormSubmissionServerStatus, LocalFormSubmission } from '@/types'
 
 /**
@@ -41,8 +42,7 @@ export function formHistoryMustKeepLocal(
   if (row.pendingDiscard) return true
   if (row.underCorrection) return true
   if (row.syncConflict) return true
-  if (row.status === 'draft' && row.locallyEditedAt != null &&
-      (row.draftSyncedAt == null || row.locallyEditedAt > row.draftSyncedAt)) return true
+  if (row.status === 'draft' && hasUnsentDraftEdit(row)) return true
   if (row.status === 'submitted' && row.syncStatus !== 'synced') return true
   return false
 }

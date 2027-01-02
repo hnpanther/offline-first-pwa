@@ -1089,6 +1089,15 @@ open-refresh pass their mark; a caller with none merges as before. The sequence 
 page: a delivery made by another tab is not seen, which is the same reach as the batch itself.
 A supervisor's real reopen is read after the delivery, so it still lands.
 
+**The same holds for one reading, and for the round's answers, delivered as progress (issue S-55).** The accepted push clears
+`locallyEditedAt`, and a bundle asked for before it would put back what the reading replaced. The merge keeps what was delivered after
+its mark (`readingDeliveredAfterRead`); the next bundle speaks for the server again. What memory cannot see, the server refuses
+(backend `docs/log-sheets.md`, *Who wins when two people have touched the same sheet*, rule 4). Regression:
+[`lateBundleAfterProgress.test.ts`](../src/services/sync/lateBundleAfterProgress.test.ts).
+
+**A mark only goes up (issue S-59).** `locallyEditedAt` is the clock's time, or one more than the highest mark of the round when the clock was
+set back (`nextEditMarker`). It orders edits; the time of a reading is `updatedAt`.
+
 Regression tests: [`logSheetLifecycle.test.ts`](../src/services/sync/logSheetLifecycle.test.ts),
 [`deliveryOrder.test.ts`](../src/services/sync/deliveryOrder.test.ts).
 
@@ -2213,7 +2222,7 @@ LIVE_API=http://127.0.0.1:8081 LIVE_DB=<container> LIVE_DB_USER=<user and databa
 npx vitest run src/services/sync/liveSyncScenarios.test.ts
 ```
 
-It has 28 cases (2026-12-31). It passed on a new database, and again after a real `pg_dump`, two more rounds, a restore and a restart.
+It has 34 cases (2027-01-02). It passed on a new database, and again after a real `pg_dump`, two more rounds, a restore and a restart.
 
 ## Conflict rules
 

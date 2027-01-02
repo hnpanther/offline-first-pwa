@@ -16,6 +16,7 @@
 import { v4 as uuidv4 } from 'uuid'
 import { ApiError } from '@/services/api/client'
 import { db } from '@/services/storage/db'
+import { nextEditMarker } from '@/services/sync/undelivered'
 import { replaceAttachmentReference, type AttachmentCellLocator } from '@/utils/attachmentReference'
 import { isArchivedSessionSnapshot } from '@/utils/logSheetStatus'
 import { toIdString } from '@/utils/ids'
@@ -103,13 +104,14 @@ function roundWithReferenceRewritten(
   newId: string,
   now: number
 ): Partial<LogSheet> | null {
+  const marker = nextEditMarker(sheet, now)
   if (attachment.assetId == null) {
     const result = replaceAttachmentReference(
       sheet.sheetFormData?.[attachment.fieldKey], attachment.id, newId, locatorOf(attachment))
     if (!result.replaced) return null
     return {
       sheetFormData: { ...sheet.sheetFormData, [attachment.fieldKey]: result.value },
-      sheetFormLocallyEditedAt: now
+      sheetFormLocallyEditedAt: marker
     }
   }
   const assetId = toIdString(attachment.assetId)
@@ -120,7 +122,7 @@ function roundWithReferenceRewritten(
       entry.formData?.[attachment.fieldKey], attachment.id, newId, locatorOf(attachment))
     if (!result.replaced) return entry
     replaced = true
-    return { ...entry, formData: { ...entry.formData, [attachment.fieldKey]: result.value }, locallyEditedAt: now }
+    return { ...entry, formData: { ...entry.formData, [attachment.fieldKey]: result.value }, locallyEditedAt: marker }
   })
   return replaced ? { entries } : null
 }

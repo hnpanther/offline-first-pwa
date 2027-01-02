@@ -77,7 +77,9 @@ export function applyOperatorEntrySave(
   entry: LogSheetEntryData,
   formData: Record<string, unknown>,
   filledVia: 'nfc' | 'qr' | 'manual',
-  now: number = Date.now()
+  now: number = Date.now(),
+  /** `nextEditMarker` of the round; without it the marker follows the clock and this asset's own last one. */
+  marker = 0
 ): LogSheetEntryData {
   return {
     ...applyEntrySaveTimestamps(entry, formData, now),
@@ -88,6 +90,6 @@ export function applyOperatorEntrySave(
     // deliberately does not touch `createdAt`/`updatedAt` on an empty save — those two are the
     // base this device echoes back to the server, and moving them would make the server refuse
     // the very clear this marker exists to preserve. See `LogSheetEntryData.locallyEditedAt`.
-    locallyEditedAt: Math.max(now, (entry.locallyEditedAt ?? 0) + 1)
+    locallyEditedAt: Math.max(now, marker, (entry.locallyEditedAt ?? 0) + 1)
   }
 }

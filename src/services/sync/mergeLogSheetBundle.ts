@@ -145,7 +145,8 @@ export function mapServerEntryToLocal(
   entry: ServerLogSheetEntry,
   existing?: LogSheetEntryData,
   preserveLocal = true,
-  localEditsPending = true
+  localEditsPending = true,
+  bundleOlderThanReading = false
 ): LogSheetEntryData {
   const localForm = existing?.formData ?? {}
   const serverForm = entry.formData ?? {}
@@ -191,7 +192,12 @@ export function mapServerEntryToLocal(
   // any more — everything it holds came from the server — and a marker still standing there
   // would hand it every future merge for that entry, which is log sheet 85 again by another
   // route. The caller decides; see `applyLogSheetBundle`.
-  const localWins = preserveLocal && localEditsPending && existing?.locallyEditedAt != null
+  //
+  // `bundleOlderThanReading` is the one case without a marker: the server took this reading while
+  // this bundle was on its way, so the marker is gone and the bundle still says what the reading
+  // replaced (issue S-55). The next bundle speaks for the server again.
+  const localWins = preserveLocal && localEditsPending && existing != null &&
+    (existing.locallyEditedAt != null || bundleOlderThanReading)
   const formData = localWins ? localForm : serverForm
 
   return {
@@ -263,7 +269,12 @@ export function mapServerEntryToLocal(
 export function mergeEntriesPreservingFormData(
   serverEntries: ServerLogSheetEntry[],
   existingEntries?: LogSheetEntryData[],
-  options?: { preserveLocal?: boolean; localEditsPending?: boolean }
+  options?: {
+    preserveLocal?: boolean
+    localEditsPending?: boolean
+    /** Whether the server took this asset's reading after the bundle was asked for. */
+    deliveredSince?: (assetId: string) => boolean
+  }
 ): LogSheetEntryData[] {
   const preserveLocal = options?.preserveLocal !== false
   const localEditsPending = options?.localEditsPending !== false
@@ -275,7 +286,8 @@ export function mergeEntriesPreservingFormData(
       entry,
       existingByAsset.get(toIdString(entry.assetId)),
       preserveLocal,
-      localEditsPending
+      localEditsPending,
+      options?.deliveredSince?.(toIdString(entry.assetId)) ?? false
     )
   )
 }

@@ -1,5 +1,7 @@
 import { db } from '@/services/storage/db'
-import { deliveredAfterRead, excuseDeliveredAfterRead, markBeforeServerRead } from '@/services/sync/deliveryOrder'
+import {
+  deliveredAfterRead, excuseDeliveredAfterRead, markBeforeServerRead, readingDeliveredAfterRead
+} from '@/services/sync/deliveryOrder'
 import { mapReferenceDocuments } from '@/utils/referenceDocuments'
 import { v4 as uuidv4 } from 'uuid'
 import { signatureBaselines } from '@/utils/signatureVerdict'
@@ -190,7 +192,7 @@ export async function applyLogSheetBundle(
   // server's version decide it from the row read above; the ordinary branch decides it again
   // from the row as it stands inside the write's transaction (see below).
   const valuesFrom = (row: LogSheet | undefined) =>
-    mergeValuesFromRow(row, bundle, serverSheet, bundleSheetFields, sessionUserId, workflow)
+    mergeValuesFromRow(row, bundle, serverSheet, bundleSheetFields, sessionUserId, workflow, options?.readMark)
 
   if (existing) {
     if (workflow === 'reset-draft') {
@@ -376,7 +378,8 @@ export function mergeValuesFromRow(
   serverSheet: ServerLogSheet,
   bundleSheetFields: LogSheet['sheetFieldDefinitions'],
   sessionUserId: string | null,
-  workflow: ReturnType<typeof alignLocalWorkflowWithServer> | null
+  workflow: ReturnType<typeof alignLocalWorkflowWithServer> | null,
+  readMark?: number
 ): {
   entries: LogSheet['entries']
   sheetFormPatch: Partial<LogSheet>
@@ -398,7 +401,8 @@ export function mergeValuesFromRow(
   const localEditsPending = !(row?.status === 'submitted' && row?.syncStatus === 'synced')
   const entries = mergeEntriesPreservingFormData(bundle.entries ?? [], row?.entries, {
     preserveLocal,
-    localEditsPending
+    localEditsPending,
+    deliveredSince: assetId => readingDeliveredAfterRead(toIdString(serverSheet.id), assetId, readMark)
   })
 
   // The ANSWERS to the round's questions are values, not schema, so the device may legitimately

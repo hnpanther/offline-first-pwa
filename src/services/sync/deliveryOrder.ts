@@ -23,6 +23,7 @@
 let sequence = 0
 const deliveredAtMark = new Map<string, number>()
 const excuseDeliveredAtMark = new Map<string, number>()
+const readingDeliveredAtMark = new Map<string, number>()
 
 /** Taken just before a server read whose bundles will later be merged. */
 export function markBeforeServerRead(): number {
@@ -62,9 +63,26 @@ export function excuseDeliveredAfterRead(serverId: string, mark: number | undefi
   return (excuseDeliveredAtMark.get(serverId) ?? 0) > mark
 }
 
+/**
+ * Called when the server takes readings of a round that is still being walked (issue S-55), **before**
+ * their edit markers are cleared: from the clearing on, nothing on the row says they are newer than a
+ * bundle that is still on its way.
+ */
+export function noteReadingsDelivered(serverId: string, assetIds: Iterable<string>): void {
+  sequence += 1
+  for (const assetId of assetIds) readingDeliveredAtMark.set(`${serverId}:${assetId}`, sequence)
+}
+
+/** Whether this asset's reading reached the server after the read that produced this bundle began. */
+export function readingDeliveredAfterRead(serverId: string, assetId: string, mark: number | undefined): boolean {
+  if (mark == null) return false
+  return (readingDeliveredAtMark.get(`${serverId}:${assetId}`) ?? 0) > mark
+}
+
 /** Tests only. */
 export function resetDeliveryOrderForTests(): void {
   sequence = 0
   deliveredAtMark.clear()
   excuseDeliveredAtMark.clear()
+  readingDeliveredAtMark.clear()
 }

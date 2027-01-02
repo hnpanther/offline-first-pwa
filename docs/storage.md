@@ -300,7 +300,9 @@ wiping a user's database on an unrelated error would be far worse than failing l
 ### What is deliberately not stored
 
 Buttons to other systems and the requests made with them (backend V89) are read from the server each time and never written to
-IndexedDB, and a press is never queued. The answers of a field that waits for another answer live with the round or the form like
+IndexedDB, and a press is never queued. Only its id is kept, in `syncMeta` under `pending-press:` (site, person, record and button),
+from before it is sent until its answer is known, 30 days at most, so a restart cannot make a second request
+(`services/storage/pendingPresses.ts`, issue S-56). It holds no answers and survives a sign-out. The answers of a field that waits for another answer live with the round or the form like
 any other; what is no longer asked is removed when the record is saved.
 
 ## What survives what

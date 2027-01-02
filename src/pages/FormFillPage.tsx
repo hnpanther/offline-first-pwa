@@ -36,6 +36,7 @@ import {
   getFormSubmission,
   FormSaveRefusedError,
   saveAndFinalizeForm,
+  unusedCapturesOfForm,
   queueFormDraftDiscard,
   saveLocalFormDraft
 } from '@/services/storage/formSubmissions'
@@ -67,7 +68,7 @@ import { useTabletVisibility } from '@/hooks/useTabletVisibility'
 import { canReachServer } from '@/utils/connectivity'
 import { formFilingGate } from '@/utils/formVerification'
 import { hasPlantWideScope } from '@/types/auth'
-import type { CachedFormDefinition, LocalFormSubmission, OperationalUnit } from '@/types'
+import type { AttachmentKind, CachedFormDefinition, LocalFormSubmission, OperationalUnit } from '@/types'
 import { ReferenceDocumentList } from '@/components/common/ReferenceDocumentList'
 import { RecordActionsPanel } from '@/components/common/RecordActionsPanel'
 import { formActionsPath } from '@/services/api/recordActions'
@@ -92,6 +93,7 @@ export function FormFillPage() {
   const [discardOpen, setDiscardOpen] = useState(false)
   const [continueOpen, setContinueOpen] = useState(false)
   const [finalConfirmOpen, setFinalConfirmOpen] = useState(false)
+  const [unusedCaptures, setUnusedCaptures] = useState<AttachmentKind[]>([])
   const [error, setError] = useState<string | null>(null)
   const [validationAttempt, setValidationAttempt] = useState<{ recordedAt: number; final: boolean } | null>(null)
   const [lineCatalogues, setLineCatalogues] = useState<Record<string, Record<string, LineParameterRule>> | undefined>()
@@ -533,7 +535,9 @@ export function FormFillPage() {
     setError(null)
     setInfo(null)
     try {
-      if ((await checkFinalSubmit()).blocked) return
+      const { blocked, values } = await checkFinalSubmit()
+      if (blocked) return
+      setUnusedCaptures(submission ? (await unusedCapturesOfForm(submission, values)).map(file => file.kind) : [])
       setFinalConfirmOpen(true)
     } catch (err) {
       setError(errorMessageFa(err, 'خطا در ارسال نهایی'))
@@ -880,6 +884,7 @@ export function FormFillPage() {
       <FinalSubmitDialog
         open={finalConfirmOpen}
         busy={busy}
+        unusedCaptures={unusedCaptures}
         onCancel={() => setFinalConfirmOpen(false)}
         onConfirm={() => void handleFinalSubmit()}
       />

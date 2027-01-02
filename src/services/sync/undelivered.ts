@@ -45,6 +45,22 @@ export function latestEditMarker(
 }
 
 /**
+ * The marker for an edit being made now: above every marker this round has had or sent (issue S-59).
+ *
+ * What was delivered is remembered as one number for the whole round, so an edit marked by the clock
+ * alone went unnoticed when the clock had been set back since the last late receipt. Only the marker is
+ * raised; when the reading was taken stays what the clock said.
+ */
+export function nextEditMarker(
+  sheet: Pick<LogSheet, 'entries' | 'sheetFormLocallyEditedAt' | 'lateProgressSentMarker' | 'lateProgressKeptMarker'>,
+  now: number = Date.now()
+): number {
+  const highest = Math.max(
+    latestEditMarker(sheet) ?? 0, sheet.lateProgressSentMarker ?? 0, sheet.lateProgressKeptMarker ?? 0)
+  return Math.max(now, highest + 1)
+}
+
+/**
  * Whether an expired draft still owes the server a late-progress push (P-01): it has local edits,
  * and none of them has been answered yet. "Answered" is either way — kept, or refused by a server
  * older than V25 — so each state of the markers is sent exactly once, and a newer edit sends again.
@@ -106,10 +122,17 @@ export function holdsUndeliveredFile(file: Pick<LocalAttachment, 'syncStatus' | 
   return file.syncStatus !== 'synced' || !!file.pendingDelete
 }
 
+/** Whether a draft holds a save the server has not answered. The draft lane, sign-out and the inventory all ask this. */
+export function hasUnsentDraftEdit(row: Pick<LocalFormSubmission, 'locallyEditedAt' | 'draftSyncedAt'>): boolean {
+  return row.locallyEditedAt != null && (row.draftSyncedAt == null || row.locallyEditedAt > row.draftSyncedAt)
+}
+
 /** The same question for a form filing. */
 export function holdsUndeliveredAnswers(row: LocalFormSubmission): boolean {
   if (row.syncConflict) return true
   if (row.status !== 'draft') return row.syncStatus !== 'synced'
+  // Saved again while an earlier save was on its way: that one's answer says nothing about this one (S-57).
+  if (hasUnsentDraftEdit(row)) return true
   // A draft that came from the server and was not touched here: rows of builds before S-53 say nothing
   // about their draft. A refused filing being corrected is `pending`, so it never reads as one.
   const serversOwnCopy = row.draftSyncStatus == null && row.syncStatus === 'synced' && row.locallyEditedAt == null

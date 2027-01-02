@@ -5,6 +5,7 @@ import {
 } from '@/services/api'
 import { payloadBytes, submitInChunks } from '@/services/sync/submitChunks'
 import { getLogSheetsByStatus, updateLogSheetFrom } from '@/services/storage'
+import { noteReadingsDelivered } from '@/services/sync/deliveryOrder'
 import { settleArchivedEdits } from '@/services/storage/logSheetArchive'
 import { getSessionUserId } from '@/services/auth/sessionContext'
 import {
@@ -285,6 +286,7 @@ async function applyProgressOutcome(
     return 'refused'
   }
 
+  noteReadingsDelivered(sheet.serverId!, pushedMarkers.keys())
   await updateLogSheetFrom(sheet.localId, current => {
     if (current.status !== 'draft' || resolveLocalWorkOwner(current) !== resolveLocalWorkOwner(sheet)) return {}
     const entries = clearMarkersForAcceptedEntries(current.entries, pushedMarkers)

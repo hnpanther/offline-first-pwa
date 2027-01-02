@@ -279,9 +279,10 @@ describe('restoreArchivedEntries — readings', () => {
     expect(live?.entries[0].locallyEditedAt).toBe(LATER)
   })
 
-  it('keeps the live sheet’s own createdAt/updatedAt', async () => {
-    // These two are the version this device last saw, echoed back on submit and compared by the
-    // server. Replacing them with the archive's would report a base the device no longer holds.
+  it('never reports the archive’s times: a restored reading is an edit made now', async () => {
+    // The times are what this device last saw, echoed back on submit and compared by the server. The
+    // archive's would report a base the device no longer holds, and the live row's may be the time of the
+    // very reading that was removed since, which the server refuses to take back (S-55).
     await archivedAndCleared(
       [entry('1', { temp: 42 }, { createdAt: 111, updatedAt: 222 })],
       [entry('1', {}, { createdAt: 999, updatedAt: 1_000 })]
@@ -291,7 +292,18 @@ describe('restoreArchivedEntries — readings', () => {
 
     const live = await getLogSheetByServerId(SERVER_ID)
     expect(live?.entries[0].createdAt).toBe(999)
-    expect(live?.entries[0].updatedAt).toBe(1_000)
+    expect(live?.entries[0].updatedAt).toBe(LATER)
+  })
+
+  it('leaves a reading a supervisor rejected with the times the server gave it', async () => {
+    await archivedAndCleared(
+      [entry('1', { temp: 42 }, { updatedAt: 222 })],
+      [entry('1', {}, { updatedAt: undefined, rejection: { reason: 'اشتباه', at: 5 } as never })]
+    )
+
+    await restoreArchivedEntries(SERVER_ID, OP1, ['1'], LATER)
+
+    expect((await getLogSheetByServerId(SERVER_ID))?.entries[0].updatedAt).toBeUndefined()
   })
 
   it('carries filledVia, because the server never sends it back', async () => {

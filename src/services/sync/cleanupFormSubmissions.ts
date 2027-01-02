@@ -1,5 +1,6 @@
 import { db } from '@/services/storage/db'
 import { getSettings } from '@/services/storage'
+import { attachmentIdsOf } from '@/services/storage/attachments'
 import {
   getAllFormSubmissions
 } from '@/services/storage/formSubmissions'
@@ -78,7 +79,10 @@ export async function purgeLocalFormSubmissions(
       const policy = resolveRetentionWindows((await getSettings()).deviceRetention)
       if (!isEligibleForFormLocalPurge(current, now, policy)) return current
       const files = db.attachments.where('formSubmissionLocalId').equals(current.localId)
-      if (await files.clone().filter(holdsUndeliveredFile).count()) return current
+      // A capture no answer of the delivered form names is never sent, so it holds nothing back: the
+      // final submit removes them, and these are left from before it did (issue S-58).
+      if (await files.clone().filter(file => holdsUndeliveredFile(file) &&
+        (!!file.pendingDelete || attachmentIdsOf(current.formData?.[file.fieldKey]).includes(file.id))).count()) return current
       await files.delete()
       await db.formSubmissions.delete(current.id!)
       return undefined

@@ -9,10 +9,11 @@ import { getSessionUserId } from '@/services/auth/sessionContext'
 import type { FieldDefinition } from '@/types/sync'
 import {
   coerceFormSubmissionServerStatus,
+  type LocalAttachment,
   type LocalFormSubmission,
   type SyncStatus
 } from '@/types'
-import { isFormUnderCorrection, isRefusedForm } from '@/services/sync/undelivered'
+import { hasUnsentDraftEdit, isFormUnderCorrection, isRefusedForm } from '@/services/sync/undelivered'
 import { isFormSubmissionVisibleToSession } from '@/utils/formSubmissionVisibility'
 import { replaceAttachmentReference } from '@/utils/attachmentReference'
 import { formEditorBaseDigest } from '@/utils/formEditorRecovery'
@@ -58,10 +59,8 @@ export function isFormDraftOwnedByUser(
   if (!isFormSubmissionOutboundOwnedByUser(row, userId)) return false
   if (row.pendingDiscard) return false
   if (row.status !== 'draft' || row.syncConflict) return false
-  if (row.locallyEditedAt == null) return false
   // Already mirrored at this exact edit stamp — wait for a newer save.
-  if (row.draftSyncedAt != null && row.draftSyncedAt >= row.locallyEditedAt) return false
-  return true
+  return hasUnsentDraftEdit(row)
 }
 
 /** Final-submit lane — finished work waiting for a server outcome. */
@@ -308,10 +307,24 @@ async function reconcileRemovedMedia(form: LocalFormSubmission, next: Record<str
   }
 }
 
+/**
+ * The files this form's author captured here that none of `answers` names: taken and then hidden by
+ * another answer, taken again, or left by an edit that was never saved. While the form is a draft its
+ * fields offer them back; the final submit removes them (issue S-58).
+ */
+export async function unusedCapturesOfForm(
+  form: Pick<LocalFormSubmission, 'localId' | 'createdByUserId' | 'fieldDefinitionsSnapshot'>,
+  answers: Record<string, unknown>
+): Promise<LocalAttachment[]> {
+  const asked = askedAnswers(await withRemintedFileIds(form.localId, answers), form.fieldDefinitionsSnapshot ?? [])
+  return db.attachments.where('formSubmissionLocalId').equals(form.localId).filter(file =>
+    !file.pendingDelete && (!file.createdByUserId || file.createdByUserId === form.createdByUserId) &&
+    !attachmentIdsOf(asked[file.fieldKey]).includes(file.id)).toArray()
+}
+
 /** Local work the server has not received: an edit not yet mirrored, or a refused final being corrected. */
 function hasUnsentAnswers(row: LocalFormSubmission): boolean {
-  return !!row.underCorrection ||
-    (row.locallyEditedAt != null && (row.draftSyncedAt == null || row.locallyEditedAt > row.draftSyncedAt))
+  return !!row.underCorrection || hasUnsentDraftEdit(row)
 }
 
 /**
@@ -424,6 +437,8 @@ export async function markFormSubmissionLocallyFinal(
     const existing = await getFormSubmission(localId)
     if (!existing || existing.pendingDiscard || existing.status !== 'draft' || existing.syncConflict) return existing
     await reconcileRemovedMedia(existing, formData)
+    // Nothing would ever send or offer them after this; the dialog has just said how many there are.
+    for (const file of await unusedCapturesOfForm(existing, formData)) await removeAttachment(file.id)
     const now = Date.now()
     const next: LocalFormSubmission = {
       ...existing,
@@ -503,7 +518,8 @@ export async function applyFormDraftSyncResult(
         serverStatus: 'DRAFT',
         serverUpdatedAt: result.updatedAt ?? existing.serverUpdatedAt,
         unansweredDraftIds: undefined,
-        draftSyncStatus: 'synced',
+        // A save made meanwhile is still on this device only (issue S-57).
+        draftSyncStatus: stillSameEdit || existing.locallyEditedAt == null ? 'synced' : 'pending',
         draftSyncedAt: stillSameEdit ? existing.locallyEditedAt : existing.draftSyncedAt,
         draftSyncError: undefined,
         updatedAt: Date.now()
