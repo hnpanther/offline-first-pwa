@@ -83,7 +83,7 @@ describe('delivery', () => {
 
   it('keeps it, key and all, when the link dies or the server asks to try later', async () => {
     await saveLogSheet(round({ excuseRequest: request() }))
-    submitRoundExcuses.mockRejectedValueOnce(new ApiError('بدون اتصال', 0))
+    submitRoundExcuses.mockRejectedValueOnce(new ApiError(0, 'بدون اتصال'))
     await pushPendingExcuses()
     expect((await getLogSheet('r1'))?.excuseRequest).toEqual(request())
     answer('RETRY_LATER')

@@ -43,7 +43,10 @@ import { CalculatedFieldPreview } from './CalculatedFieldPreview'
 import { calculationDisplay, isCalculatedDataType, isCalculatedValue } from '@/utils/calculation'
 import { isLookupDataType, isLookupMulti, lookupChoices, lookupDisplayValue } from '@/utils/lookupValue'
 import { previousReadingText, showsPreviousReading } from '@/utils/previousReading'
+import { FormAssetCardSlot } from './FormAssetCardSlot'
 import { assetDisplay, isAssetBlank, isAssetDataType, searchesWholePlant } from '@/utils/assetValue'
+import { isUnitDataType, unitDisplay, unitIdOf, type UnitChoice } from '@/utils/unitValue'
+import { UnitFieldInput } from './UnitFieldInput'
 import { isFieldValueBlank } from '@/utils/formDataValidation'
 import { identityScanConfig, scanFieldConfig } from '@/services/scan/scanFieldFill'
 import { formatCoordinate, parseCoordinate } from '@/services/device/geolocation'
@@ -148,6 +151,10 @@ function formatReadOnlyValue(def: FieldDefinition, val: unknown): { value: strin
     return { value: assetDisplay(val) ?? '—' }
   }
 
+  if (isUnitDataType(def.dataType)) {
+    return { value: unitDisplay(val) ?? '—' }
+  }
+
   if (def.dataType === 'lines') {
     const count = Array.isArray(val) ? val.length : 0
     return { value: count === 0 ? '—' : `${count} ردیف` }
@@ -219,6 +226,10 @@ export function buildValidationRules(def: FieldDefinition): RegisterOptions {
     return def.required
       ? { validate: value => !isAssetBlank(value) || 'این فیلد الزامی است' }
       : {}
+  }
+
+  if (isUnitDataType(def.dataType)) {
+    return def.required ? { validate: value => unitIdOf(value) != null || 'این فیلد الزامی است' } : {}
   }
 
   if (def.dataType === 'lines') {
@@ -335,6 +346,10 @@ interface DynamicClassFormProps {
   }
   /** Form whose asset fields should search. Absent on a log sheet, which has no asset questions. */
   formDefinitionId?: string
+  /** Equipment fields whose author asked for the equipment's state or history under them (backend V92). */
+  assetCardFields?: ReadonlySet<string>
+  /** The units a field of type `unit` may name, as they came with the form (backend V92). */
+  units?: UnitChoice[]
   /**
    * Where this form's signatures stand (backend roadmap §32): the server's verdicts and this
    * device's baselines, keyed by `owner` — `"sheet"` for the round's own questions, the asset id
@@ -567,6 +582,8 @@ function hasAttachmentOwner(
  * Mounted again when the answers that decide what is asked are other ones: `useWatch` keeps reading
  * the names it was first given.
  */
+const NO_UNITS: UnitChoice[] = []
+
 export function DynamicClassForm(props: DynamicClassFormProps) {
   const sources = useMemo(() => dependencySourceKeys(props.fields), [props.fields])
   return <ClassFormBody key={sources.join('|')} {...props} sources={sources} />
@@ -583,6 +600,8 @@ function ClassFormBody({
   attachmentContext,
   signatureContext,
   formDefinitionId,
+  assetCardFields,
+  units = NO_UNITS,
   previousReadings,
   alarmedFields,
   layout
@@ -926,18 +945,38 @@ function ClassFormBody({
           control={control}
           rules={rules}
           render={({ field: f }) => (
-            <AssetFieldInput
-              label={def.label + (def.required ? ' *' : '')}
-              formId={formDefinitionId}
-              logSheetId={attachmentContext?.logSheetServerId}
-              fieldKey={def.key}
-              onlineOnly={def.validation?.capture !== 'OFFLINE'}
-              plantWide={searchesWholePlant(def.validation)}
-              scan={readOnly ? undefined : identityScanConfig(def)}
-              value={f.value}
-              onChange={f.onChange}
-              error={error}
-            />
+            <>
+              <AssetFieldInput
+                label={def.label + (def.required ? ' *' : '')}
+                formId={formDefinitionId}
+                logSheetId={attachmentContext?.logSheetServerId}
+                fieldKey={def.key}
+                onlineOnly={def.validation?.capture !== 'OFFLINE'}
+                plantWide={searchesWholePlant(def.validation)}
+                scan={readOnly ? undefined : identityScanConfig(def)}
+                value={f.value}
+                onChange={f.onChange}
+                error={error}
+              />
+              {!readOnly && formDefinitionId && assetCardFields?.has(def.key) && (
+                <FormAssetCardSlot formId={formDefinitionId} fieldKey={def.key} value={f.value} />
+              )}
+            </>
+          )}
+        />
+        </FieldHelp>
+      )
+    }
+
+    if (isUnitDataType(def.dataType)) {
+      return (
+        <FieldHelp key={fieldName} id={fieldName} helpText={def.helpText}>
+        <Controller
+          name={fieldName}
+          control={control}
+          rules={rules}
+          render={({ field: f }) => (
+            <UnitFieldInput def={def} units={units} value={f.value} onChange={f.onChange} error={error} />
           )}
         />
         </FieldHelp>
@@ -1102,7 +1141,7 @@ function ClassFormBody({
         const def = required === slot.def.required ? slot.def : { ...slot.def, required }
         if (dependencyOf(def)?.effect !== 'ENABLE') return asked ? renderInput(def, fieldName, true) : null
         return (
-          <WaitingField key={fieldName} open={asked} reason={dependencyReasonFa(def, sorted)}>
+          <WaitingField key={fieldName} open={asked} reason={dependencyReasonFa(def, sorted, units)}>
             {renderInput(def, fieldName, asked)}
           </WaitingField>
         )

@@ -96,7 +96,7 @@ export async function continueRemovedForm(
       clientActionId: undefined, draftClientActionId: uuidv4(), submittedAt: undefined, syncedAt: undefined,
       draftSyncedAt: undefined, locallyEditedAt: now, syncError: undefined, draftSyncError: undefined,
       lastSubmitOutcome: undefined, underCorrection: undefined, approvalPolicy: undefined,
-      verificationNumber: undefined, createdAt: now, updatedAt: now
+      verificationNumber: undefined, needs: undefined, createdAt: now, updatedAt: now
     }
     let missingFiles = 0
     for (const file of await db.attachments.where('formSubmissionLocalId').equals(localId).toArray()) {

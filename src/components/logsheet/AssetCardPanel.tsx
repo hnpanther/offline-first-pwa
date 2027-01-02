@@ -23,7 +23,7 @@ import BuildOutlinedIcon from '@mui/icons-material/BuildOutlined'
 import ExpandLessIcon from '@mui/icons-material/ExpandLess'
 import ExpandMoreIcon from '@mui/icons-material/ExpandMore'
 import { useAppStore } from '@/store'
-import { fetchAssetHistory } from '@/services/api'
+import { fetchAssetHistory, type AssetHistoryPage } from '@/services/api'
 import { ApiError } from '@/services/api/client'
 import { canReachServer } from '@/utils/connectivity'
 import { formatJalaliDate, formatJalaliDateTime, formatTimeOfDay } from '@/utils/formatDate'
@@ -134,6 +134,16 @@ interface AssetCardPanelProps {
   /** Absent for a round raised on this device and not yet synced. */
   logSheetServerId?: number | string
   assetId: string
+  /** Set under a form's equipment field (backend V92), where there is no round to ask about. */
+  form?: AssetCardInForm
+}
+
+export interface AssetCardInForm {
+  /** The field shows the equipment's present state; false leaves the history alone. */
+  showsState: boolean
+  /** Earlier records are shown to this person for this equipment. */
+  showsHistory: boolean
+  loadHistory: (cursor: HistoryCursor | undefined, source: HistorySource, signal: AbortSignal) => Promise<AssetHistoryPage>
 }
 
 /**
@@ -149,7 +159,7 @@ interface AssetCardPanelProps {
  * object on every save of any asset, and the operator would lose the page they had just fetched.
  * A refreshed card still joins correctly: pages are merged by round, never appended blindly.
  */
-export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: AssetCardPanelProps) {
+export function AssetCardPanel({ card, fields, logSheetServerId, assetId, form }: AssetCardPanelProps) {
   const isOnline = useAppStore(s => s.isOnline)
   const serverReachable = useAppStore(s => s.serverReachable)
   const [source, setSource] = useState<HistorySource>(readHistorySource)
@@ -178,7 +188,9 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
   const level = alarmLevelOf(card)
   const condition = shownCondition(card)
   const criticality = criticalityLabel(card.criticality)
-  const availability = historyAvailability(logSheetServerId, canReachServer(isOnline, serverReachable))
+  const showsState = form?.showsState ?? true
+  const offersHistory = form?.showsHistory ?? true
+  const availability = historyAvailability(form ? 'form' : logSheetServerId, canReachServer(isOnline, serverReachable))
 
   const toggleHistory = () => {
     setCollapsed(previous => {
@@ -186,7 +198,7 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
       return !previous
     })
   }
-  const offersMore = offersMoreHistory(card, source)
+  const offersMore = offersHistory && offersMoreHistory(card, source)
   const showsHistory = rounds.length > 0 || (offersMore && !exhausted)
   const endNote = historyEndNote(exhausted, older.length, limit.reached, limit.maxRounds, source)
   const roundCount = rounds.length - filingCount
@@ -213,14 +225,16 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
   }
 
   const loadMore = async () => {
-    if (availability !== 'ready' || logSheetServerId == null) return
+    if (availability !== 'ready' || (!form && logSheetServerId == null)) return
     request.current?.abort()
     const controller = new AbortController()
     request.current = controller
     setLoading(true)
     setError(null)
     try {
-      const page = await fetchAssetHistory(logSheetServerId, assetId, cursor, undefined, controller.signal, source)
+      const page = form
+        ? await form.loadHistory(cursor, source, controller.signal)
+        : await fetchAssetHistory(logSheetServerId!, assetId, cursor, undefined, controller.signal, source)
       if (controller.signal.aborted) return
       setOlder(previous => appendOccasions(previous, occasionsOf(page.rounds, page.filings, source)))
       setCursor(page.next ?? cursor)
@@ -229,7 +243,7 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
     } catch (err) {
       if (controller.signal.aborted) return
       setError(err instanceof ApiError && err.status === 403
-        ? 'دسترسی به سوابق این تجهیز در این لاگ‌شیت وجود ندارد.'
+        ? (form ? 'دسترسی به سوابق این تجهیز وجود ندارد.' : 'دسترسی به سوابق این تجهیز در این لاگ‌شیت وجود ندارد.')
         : 'دریافت سوابق ممکن نشد؛ دوباره تلاش کنید.')
     } finally {
       if (!controller.signal.aborted) setLoading(false)
@@ -243,16 +257,18 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
       sx={{ border: 1, borderColor: 'divider', borderRadius: 1, p: 1.25, mb: 2, minWidth: 0, maxWidth: '100%' }}
     >
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 0.75, mb: 1 }}>
-        <Chip
-          data-alarm-level={level}
-          icon={level === 'NORMAL'
-            ? <CheckCircleOutlineIcon sx={{ fontSize: 14 }} />
-            : <WarningAmberIcon sx={{ fontSize: 14 }} />}
-          label={level === 'NORMAL' ? 'بدون هشدار باز' : `هشدار باز: ${ALARM_LEVEL_LABELS[level]}`}
-          size="small"
-          color={level === 'DANGER' ? 'error' : level === 'WARNING' ? 'warning' : 'default'}
-          variant={level === 'NORMAL' ? 'outlined' : 'filled'}
-        />
+        {showsState && (
+          <Chip
+            data-alarm-level={level}
+            icon={level === 'NORMAL'
+              ? <CheckCircleOutlineIcon sx={{ fontSize: 14 }} />
+              : <WarningAmberIcon sx={{ fontSize: 14 }} />}
+            label={level === 'NORMAL' ? 'بدون هشدار باز' : `هشدار باز: ${ALARM_LEVEL_LABELS[level]}`}
+            size="small"
+            color={level === 'DANGER' ? 'error' : level === 'WARNING' ? 'warning' : 'default'}
+            variant={level === 'NORMAL' ? 'outlined' : 'filled'}
+          />
+        )}
         {condition && (
           <Chip
             data-condition={condition}
@@ -336,16 +352,16 @@ export function AssetCardPanel({ card, fields, logSheetServerId, assetId }: Asse
         </Box>
       )}
 
-      {(card.recentRounds || source === 'FORM') && rounds.length === 0 && (
+      {offersHistory && (card.recentRounds || source === 'FORM') && rounds.length === 0 && (
         <Typography variant="caption" color="text.secondary" component="div">
           {source === 'FORM'
             ? 'فرم پذیرفته‌شده‌ای با قرائت این تجهیز ثبت نشده است.'
             : source === 'ALL'
-              ? 'سابقهٔ پذیرفته‌شده‌ای از این تجهیز پیش از این لاگ‌شیت ثبت نشده است.'
-              : 'دور پذیرفته‌شده‌ای از این تجهیز پیش از این لاگ‌شیت ثبت نشده است.'}
+              ? `سابقهٔ پذیرفته‌شده‌ای از این تجهیز ${form ? '' : 'پیش از این لاگ‌شیت '}ثبت نشده است.`
+              : `دور پذیرفته‌شده‌ای از این تجهیز ${form ? '' : 'پیش از این لاگ‌شیت '}ثبت نشده است.`}
         </Typography>
       )}
-      {card.recentRounds !== undefined || card.recentFilings !== undefined || offersMore ? (
+      {offersHistory && (card.recentRounds !== undefined || card.recentFilings !== undefined || offersMore) ? (
         // Rounds, forms or both (backend V67). Shown even when the choice leaves nothing, so the
         // operator can always choose again.
         <ToggleButtonGroup

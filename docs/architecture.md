@@ -65,6 +65,9 @@ Dexie store or the server path it uses, and the test that shows it working. File
 | Which forms this person may file | `FormListPage.tsx` | `formCatalogSync.ts`, `formFillGate.ts`, `formFilingUnits.ts` | `formDefinitions` | `formDefinitions.test.ts` |
 | Draft, final submission, delivery | `FormFillPage.tsx` | `formSubmissions.ts`, `formDraftSync.ts`, `formSubmitSync.ts`, `deliveryOrder.ts` | `formSubmissions`, `/api/form-submissions` | `formSync.test.ts`, `formLostAnswer.test.ts` |
 | History from the server | `FormListPage.tsx` | `formHistorySync.ts`, `removedForms.ts` | `formSubmissions` | `formHistorySync.test.ts` |
+| What became of a report | `FilingNeedResults.tsx` | `filingNeeds.ts` | `formSubmissions` | `filingNeeds.test.ts` |
+| The equipment's card under a form field | `FormAssetCardSlot.tsx` | `formAssetCard.ts` | — | `formAssetCard.test.ts` |
+| A field that names a unit | `UnitFieldInput.tsx` | `unitValue.ts` | `formDefinitions` | `unitValue.test.ts` |
 | Looking a permit up and its stages | `FormVerifyPage.tsx`, `StageFieldInput.tsx` | `formVerification.ts` | online only | `formLookupLogout.test.ts` |
 
 ### Buttons, sync, session and device

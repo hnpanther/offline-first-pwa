@@ -7,6 +7,7 @@ import {
   stateConditionFieldKeys
 } from '@/utils/fieldValidation'
 import { lookupChoices } from '@/utils/lookupValue'
+import { isUnitDataType, unitIdOf, unitLabel, type UnitChoice } from '@/utils/unitValue'
 
 /**
  * Fields that wait for another answer (backend roadmap §84): shown, opened or made required only
@@ -100,8 +101,9 @@ export function evaluateDependencies(fields: Field[], answers: Answers): Depende
   }
 }
 
-/** A reference-list answer is asked about by its codes; every other answer as it is. */
+/** A reference-list answer is asked about by its codes, a unit by its id; every other answer as it is. */
 function readable(value: unknown): unknown {
+  if (value && typeof value === 'object' && (value as { type?: unknown }).type === 'unit') return unitIdOf(value)
   const items = Array.isArray(value) ? value : [value]
   if (!items.some(item => item && typeof item === 'object')) return value
   const codes = lookupChoices(value).map(choice => choice.code)
@@ -147,14 +149,22 @@ export function dependencySourceKeys(fields: Field[]): string[] {
   return [...wanted]
 }
 
-/** «فقط وقتی …» beside a field that is not open yet. */
-export function dependencyReasonFa(field: Field, fields: Array<Pick<FieldDefinition, 'key' | 'label'>>): string {
+/** «فقط وقتی …» beside a field that is not open yet. A unit is compared by its id and read by its name. */
+export function dependencyReasonFa(
+  field: Field, fields: Array<Pick<FieldDefinition, 'key' | 'label' | 'dataType'>>, units: UnitChoice[] = []
+): string {
   const dependency = dependencyOf(field)
   if (!dependency) return ''
   const labelOf = (key: string) => fields.find(f => lower(f.key) === lower(key))?.label || key
+  const valuesOf = (condition: FieldDependency['when'][number]) =>
+    !isUnitDataType(fields.find(f => lower(f.key) === lower(condition.field))?.dataType) ? condition.values
+      : condition.values?.map(id => {
+        const unit = units.find(u => String(u.id) === String(id))
+        return unit ? unitLabel(unit) : id
+      })
   const parts = dependency.when.map(condition => condition.op === 'severity'
     ? `${labelOf(condition.field)} در وضعیت ${(condition.values ?? [])
         .map(v => FIELD_SEVERITY_LABELS_FA[v as keyof typeof FIELD_SEVERITY_LABELS_FA] ?? v).join(' یا ')}`
-    : gateSummaryFa({ ...condition, field: labelOf(condition.field) } as FieldStateGate))
+    : gateSummaryFa({ ...condition, field: labelOf(condition.field), values: valuesOf(condition) } as FieldStateGate))
   return `فقط وقتی ${parts.filter(Boolean).join(dependency.match === 'ANY' ? ' یا ' : ' و ')}`
 }

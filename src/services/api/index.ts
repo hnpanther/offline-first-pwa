@@ -13,6 +13,7 @@
 
 import { apiClient, ApiError } from './client'
 import type {
+  FormAssetCard,
   AssetCard,
   AssetCardRound,
   AssetCardFiling,
@@ -32,6 +33,7 @@ import type {
 import type { AssetFieldOverrideSnapshot, FieldDefinition, IssuedEntrySchema } from '@/types/sync'
 import type { LoginRequest, LoginResponse, SignInAnswer, SignInCodeRequired, LoginCaptcha } from '@/types/auth'
 import type { EnrollmentStateResponse, LoginChallengeResponse, WipeConfirmedResponse } from '@/types/device'
+import { roundNumber } from '@/utils/ids'
 import { measuredRequest } from '@/services/clock/serverClock'
 
 // ===========================================================================
@@ -140,6 +142,8 @@ export async function confirmDeviceWipe(
 /** Server log sheet shape returned by inbox / claim / release. */
 export interface ServerLogSheet {
   id: number
+  /** This round and no other (backend V92): a restored server can give `id` to a second round. */
+  roundKey?: string | null
   localId?: string | null
   templateId?: number | null
   templateName?: string | null
@@ -360,6 +364,12 @@ export async function fetchLogSheetInbox(held = '', signal?: AbortSignal): Promi
  * asked with `source` ALL or FORM also carries `filings`, and `next` names a round
  * (`beforeSheetId`) or a filing (`beforeFilingId`) — never both.
  */
+export interface AssetHistoryCursor {
+  beforeAt: number
+  beforeSheetId?: number
+  beforeFilingId?: number
+}
+
 export interface AssetHistoryPage {
   rounds: AssetCardRound[]
   filings?: AssetCardFiling[]
@@ -381,23 +391,51 @@ export interface AssetHistoryPage {
 export async function fetchAssetHistory(
   serverId: number | string,
   assetId: number | string,
-  cursor?: { beforeAt: number; beforeSheetId?: number; beforeFilingId?: number },
+  cursor?: AssetHistoryCursor,
   limit?: number,
   signal?: AbortSignal,
   source: 'ALL' | 'ROUND' | 'FORM' = 'ROUND'
 ): Promise<AssetHistoryPage> {
+  const query = historyQuery(cursor, source) + (limit != null ? `&limit=${limit}` : '')
+  return apiClient.get<AssetHistoryPage>(
+    `/api/log-sheets/${encodeURIComponent(String(serverId))}/assets/${encodeURIComponent(String(assetId))}/history?${query}`,
+    signal
+  )
+}
+
+function historyQuery(cursor: AssetHistoryCursor | undefined, source: 'ALL' | 'ROUND' | 'FORM'): string {
   const params = new URLSearchParams()
   if (cursor) {
     params.set('beforeAt', String(cursor.beforeAt))
     if (cursor.beforeFilingId != null) params.set('beforeFilingId', String(cursor.beforeFilingId))
     else if (cursor.beforeSheetId != null) params.set('beforeSheetId', String(cursor.beforeSheetId))
   }
-  if (limit != null) params.set('limit', String(limit))
   params.set('source', source)
+  return params.toString()
+}
+
+function formAssetPath(formId: string, fieldKey: string, assetId: string): string {
+  return `/api/forms/${encodeURIComponent(formId)}/fields/${encodeURIComponent(fieldKey)}/assets/${encodeURIComponent(assetId)}`
+}
+
+/**
+ * What a form shows about the equipment just chosen in one of its fields (backend V92). Online only and
+ * never stored. 403 means this field, or this equipment, is not one the person is told about; a server
+ * older than V92 answers 404.
+ */
+export async function fetchFormAssetCard(
+  formId: string, fieldKey: string, assetId: string, signal?: AbortSignal
+): Promise<FormAssetCard> {
+  return apiClient.get<FormAssetCard>(`${formAssetPath(formId, fieldKey, assetId)}/card`, signal)
+}
+
+/** «سوابق بیشتر» of that equipment, with the cursor and source of {@link fetchAssetHistory}. */
+export async function fetchFormAssetHistory(
+  formId: string, fieldKey: string, assetId: string, cursor: AssetHistoryCursor | undefined,
+  source: 'ALL' | 'ROUND' | 'FORM', signal?: AbortSignal
+): Promise<AssetHistoryPage> {
   return apiClient.get<AssetHistoryPage>(
-    `/api/log-sheets/${encodeURIComponent(String(serverId))}/assets/${encodeURIComponent(String(assetId))}/history?${params.toString()}`,
-    signal
-  )
+    `${formAssetPath(formId, fieldKey, assetId)}/history?${historyQuery(cursor, source)}`, signal)
 }
 
 export async function fetchLogSheetBundle(
@@ -752,6 +790,7 @@ export interface AttachmentDto {
 export async function uploadAttachment(params: {
   id: string
   logSheetServerId?: string | number
+  roundKey?: string
   formSubmissionId?: string | number
   /** Omitted for media answering the round's own question — see `LocalAttachment.assetId`. */
   assetId?: string | number
@@ -769,7 +808,8 @@ export async function uploadAttachment(params: {
   if (params.formSubmissionId != null) {
     form.append('formSubmissionId', String(params.formSubmissionId))
   } else if (params.logSheetServerId != null) {
-    form.append('logSheetId', String(params.logSheetServerId))
+    form.append('logSheetId', String(roundNumber(params.logSheetServerId)))
+    if (params.roundKey) form.append('roundKey', params.roundKey)
   } else {
     throw new Error('uploadAttachment requires logSheetServerId or formSubmissionId')
   }
@@ -847,6 +887,7 @@ export interface ApiLogSheetEntry {
 
 /** Payload shape expected by POST /api/log-sheets/batch */
 export interface LogSheetBatchItem {
+  roundKey?: string
   id?: number | string
   serverId?: number | string
   localId: string
@@ -949,6 +990,7 @@ export interface LogSheetProgressResult {
  * the clock.
  */
 export interface LogSheetProgressItem {
+  roundKey?: string
   serverId: number | string
   localId: string
   operatorName?: string
@@ -1027,6 +1069,7 @@ export async function pushLogSheetProgressBatch(
 // ===========================================================================
 
 export interface RoundExcuseItem {
+  roundKey?: string
   logSheetId: number
   reasonCode: string
   comment?: string
@@ -1062,6 +1105,7 @@ export interface NfcFaultReportSubmitResult {
 
 /** Payload shape expected by POST /api/nfc-fault-reports/batch */
 export interface NfcFaultReportBatchItem {
+  roundKey?: string
   logSheetId: number
   assetId: number
   reason?: string
@@ -1123,7 +1167,9 @@ export interface FormDefinitionDto {
   referenceDocuments?: ReferenceDocumentDto[] | null
   /** Field references and read-only instructions. Absent when the form has no instruction. */
   layout?: Array<{ type?: string | null; key?: string | null; id?: number | string | null; body?: string | null }> | null
-  /** True when this app did not send, in `X-Client-Features`, a feature the form needs (`layout-v1`, `conditional-v1`). */
+  /** The units its fields of type `unit` may name (backend V92). */
+  units?: Array<{ id: number | string; code?: string | null; name?: string | null }> | null
+  /** True when the form needs `layout-v1`, `conditional-v1` or `unit-field-v1`, all of which this app sends in `X-Client-Features`. */
   upgradeRequired?: boolean | null
 }
 
@@ -1152,6 +1198,8 @@ export interface FormSubmissionDto {
   verificationNumber?: string
   verificationValidFrom?: number
   verificationValidUntil?: number
+  /** Backend V92, additive: what became of the needs the filing raised; absent when it raised none. */
+  needs?: unknown
 }
 
 export interface FormDraftRequest {

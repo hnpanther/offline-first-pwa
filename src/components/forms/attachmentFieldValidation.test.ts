@@ -57,7 +57,7 @@ describe('buildValidationRules for a media field', () => {
   })
 
   it('uses the same rule for audio and video fields', () => {
-    for (const dataType of ['audio', 'video']) {
+    for (const dataType of ['audio', 'video'] as const) {
       expect(runValidate(field({ dataType }), buildAttachmentRef([]))).toBe('این فیلد الزامی است')
       expect(runValidate(field({ dataType }), buildAttachmentRef(['a']))).toBe(true)
     }

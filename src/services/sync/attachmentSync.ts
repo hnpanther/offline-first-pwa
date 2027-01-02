@@ -431,12 +431,15 @@ async function uploadOne(
     // Not an error: the sheet/form draft has not synced yet, so the server has nowhere to put this.
     return 'failed'
   }
+  const round = formOwner ? undefined
+    : (attachment.logSheetLocalId ? await getLogSheet(attachment.logSheetLocalId) : undefined)
+      ?? await getLogSheetByServerId(toIdString(serverOwnerId))
   try {
     await uploadAttachment({
       id: attachment.id,
       ...(formOwner
         ? { formSubmissionId: serverOwnerId }
-        : { logSheetServerId: serverOwnerId }),
+        : { logSheetServerId: serverOwnerId, roundKey: round?.roundKey }),
       assetId: formOwner ? undefined : attachment.assetId,
       fieldKey: attachment.fieldKey,
       lineRowId: attachment.lineRowId,

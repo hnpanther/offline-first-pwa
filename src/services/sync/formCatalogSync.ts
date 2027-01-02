@@ -27,6 +27,7 @@ export async function pullFillableForms(signal?: AbortSignal, expected?: PullSco
       requiredLookups: mapRequiredLookups(dto.requiredLookups),
       referenceDocuments: mapReferenceDocuments(dto.referenceDocuments),
       layout: dto.layout ?? undefined,
+      units: dto.units ?? undefined,
       approvalPolicy: approvalPolicyOf(dto.approvalPolicy),
       verificationNumberField: dto.verificationNumberField || undefined,
       tabletFiling: dto.tabletFiling === false ? false : undefined,

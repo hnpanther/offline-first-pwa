@@ -5,6 +5,7 @@ import { db } from '@/services/storage/db'
 
 import {
   getAllLogSheets,
+  getLogSheetByServerId,
   updateLogSheet,
 } from '@/services/storage'
 import {
@@ -56,7 +57,7 @@ import {
   SYNC_OUTCOME_MESSAGES
 } from '@/utils/logSheetStatus'
 import type { LogSheet, NfcFaultReport } from '@/types'
-import { toIdString } from '@/utils/ids'
+import { roundNumber, toIdString } from '@/utils/ids'
 import { clearLocalEditMarkers } from '@/utils/logSheetLocalData'
 import { purgeLocalLogSheets } from '@/services/sync/cleanupLogSheets'
 import { cleanupLocalFormSubmissions } from '@/services/sync/cleanupFormSubmissions'
@@ -97,9 +98,10 @@ interface PassTally {
 }
 
 /** The NFC fault report as the batch endpoint takes it. */
-function toFaultReportPayload(report: NfcFaultReport) {
+function toFaultReportPayload(report: NfcFaultReport, roundKey?: string) {
   return {
-    logSheetId: Number(report.logSheetServerId),
+    logSheetId: roundNumber(report.logSheetServerId),
+    ...(roundKey ? { roundKey } : {}),
     assetId: Number(report.assetId),
     reason: report.reason,
     createdAt: report.createdAt,
@@ -536,10 +538,15 @@ class SyncManager {
   ): Promise<ChunkedSubmitOutcome> {
     if (reports.length === 0) return {}
     const byId = new Map(reports.map(report => [report.id, report]))
+    const keys = new Map<string, string | undefined>()
+    for (const id of new Set(reports.map(report => report.logSheetServerId))) {
+      keys.set(id, (await getLogSheetByServerId(id))?.roundKey)
+    }
+    const toPayload = (report: NfcFaultReport) => toFaultReportPayload(report, keys.get(report.logSheetServerId))
 
     return submitInChunks(reports, {
-      send: chunk => submitNfcFaultReportsBatch(chunk.map(toFaultReportPayload), signal),
-      sizeOf: report => payloadBytes(toFaultReportPayload(report)),
+      send: chunk => submitNfcFaultReportsBatch(chunk.map(toPayload), signal),
+      sizeOf: report => payloadBytes(toPayload(report)),
       onResults: async results => {
         for (const result of results) {
           const report = byId.get(result.localId)

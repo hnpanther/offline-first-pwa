@@ -1,3 +1,4 @@
+import type { UnitChoice } from '@/utils/unitValue'
 import type { FormSubmissionDto } from '@/services/api'
 import type { AssetFieldOverrideSnapshot, FieldDefinition, IssuedEntrySchema } from './sync'
 
@@ -78,6 +79,7 @@ export type FormFieldType =
   | 'lookup'
   | 'lookupmulti'
   | 'asset'
+  | 'unit'
   | 'lines'
   // Backend roadmap §64 — rendered by CalculatedFieldPreview, never by DynamicFormField.
   | 'calculated'
@@ -612,6 +614,17 @@ export interface AssetCard {
   historyMaxRounds?: number
 }
 
+/** What a form shows about the equipment its filer has just chosen (backend V92); online only, never stored. */
+export interface FormAssetCard {
+  showsState: boolean
+  showsHistory: boolean
+  /** Outside the filer's units: a reduced state, no history. */
+  elsewhere: boolean
+  card: AssetCard
+  /** The equipment's parameters, to order and name the rows of its history. */
+  parameters?: Array<{ key: string; label?: string }>
+}
+
 /** What an image/audio field stores in formData — ids only, never bytes. */
 export interface AttachmentRef {
   type: 'attachment'
@@ -774,6 +787,8 @@ export interface LogSheet {
   id: string
   localId: string
   serverId?: string
+  /** The round's own key from the server (backend V92); absent from an older server. */
+  roundKey?: string
   templateId: string
   templateName: string
   scopeSummary: string
@@ -1110,7 +1125,20 @@ export interface CachedFormDefinition {
   tabletFiling?: boolean
   /** A lookup form (V76): started and finally submitted only while the server can be reached. */
   onlineOnly?: boolean
+  /** The units a field of type `unit` may name (backend V92). Absent when the form has no such field. */
+  units?: UnitChoice[]
   fetchedAt: number
+}
+
+/** One maintenance need a filing raised, as its author is told of it (backend V92). */
+export interface FilingNeed {
+  id: string
+  typeLabel: string
+  state: string
+  /** The server's own word for the state, for one this build does not know. */
+  stateLabel?: string
+  changedAt?: number
+  closeNote?: string
 }
 
 /** Whether a form's filings need a supervisor's approval (backend V74). */
@@ -1155,11 +1183,15 @@ export interface LocalFormSubmission {
   approvalPolicy?: FormApprovalPolicy
   /** The number the filing is looked up by (V74), as the server stored it. */
   verificationNumber?: string
+  /** The maintenance needs it raised and what became of them (backend V92), as of the last contact. */
+  needs?: FilingNeed[]
   formData: Record<string, unknown>
   /** Frozen on first local draft create / first server draft answer. */
   fieldDefinitionsSnapshot: FieldDefinition[]
   /** The layout frozen with the fields. Absent means this filing has no read-only instruction. */
   layoutSnapshot?: CachedFormDefinition['layout']
+  /** The units it could name when it was started: the form may leave the tablet before the draft is finished. */
+  unitChoices?: UnitChoice[]
   createdByUserId?: string
   /** Idempotency key for final submit — required by the server. */
   clientActionId?: string

@@ -190,8 +190,8 @@ describe('an id somebody else already used (P-06)', () => {
 
     const newId = (await only()).id
     const payload = toBatchPayload((await getLogSheet(LOCAL_ID))!)
-    expect((payload.entries[0].formData[FIELD] as { ids: string[] }).ids).toContain(newId)
-    expect((payload.entries[0].formData[FIELD] as { ids: string[] }).ids).not.toContain(OLD_ID)
+    expect((payload.entries![0].formData[FIELD] as { ids: string[] }).ids).toContain(newId)
+    expect((payload.entries![0].formData[FIELD] as { ids: string[] }).ids).not.toContain(OLD_ID)
   })
 
   it("rewrites the round's own answer for media that belongs to no asset", async () => {

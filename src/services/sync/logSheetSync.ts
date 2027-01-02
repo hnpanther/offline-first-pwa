@@ -16,13 +16,14 @@ import {
 import { getSessionUserId } from '@/services/auth/sessionContext'
 import { peekAuthSession } from '@/services/auth'
 import { archiveLocalWorkBeforeClear } from '@/services/storage/logSheetArchive'
+import { setAsideAnotherRound } from '@/services/storage/otherRound'
 import {
   fetchLogSheetBundle,
   type LogSheetBundleDto,
   type ServerLogSheet
 } from '@/services/api'
 import type { LogSheet } from '@/types'
-import { toIdString } from '@/utils/ids'
+import { roundNumber, toIdString } from '@/utils/ids'
 import { isLogSheetExpiredForSync, isLogSheetExpired, SYNC_OUTCOME_MESSAGES, isInvalidLocalLogSheet, completedWithinDeadline } from '@/utils/logSheetStatus'
 import {
   mergeBundleContextToDb,
@@ -90,6 +91,7 @@ export async function applyLogSheetBundle(
   bundle: LogSheetBundleDto,
   options?: ApplyLogSheetBundleOptions
 ): Promise<LogSheet> {
+  await setAsideAnotherRound(bundle.sheet)
   // The server named the round and sent nothing of it (backend R-81). What is held stays as it is.
   if (bundle.upgradeRequired) throw new InvalidLogSheetBundleError(NEEDS_NEWER_APP)
   const issued = bundle.sheet.entrySchema
@@ -341,6 +343,7 @@ export async function applyLogSheetBundle(
   return saveLogSheet({
     localId,
     serverId,
+    roundKey: serverSheet.roundKey ?? undefined,
     templateId: toIdString(serverSheet.templateId),
     templateName: serverSheet.templateName ?? '',
     scopeSummary: serverSheet.scopeSummary ?? '',
@@ -481,6 +484,7 @@ function serverSheetMetadataPatch(
   extra?: Partial<LogSheet>
 ): Partial<LogSheet> {
   return {
+    roundKey: serverSheet.roundKey ?? existing.roundKey,
     serverStatus: serverSheet.status ?? existing.serverStatus,
     assignmentType: serverSheet.assignmentType ?? existing.assignmentType,
     dueAt: serverSheet.dueAt ?? existing.dueAt,
@@ -522,6 +526,7 @@ export async function ensureLocalLogSheet(
     }
   }
 
+  await setAsideAnotherRound(serverSheet)
   const existing = await getLogSheetByServerId(serverId)
   if (!existing && (serverSheet.entrySchema?.version as number | undefined) === 0) throw new InvalidLogSheetBundleError(NEEDS_NEWER_APP)
   if (existing) {
@@ -539,6 +544,7 @@ export async function ensureLocalLogSheet(
     return saveLogSheet({
       localId,
       serverId,
+      roundKey: serverSheet.roundKey ?? undefined,
       templateId: toIdString(serverSheet.templateId),
       templateName: serverSheet.templateName ?? '',
       scopeSummary: serverSheet.scopeSummary ?? '',
@@ -609,6 +615,7 @@ export async function mergeInboxIntoLocalSheets(
 
 async function mergeAssignedBundle(bundle: LogSheetBundleDto, now: number, readMark?: number): Promise<void> {
   const serverId = toIdString(bundle.sheet.id)
+  await setAsideAnotherRound(bundle.sheet)
   // Both halves below write the bundle's status and deadline, so the older-than-delivery check
   // has to stop the second half too, not only the bundle merge.
   if (deliveredAfterRead(serverId, readMark)) return
@@ -777,8 +784,9 @@ export function toBatchPayload(sheet: LogSheet): import('@/services/api').LogShe
   const completedAt = sheet.completedAt ?? sheet.submittedAt ?? serverNow()
 
   return {
-    id: Number(serverId),
-    serverId: Number(serverId),
+    id: roundNumber(serverId),
+    serverId: roundNumber(serverId),
+    ...(sheet.roundKey ? { roundKey: sheet.roundKey } : {}),
     localId: sheet.localId,
     templateId: sheet.templateId ? Number(sheet.templateId) : undefined,
     templateName: sheet.templateName,

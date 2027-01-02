@@ -154,6 +154,9 @@ The backend has the same arrangement — see its `README.md`, `AGENTS.md` and `d
 - **What this tablet shows** (backend V83) — an administrator may close an asset's history or the reference documents for all
   tablets or for some roles. The server then sends none, and the stored copy is removed
   ([docs/sync.md](docs/sync.md#tablet-visibility)).
+- **A form that knows its equipment, its unit and its result** (backend V92) — under an equipment field the form may show the open alarms, needs, condition and last rounds of the
+  chosen equipment while the site server is reachable; a field of type «واحد عملیاتی» is chosen offline; and a filing in the history says what became of each maintenance need it
+  raised («نتیجهٔ پیگیری»), also offline ([docs/sync.md](docs/sync.md#unit-field)).
 - **The asset card** (backend V57–V58, V67) — above every asset form: criticality, operational status,
   live alarms, live maintenance needs, the asset's condition and its last accepted rounds and — since
   backend V67 — form filings that recorded readings on it (a «فرم» column, chosen with «همه / لاگ‌شیت /
@@ -364,9 +367,10 @@ scripts/
 | `npm run icons:apk` | — | — | Android launcher icons and splash, from the same SVG sources | — |
 | `npm run ca:apk` | — | — | Copy `certs/rootCA.crt` into the Android project so the app trusts this site's nginx | — |
 | `npm run lint` | — | — | ESLint | — |
-| `npm test` | — | — | Vitest unit tests (`src/**/*.test.ts`; TypeScript via `tsconfig.vitest.json`) | — |
+| `npm run typecheck:tests` | — | — | Types of the tests as well (`tsconfig.vitest.json`) | — |
+| `npm test` | — | — | `typecheck:tests`, then the Vitest unit tests (`src/**/*.test.ts`) | — |
 
-**Typecheck:** `build` / `build:mobile` run `tsc` with test files excluded from `tsconfig.json`.
+**Typecheck:** `build` / `build:mobile` run `tsc` with test files excluded from `tsconfig.json`; `npm test` checks the types of the tests first and stops on an error.
 
 ### Why two ports (5173 vs 4173)?
 

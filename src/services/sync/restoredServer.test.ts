@@ -105,6 +105,38 @@ describe('an open round', () => {
     expect(answers.data).toEqual({ leak: 'خیر' })
   })
 
+  it('sends a clear of the round’s answers again, also after the inbox left no map here (S-64)', async () => {
+    const save = async (sheetFormData: Record<string, unknown>) =>
+      updateLogSheet((await round()).localId, { sheetFormData, sheetFormLocallyEditedAt: Date.now() })
+    await save({ leak: 'بله' })
+    await syncManager.sync()
+    const backup = { data: { leak: 'بله' }, at: Date.now() }
+    await save({})
+    await syncManager.sync()
+    expect(answers.data).toEqual({})
+    // The server keeps «no answers» as nothing.
+    answers = { data: null, at: Date.now() }
+    await inbox()
+    expect((await round()).sheetFormData).toBeUndefined()
+
+    answers = backup
+    life = 'two'
+    await inbox()
+    expect((await round()).sheetFormData).toEqual({})
+    expect(holdsUndeliveredReadings(await round())).toBe(true)
+    await syncManager.sync()
+    expect(answers.data).toEqual({})
+  })
+
+  it('a completion still waiting says the clear too', async () => {
+    const before = await round()
+    await db.logSheets.put({ ...before, status: 'submitted', syncStatus: 'pending', clientActionId: 'k', completedAt: now,
+      sheetFormData: undefined, sheetFormDeliveredAt: now })
+    life = 'two'
+    await noteServerLife('two')
+    expect(toBatchPayload(await round())).toMatchObject({ clientActionId: 'k', sheetFormData: {} })
+  })
+
   it('claims nothing where the server still has the same reading, and gives way to a newer one', async () => {
     await edit('1', 40)
     await edit('2', 50)
@@ -221,6 +253,39 @@ describe('a completed round', () => {
   })
 })
 
+describe('a delivered photograph whose round has nothing else to send again (S-63)', () => {
+  const photo = async (id = 'p') => {
+    const { localId } = await round()
+    await db.attachments.put({ id, logSheetLocalId: localId, logSheetServerId: '55', fieldKey: 'p', kind: 'IMAGE', mimeType: 'image/webp',
+      sizeBytes: 1, createdAt: now, uploadedAt: now, syncStatus: 'synced', blob: new Blob(['x']) } as LocalAttachment)
+  }
+  const state = async () => (await db.attachments.get('p'))?.syncStatus
+
+  it('the completion is still waiting', async () => {
+    await photo()
+    await updateLogSheet((await round()).localId, { status: 'submitted', syncStatus: 'pending', clientActionId: 'key-1', completedAt: now })
+    await noteServerLife('two')
+    expect(await state()).toBe('pending')
+    expect(await round()).toMatchObject({ syncStatus: 'pending', clientActionId: 'key-1' })
+  })
+
+  it('every reading is being edited', async () => {
+    await photo()
+    await edit('1', 1)
+    await edit('2', 2)
+    await noteServerLife('two')
+    expect(await state()).toBe('pending')
+  })
+
+  it('but not of a round taken from this operator, nor one somebody else completed', async () => {
+    await photo()
+    const { localId } = await round()
+    await updateLogSheet(localId, { status: 'submitted', syncStatus: 'synced' })
+    await noteServerLife('two')
+    expect(await state()).toBe('synced')
+  })
+})
+
 describe('which life', () => {
   it('only remembers the first one it sees, and says nothing for an older server', async () => {
     expect(await noteServerLife(undefined)).toBe(false)
@@ -234,7 +299,7 @@ describe('which life', () => {
   it('asks for the reference lists from the start again', async () => {
     await db.lookupLists.put({ id: 'staff', code: 'staff', revision: 50, cursorSince: 50, cursorAfterId: 3, complete: true } as never)
     await noteServerLife('two')
-    expect(await db.lookupLists.get('staff')).toMatchObject({ revision: -1, cursorSince: 0, cursorAfterId: 0, complete: true })
+    expect(await db.lookupLists.get('staff')).toMatchObject({ revision: -1, cursorSince: 0, cursorAfterId: 0, complete: true, fullPass: expect.any(String) })
   })
 })
 

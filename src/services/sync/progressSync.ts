@@ -17,7 +17,7 @@ import {
 import { isLateProgressDue } from '@/services/sync/undelivered'
 import { resolveLocalWorkOwner } from '@/utils/logSheetLocalData'
 import { ENTRY_SOURCE_BY_FILLED_VIA } from '@/services/sync/logSheetSync'
-import { toIdString } from '@/utils/ids'
+import { roundNumber, toIdString } from '@/utils/ids'
 import type { LogSheet, LogSheetEntryData } from '@/types'
 
 /**
@@ -152,7 +152,8 @@ export async function getLogSheetsPendingProgress(userId?: string | null): Promi
 
 function toProgressItem(sheet: LogSheet, entries: LogSheetEntryData[]): LogSheetProgressItem {
   return {
-    serverId: Number(sheet.serverId),
+    serverId: roundNumber(sheet.serverId),
+    ...(sheet.roundKey ? { roundKey: sheet.roundKey } : {}),
     localId: sheet.localId,
     operatorName: sheet.operatorName,
     entries: entries.map(e => ({

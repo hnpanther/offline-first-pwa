@@ -62,6 +62,40 @@ export async function availability(code: string, now: number = Date.now()): Prom
 }
 
 /**
+ * The list as the search reads it: the active items, already in Persian order. Reading and ordering a list of
+ * fifty thousand people took most of a second on a desktop, on every key pressed (issue S-66).
+ *
+ * In memory only, two lists at most, and never trusted by itself: a search first asks whether the stored copy
+ * may be used at all, and `stamp` is that copy's own position, so a page, a restore or another tab ends it.
+ */
+interface ReadList { stamp: string; rows: LookupItemRow[] }
+const readLists = new Map<string, Promise<ReadList>>()
+const MAX_READ_LISTS = 2
+const persianOrder = new Intl.Collator('fa')
+
+const stampOf = (meta: LookupListMeta) => [meta.revision, meta.cursorSince, meta.cursorAfterId, meta.serverTimeSeen,
+  meta.leaseUntil, meta.fullPass ?? ''].join('|')
+
+async function readList(meta: LookupListMeta): Promise<LookupItemRow[]> {
+  const stamp = stampOf(meta)
+  const held = await readLists.get(meta.id)?.catch(() => undefined)
+  if (held?.stamp === stamp) return held.rows
+  const reading = (async () => {
+    const rows = (await db.lookupItems.where('listId').equals(meta.id).toArray()).filter(row => row.active)
+    return { stamp, rows: rows.sort((a, b) => persianOrder.compare(a.label, b.label)) }
+  })()
+  readLists.delete(meta.id)
+  readLists.set(meta.id, reading)
+  for (const key of readLists.keys()) if (readLists.size > MAX_READ_LISTS) readLists.delete(key)
+  try {
+    return (await reading).rows
+  } catch (err) {
+    readLists.delete(meta.id)
+    throw err
+  }
+}
+
+/**
  * Active items matching what was typed, at most `limit`, active first by label. An empty query
  * offers the first items — a short list is faster read than searched. Returns `null` when the copy
  * is not usable, so the caller shows code-only entry instead of an empty list.
@@ -78,17 +112,19 @@ export async function searchList(
   if (!isUsable(meta, now)) return null
   const q = normalizeForSearch(query)
   const display = meta.columns.filter(c => c.display).map(c => c.key)
-  const rows = await db.lookupItems.where('listId').equals(listKey(code)).toArray()
-  return rows
-    .filter(r => r.active && (q === '' || r.search.includes(q)) &&
-      (parentCodes == null || parentCodes.some(code => code.toLowerCase() === r.parentCode?.toLowerCase())))
-    .sort((a, b) => a.label.localeCompare(b.label, 'fa'))
-    .slice(0, limit)
-    .map(r => ({
+  const parents = parentCodes == null ? null : new Set(parentCodes.map(parent => parent.toLowerCase()))
+  const found: LookupOption[] = []
+  for (const r of await readList(meta)) {
+    if (found.length >= limit) break
+    if (q !== '' && !r.search.includes(q)) continue
+    if (parents && !parents.has(r.parentCode?.toLowerCase() ?? '')) continue
+    found.push({
       code: r.code,
       label: r.label,
       detail: display.map(k => r.attributes[k]).filter(Boolean).join(' · ') || undefined
-    }))
+    })
+  }
+  return found
 }
 
 /** One item by code, active or not — what a recorded answer is shown against, if anything. */
@@ -103,8 +139,14 @@ export async function findItem(listCode: string, itemCode: string): Promise<Look
  * Writes one page and moves the cursor — in one transaction, so a page is never half-applied and
  * a resumed pass never skips rows. `passRevision` is the revision the FIRST page of this pass
  * reported; it is recorded only when the pass reaches the end.
+ *
+ * @param askedFrom the position the page was asked from
+ * @returns false when the page is of a pass begun before the server was restored: it continues from a position
+ *          the whole-list pass has not reached, and taking it for the end would remove what it never named
  */
-export async function applyPage(page: LookupDevicePage, passRevision: number, now: number = Date.now()): Promise<void> {
+export async function applyPage(
+  page: LookupDevicePage, passRevision: number, now: number = Date.now(), askedFrom?: { since: number; afterId: number }
+): Promise<boolean> {
   const id = listKey(page.code)
   const searchable = page.columns.filter(c => c.searchable).map(c => c.key)
   const rows: LookupItemRow[] = page.items.map(item => ({
@@ -118,9 +160,12 @@ export async function applyPage(page: LookupDevicePage, passRevision: number, no
     search: normalizeForSearch([item.code, item.label, ...searchable.map(k => item.attributes?.[k] ?? '')].join(' ')),
     updatedAt: item.updatedAt
   }))
-  await db.transaction('rw', db.lookupLists, db.lookupItems, async () => {
+  return db.transaction('rw', db.lookupLists, db.lookupItems, async () => {
     const before = await db.lookupLists.get(id)
-    if (rows.length > 0) await db.lookupItems.bulkPut(rows)
+    const fullPass = before?.fullPass
+    if (fullPass && askedFrom && (askedFrom.since !== before.cursorSince || askedFrom.afterId !== before.cursorAfterId)) return false
+    if (rows.length > 0) await db.lookupItems.bulkPut(fullPass ? rows.map(row => ({ ...row, seenIn: fullPass })) : rows)
+    if (fullPass && !page.hasMore) await db.lookupItems.where('listId').equals(id).filter(row => row.seenIn !== fullPass).delete()
     const complete = (before?.parentMetadataVersion === 1 && before.complete) || !page.hasMore
     const meta: LookupListMeta = {
       id,
@@ -136,15 +181,18 @@ export async function applyPage(page: LookupDevicePage, passRevision: number, no
       leaseLengthMs: Math.max(0, page.leaseUntil - page.serverTime),
       leaseUntil: now + Math.max(0, page.leaseUntil - page.serverTime),
       serverTimeSeen: Math.max(before?.serverTimeSeen ?? 0, page.serverTime),
-      columns: page.columns
+      columns: page.columns,
+      ...(fullPass && page.hasMore ? { fullPass } : {})
     }
     await db.lookupLists.put(meta)
+    return true
   })
 }
 
 /** Deletes one list's copy — items and state. */
 export async function dropList(code: string): Promise<void> {
   const id = listKey(code)
+  readLists.delete(id)
   await db.transaction('rw', db.lookupLists, db.lookupItems, async () => {
     await db.lookupItems.where('listId').equals(id).delete()
     await db.lookupLists.delete(id)
@@ -153,6 +201,7 @@ export async function dropList(code: string): Promise<void> {
 
 /** Deletes every list. At sign-out: personal data does not stay for the next user of a shared tablet. */
 export async function clearAllLookups(): Promise<void> {
+  readLists.clear()
   await db.transaction('rw', db.lookupLists, db.lookupItems, async () => {
     await db.lookupItems.clear()
     await db.lookupLists.clear()

@@ -40,7 +40,7 @@ describe('the one-time code of a sign-in', () => {
     const answer = await login({ username: 'op', password: 'pw' })
     expect(isCodeRequired(answer)).toBe(true)
     const headers = fetchMock.mock.calls[0][1].headers as Record<string, string>
-    expect(headers['X-Client-Features'].split(',')).toEqual(['layout-v1', 'conditional-v1', 'otp-v1', 'captcha-v1'])
+    expect(headers['X-Client-Features'].split(',')).toEqual(['layout-v1', 'conditional-v1', 'unit-field-v1', 'otp-v1', 'captcha-v1'])
   })
 
   it('sends the code with the sign-in it belongs to', async () => {

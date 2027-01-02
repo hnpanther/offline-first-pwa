@@ -56,7 +56,7 @@ describe('a calculated field on the fill form', () => {
 describe('a calculated field beside its history', () => {
   it('offers its open alarm and its previous reading, like a typed number', () => {
     function WithAlarm() {
-      const { control } = useForm({ defaultValues: { Ampere: '23.5' } })
+      const { control } = useForm<Record<string, unknown>>({ defaultValues: { Ampere: '23.5' } })
       return createElement(DynamicClassForm, {
         fields, control,
         previousReadings: { Power_kW: '14.20 · ۱۴۰۵/۰۹/۲۵' },

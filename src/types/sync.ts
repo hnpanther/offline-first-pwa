@@ -72,6 +72,8 @@ export type FieldDataType =
   // ({ assetId, code, label, tag, resolution }), never a bare string. A class parameter
   // cannot be this type: it already belongs to the asset being read.
   | 'asset'
+  // One operational unit, on an ad-hoc form only (backend V92): `{ type, unitId, code, name }`.
+  | 'unit'
   // One repeating group on an ad-hoc form. The value is an ordered list of row objects.
   // A class parameter and a log-sheet question are never this type.
   | 'lines'
@@ -317,6 +319,9 @@ export interface FieldValidation {
    * today's lease. An asset field downloads a directory only when this is OFFLINE.
    */
   capture?: 'ONLINE' | 'OFFLINE'
+  /** An equipment field of a form: the equipment's present state, its earlier records (backend V92). */
+  showAssetState?: boolean
+  showAssetHistory?: boolean
   /**
    * Equipment an asset field may name. The offline copy always uses this value; online search
    * uses it too unless onlineAssetSearchScope widens it.
@@ -327,6 +332,8 @@ export interface FieldValidation {
    * plant (backend V56, roadmap §58 A). The offline copy keeps assetCoverage. Absent keeps it too.
    */
   onlineAssetSearchScope?: 'ALL_ACTIVE'
+  /** The units a `unit` field offers: `ALL`, or a list of ids. Their names are `units` of the form itself. */
+  unitChoices?: 'ALL' | Array<number | string>
   /** With an offline asset field, also keep class parameters and bands on the tablet. */
   assetIncludeDefinitions?: boolean
   /** Repeating group. FREE rows, or ASSET_PARAMETERS bound to a header asset field. */

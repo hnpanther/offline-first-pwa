@@ -167,7 +167,7 @@ describe('isManualTagEntryAllowed', () => {
     accessToken: 't',
     username: 'op',
     roles: ['OPERATOR'],
-    permissions: []
+    permissions: [] as string[]
   } as AuthSession
 
   it('allows a permitted operator while the plant allows it', () => {

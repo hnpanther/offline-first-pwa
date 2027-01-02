@@ -94,7 +94,9 @@ async function fetchPass(code: string, since: number, afterId: number, now: numb
   for (let i = 0; i < MAX_PAGES_PER_PASS; i++) {
     const page: LookupDevicePage = await fetchPage(code, cursorSince, cursorAfter, PAGE_SIZE)
     if (passRevision == null) passRevision = page.revision
-    await commitPull(scope, () => applyPage(page, passRevision!, now))
+    const askedFrom = { since: cursorSince, afterId: cursorAfter }
+    // Not taken: the server was restored meanwhile. The next pass reads the list from its start.
+    if (!await commitPull(scope, () => applyPage(page, passRevision!, now, askedFrom))) return
     if (!page.hasMore) return
     cursorSince = page.nextSince
     cursorAfter = page.nextAfterId

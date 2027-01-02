@@ -213,6 +213,26 @@ for such a field is removed with its answer.
 `CLIENT_UPGRADE_REQUIRED` before the work starts; what that build had already started is still accepted. Update every tablet
 before the first such field is used.
 
+<a id="unit-field"></a>
+### A field that names an operational unit (backend V92)
+
+The type `unit` exists on forms only. The names arrive with the form (`units` of the field), so it is chosen offline; `unitValue.ts` reads and writes the answer and
+`fieldDependencies.ts` compares its **id** (six shared cases in `field-rule-vectors.json`). The server writes the code and the name again. `X-Client-Features` carries
+`unit-field-v1`; a build without it cannot start such a form and delivers what it already holds.
+
+<a id="form-asset-card"></a>
+### The equipment's state under a form field (backend V92)
+
+When the form asks for it, `FormAssetCardSlot` fetches the card of the chosen equipment and draws it with the round's `AssetCardPanel`. It is never stored: no Dexie table, no
+answer, no signature, no sync. Offline it says so in one line, and a late answer for equipment that is no longer chosen is dropped.
+
+<a id="need-result"></a>
+### What became of a report (backend V92)
+
+A filing in the person's own history carries `needs`: the type, state and time of each maintenance need it raised, and the closing note when whoever wrote it was told that the
+reporter reads it. They come with `GET /api/form-submissions/changes`, whose place moves when a need moves, are kept on the filing (`LocalFormSubmission.needs`, not indexed) and
+are read offline. They are the server's: an edit here never sends them. A filing already removed from the tablet does not return for its result.
+
 ## The round's own questions
 
 A round can carry questions of its own — «آیا همه لوله‌ها بازدید شد؟», asked once per sheet
@@ -2238,11 +2258,18 @@ one, `restoredServer.ts` queues again what this tablet delivered and still has, 
 | A delivered completion, or one the server kept for a supervisor | The same completion under the same `clientActionId`, marked `redelivery`. A server that has it answers `DUPLICATE` |
 | The readings and answers of an open round | This device's edits. Where the server holds the same or a newer reading, the server's stays (`restoredMarker`) |
 | Another person's delivered round in the archive | The same, when that person signs in here |
-| Photographs, voices and videos whose bytes are still here | The same id; the server stores it once |
+| Photographs, voices and videos whose bytes are still here, **also those of a completion still waiting and of a filing the server still has** (S-63) | The same id; the server stores it once |
+| An answer the person had cleared and the server had accepted | Said again as cleared, so an older answer that came back does not stand (S-64) |
 | Tag reports | Again, under their own id |
-| Reference lists | Read again from the start |
+| Reference lists | Read again from the start, **whole**: the old items stay usable until the last page, which removes what no page named (S-65) |
 
 Form filings have their own answer to a restore, [below](#concurrent-edits-and-incremental-form-history-v36v37): the author decides.
+
+<a id="round-key"></a>
+**An id given twice (backend V92).** Every round has a `roundKey` that no restore repeats. The tablet keeps it with the round and sends it with everything that names one. When
+the server shows another round under an id this tablet holds, `otherRound.ts` gives the one held here an id of its own (`500~1f0c2a9b`) before anything is merged: the two are never
+mixed, and nothing is deleted. Work sent for a round the server does not have is answered «not found» and stays here. A row from before V92 has no key and is taken for the same
+round, as until now.
 
 **What does not come back by itself:**
 

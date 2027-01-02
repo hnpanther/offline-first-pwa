@@ -54,7 +54,7 @@ describe('which fields can be scanned', () => {
   })
 
   it('offers nothing for a type a label cannot resolve into', () => {
-    for (const dataType of ['select', 'multiselect', 'checkbox', 'textarea', 'image', 'audio', 'video', 'location']) {
+    for (const dataType of ['select', 'multiselect', 'checkbox', 'textarea', 'image', 'audio', 'video', 'location'] as const) {
       expect(supportsScanFill(dataType)).toBe(false)
       expect(
         scanFieldConfig(field({ dataType, validation: { scan: { sources: ['QR'] } } }))

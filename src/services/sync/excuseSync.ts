@@ -9,6 +9,7 @@ import { getSessionUserId } from '@/services/auth/sessionContext'
 import { localWorkVersion } from '@/services/storage/localWorkVersion'
 import { payloadBytes, submitInChunks } from '@/services/sync/submitChunks'
 import { noteExcuseDelivered } from '@/services/sync/deliveryOrder'
+import { roundNumber } from '@/utils/ids'
 import { hasPendingExcuse, hasRefusedExcuse } from '@/utils/roundExcuse'
 import type { LogSheet } from '@/types'
 
@@ -74,7 +75,8 @@ export function getOwnRefusedExcuses(): Promise<LogSheet[]> {
 function toItem(sheet: LogSheet): RoundExcuseItem {
   const request = sheet.excuseRequest!
   return {
-    logSheetId: Number(sheet.serverId),
+    logSheetId: roundNumber(sheet.serverId),
+    ...(sheet.roundKey ? { roundKey: sheet.roundKey } : {}),
     reasonCode: request.reasonCode,
     comment: request.comment,
     deviceAt: request.saidAt,

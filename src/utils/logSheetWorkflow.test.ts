@@ -7,7 +7,7 @@ import {
   resolveReopenedSheetUpdates,
   canContinueReopenedLogSheet
 } from '@/utils/logSheetWorkflow'
-import type { LogSheet } from '@/types'
+import type { LogSheet, SyncStatus } from '@/types'
 import type { ServerLogSheet } from '@/services/api'
 import { SYNC_OUTCOME_MESSAGES } from '@/utils/logSheetStatus'
 
@@ -264,7 +264,7 @@ describe('resolveReopenedSheetUpdates', () => {
   // submit it (a plain draft — no failed submission attempt, so syncStatus was never touched),
   // a supervisor extends the deadline. The draft must become editable again.
   it('clears syncError on a plain draft that expired before ever being submitted', () => {
-    const local = { status: 'draft' as const, syncStatus: undefined, syncError: SYNC_OUTCOME_MESSAGES.EXPIRED }
+    const local = { status: 'draft' as const, syncStatus: undefined as unknown as SyncStatus, syncError: SYNC_OUTCOME_MESSAGES.EXPIRED }
 
     const updates = resolveReopenedSheetUpdates(local, () => 'unused')
 
@@ -274,7 +274,7 @@ describe('resolveReopenedSheetUpdates', () => {
   it('clears a backend-translated syncError on a draft too, not just this client\'s own constants', () => {
     const local = {
       status: 'draft' as const,
-      syncStatus: undefined,
+      syncStatus: undefined as unknown as SyncStatus,
       syncError: 'این لاگ‌شیت توسط سرپرست لغو شده است.'
     }
 
@@ -424,7 +424,7 @@ describe('server sheets without the removed local_id / sync_error fields', () =>
       assigneeUserId: '1',
       status: 'draft',
       syncStatus: 'pending',
-      entries: [{ assetId: '1', assetName: 'A', classId: '1', formData: { v: 1 } }]
+      entries: [{ assetId: '1', assetName: 'A', classId: '1', subFunctionCode: '', subFunctionTag: '', formData: { v: 1 } }]
     })
 
     const withNulls = baseServer({ assigneeUserId: 2, localId: null, syncError: null })
@@ -442,7 +442,7 @@ describe('server sheets without the removed local_id / sync_error fields', () =>
       localOwnerUserId: '2',
       status: 'draft',
       syncStatus: 'failed',
-      syncError: SYNC_OUTCOME_MESSAGES.OWNERSHIP_REASSIGNED
+      syncError: SYNC_OUTCOME_MESSAGES.REASSIGNED
     })
 
     const withNulls = baseServer({ assigneeUserId: 2, localId: null, syncError: null })

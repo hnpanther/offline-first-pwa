@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { db } from '@/services/storage/db'
 import { ApiError } from '@/services/api/client'
 import type { LookupDevicePage, RequiredLookup } from '@/services/api'
@@ -168,6 +168,68 @@ describe('lookup store', () => {
     await clearAllLookups()
     expect(await db.lookupLists.count()).toBe(0)
     expect(await db.lookupItems.count()).toBe(0)
+  })
+})
+
+describe('a whole-list pass after the server was restored (S-65)', () => {
+  const item = (id: number, label: string, updatedAt = id) => ({ id, code: `c${id}`, label, active: true, attributes: {}, updatedAt })
+  const labels = async () => (await searchList('staff', '', 30, T0 + HOUR))!.map(o => o.label)
+  const restored = () => db.lookupLists.update('staff', { revision: -1, cursorSince: 0, cursorAfterId: 0, fullPass: 'pass' })
+
+  it('removes with its last page what the restored server does not have, and not before', async () => {
+    await applyPage(page({ items: [item(1, 'الف'), item(2, 'ب'), item(3, 'پ')], nextSince: 3, nextAfterId: 3 }), 5, T0)
+    await applyPage(page({ code: 'OTHER', items: [item(9, 'دیگر')] }), 5, T0)
+    await restored()
+    expect(await labels()).toEqual(['الف', 'ب', 'پ'])
+    await applyPage(page({ items: [item(1, 'الف')], hasMore: true, nextSince: 1, nextAfterId: 1 }), 3, T0, { since: 0, afterId: 0 })
+    expect(await labels()).toEqual(['الف', 'ب', 'پ'])
+    await applyPage(page({ items: [item(2, 'ب')], nextSince: 2, nextAfterId: 2 }), 3, T0, { since: 1, afterId: 1 })
+    expect(await labels()).toEqual(['الف', 'ب'])
+    expect((await getListMeta('staff'))?.fullPass).toBeUndefined()
+    expect(await db.lookupItems.get(9)).toBeDefined()
+    // An ordinary change pass afterwards removes nothing.
+    await applyPage(page({ items: [item(4, 'ت')], nextSince: 4, nextAfterId: 4 }), 4, T0, { since: 2, afterId: 2 })
+    expect(await labels()).toEqual(['الف', 'ب', 'ت'])
+  })
+
+  it('does not take the last page of a pass begun before the restore for the end', async () => {
+    await applyPage(page({ items: [item(1, 'الف'), item(2, 'ب')], nextSince: 2, nextAfterId: 2 }), 5, T0)
+    await restored()
+    expect(await applyPage(page({ items: [] }), 5, T0, { since: 2, afterId: 2 })).toBe(false)
+    expect(await labels()).toEqual(['الف', 'ب'])
+    expect((await getListMeta('staff'))?.fullPass).toBe('pass')
+  })
+})
+
+describe('the list kept in memory for the search (S-66)', () => {
+  it('reads the store once for many keys, and again after any change to the copy', async () => {
+    const read = vi.spyOn(db.lookupItems, 'where')
+    await applyPage(page(), 5, T0)
+    read.mockClear()
+    for (const typed of ['', 'ع', 'عل', 'علی']) await searchList('staff', typed, 30, T0 + HOUR)
+    expect(read).toHaveBeenCalledTimes(1)
+    await applyPage(page({ items: [{ id: 1, code: '1001', label: 'علی تازه', active: true, attributes: {}, updatedAt: 20 }], nextSince: 20 }), 6, T0)
+    expect((await searchList('staff', 'علی', 30, T0 + HOUR))!.map(o => o.label)).toEqual(['علی تازه'])
+    expect(read).toHaveBeenCalledTimes(2)
+    read.mockRestore()
+  })
+
+  it('offers nothing from memory once the copy may not be used', async () => {
+    await applyPage(page(), 5, T0)
+    expect(await searchList('staff', '', 30, T0 + HOUR)).toHaveLength(2)
+    expect(await searchList('staff', '', 30, T0 + 25 * HOUR)).toBeNull()
+    await applyPage(page(), 5, T0)
+    await clearAllLookups()
+    expect(await searchList('staff', '', 30, T0 + HOUR)).toBeNull()
+  })
+
+  it('answers several keys pressed at once from one read', async () => {
+    await applyPage(page(), 5, T0)
+    const read = vi.spyOn(db.lookupItems, 'where')
+    const found = await Promise.all(['', 'رضا', 'علی'].map(typed => searchList('staff', typed, 30, T0 + HOUR)))
+    expect(found.map(list => list!.length)).toEqual([2, 2, 1])
+    expect(read).toHaveBeenCalledTimes(1)
+    read.mockRestore()
   })
 })
 

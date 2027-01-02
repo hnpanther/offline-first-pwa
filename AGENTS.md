@@ -54,7 +54,7 @@ npm run dev                    # desktop dev :5173, no HTTPS
 npm run dev:mobile             # :5173 HTTPS — do NOT install PWA from here
 npm run build:mobile           # production tablet/nginx — uses .env.mobile
 npm run preview:mobile         # :4173 HTTPS — real PWA + offline test
-npm test                       # vitest run (src/**/*.test.ts)
+npm test                       # types of the tests, then vitest run (src/**/*.test.ts)
 npm run lint
 npx tsc --noEmit               # same as build typecheck (tests excluded)
 

@@ -22,8 +22,8 @@ import {
 /** The main database's name — `src/services/storage/db.ts`. */
 const MAIN_DB_NAME = 'offline-pwa-db'
 
-function fromBase64(value: string): Uint8Array {
-  return Uint8Array.from(atob(value), c => c.charCodeAt(0))
+function fromBase64(value: string): Uint8Array<ArrayBuffer> {
+  return new Uint8Array(Array.from(atob(value), c => c.charCodeAt(0)))
 }
 
 async function verify(spkiBase64: string, message: string, signatureBase64: string): Promise<boolean> {

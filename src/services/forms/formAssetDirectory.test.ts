@@ -1,3 +1,4 @@
+import type { FieldDefinition } from '@/types/sync'
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { db } from '@/services/storage/db'
@@ -182,7 +183,7 @@ describe('asset directory cache', () => {
     await clearAssetDirectories()
     expect(await db.formAssetDirectory.count()).toBe(0)
   })
-  function offlineAssetField(id: string, key: string) {
+  function offlineAssetField(id: string, key: string): FieldDefinition {
     return { id, classId: '', key, label: key, dataType: 'asset', order: 1, version: 1, required: false, deleted: false, synced: true, createdAt: 0, updatedAt: 0, validation: { capture: 'OFFLINE' } }
   }
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import type { LocalFormSubmission } from '@/types'
 import { formReadOnlyNotice, withDeliveryState } from './formReadOnlyNotice'
 
 describe('formReadOnlyNotice — never «sent» before the server has it (issue S-05)', () => {
@@ -26,9 +27,11 @@ describe('formReadOnlyNotice — never «sent» before the server has it (issue 
   })
 })
 
+type Row = Pick<LocalFormSubmission, 'localId' | 'status' | 'syncStatus' | 'formData'> & Partial<LocalFormSubmission>
+
 describe('withDeliveryState — a delivery that lands while the form page is open (2026-12-13)', () => {
-  const pendingFinal = {
-    localId: 'f1', status: 'submitted', syncStatus: 'pending' as const, formData: { note: 'x' }
+  const pendingFinal: Row = {
+    localId: 'f1', status: 'submitted', syncStatus: 'pending', formData: { note: 'x' }
   }
 
   it('turns «waiting to be sent» into «sent» once the stored row is synced', () => {
@@ -54,7 +57,7 @@ describe('withDeliveryState — a delivery that lands while the form page is ope
   })
 
   it('never touches a draft being edited, except to flag a conflict', () => {
-    const draft = { localId: 'f1', status: 'draft', syncStatus: 'pending' as const, formData: { note: 'typing' } }
+    const draft: Row = { localId: 'f1', status: 'draft', syncStatus: 'pending', formData: { note: 'typing' } }
     expect(withDeliveryState(draft, { localId: 'f1', status: 'draft', syncStatus: 'synced', serverId: '9' })).toBe(draft)
     expect(withDeliveryState(draft, { localId: 'f1', status: 'draft', syncStatus: 'pending', syncConflict: true })?.syncConflict).toBe(true)
   })

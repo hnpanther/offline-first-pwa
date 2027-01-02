@@ -6,6 +6,7 @@ import { askedFields } from '@/utils/fieldDependencies'
 import { entryLimitError } from '@/utils/fieldValidation'
 import { isLookupDataType, lookupChoices } from '@/utils/lookupValue'
 import { isAssetBlank, isAssetDataType } from '@/utils/assetValue'
+import { isUnitDataType, unitIdOf } from '@/utils/unitValue'
 import { isUsableDateTime } from '@/utils/dateTimeValue'
 import { isLineMetadataKey } from '@/utils/attachmentReference'
 
@@ -37,6 +38,7 @@ export function isFieldValueBlank(value: unknown, dataType: string | undefined):
   // A reference-list answer: blank when it names no code (backend FormDataValidationSupport).
   if (isLookupDataType(dataType)) return lookupChoices(value).length === 0
   if (isAssetDataType(dataType)) return isAssetBlank(value)
+  if (isUnitDataType(dataType)) return unitIdOf(value) == null
   if ((dataType ?? '').trim().toLowerCase() === 'lines') return isLinesBlank(value)
   if (value === undefined || value === null) return true
   if (typeof value === 'string') return value.trim() === ''

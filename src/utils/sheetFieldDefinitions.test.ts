@@ -14,6 +14,8 @@ import type { FieldDefinition } from '@/types/sync'
  * Every case here asks the same question: does sheet A still render sheet A's schema?
  */
 
+const optionsOf = (...values: string[]) => values.map(value => ({ value, label: value }))
+
 function field(key: string, classId: string, order: number, extra: Partial<FieldDefinition> = {}): FieldDefinition {
   return {
     id: `${classId}-${key}`,
@@ -348,7 +350,7 @@ describe('sheetFieldDefinitions — per-asset overrides', () => {
     const choice = field('status', '7', 0, {
       dataType: 'select',
       validation: {
-        options: ['OF', 'ON', 'Idle'],
+        options: optionsOf('OF', 'ON', 'Idle'),
         warningOptions: ['Idle'],
         dangerOptions: ['OF']
       }
@@ -365,7 +367,7 @@ describe('sheetFieldDefinitions — per-asset overrides', () => {
     expect(own?.warningOptions).toEqual(['OF'])
     expect(own?.dangerOptions).toEqual([])
     // ...and the vocabulary itself still comes from the class.
-    expect(own?.options).toEqual(['OF', 'ON', 'Idle'])
+    expect(own?.options).toEqual(optionsOf('OF', 'ON', 'Idle'))
 
     // The asset beside it keeps the class's marking.
     const other = sheetFieldDefinitions(sheet, '7', [], '99')[0].validation
@@ -376,7 +378,7 @@ describe('sheetFieldDefinitions — per-asset overrides', () => {
   it('treats an explicit null severity list as "no such list here"', () => {
     const choice = field('status', '7', 0, {
       dataType: 'select',
-      validation: { options: ['OF', 'ON'], dangerOptions: ['OF'] }
+      validation: { options: optionsOf('OF', 'ON'), dangerOptions: ['OF'] }
     })
     const sheet = {
       fieldDefinitions: [choice],

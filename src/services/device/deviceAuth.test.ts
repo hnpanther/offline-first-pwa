@@ -36,8 +36,8 @@ const RESPONSE: LoginResponse = {
   expiresAt: Date.now() + 60_000
 } as unknown as LoginResponse
 
-function fromBase64(value: string): Uint8Array {
-  return Uint8Array.from(atob(value), c => c.charCodeAt(0))
+function fromBase64(value: string): Uint8Array<ArrayBuffer> {
+  return new Uint8Array(Array.from(atob(value), c => c.charCodeAt(0)))
 }
 
 async function verifies(spki: string, message: string, signature: string): Promise<boolean> {
@@ -65,8 +65,8 @@ function deps(overrides: Partial<DeviceAuthDeps> = {}): DeviceAuthDeps & {
   fetchLoginChallenge: ReturnType<typeof vi.fn>
 } {
   return {
-    fetchLoginChallenge: vi.fn<[number, string], Promise<LoginChallengeResponse>>(),
-    login: vi.fn<[LoginRequest], Promise<LoginResponse>>().mockResolvedValue(RESPONSE),
+    fetchLoginChallenge: vi.fn<(userId: number, deviceId: string) => Promise<LoginChallengeResponse>>(),
+    login: vi.fn<(request: LoginRequest) => Promise<LoginResponse>>().mockResolvedValue(RESPONSE),
     requestDeviceEnrollment: vi.fn(),
     confirmDeviceEnrollment: vi.fn(),
     ...overrides

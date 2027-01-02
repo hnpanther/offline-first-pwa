@@ -117,7 +117,7 @@ describe('openDatabase version guard', () => {
 
     failNextOpenWithVersionError()
 
-    const error = await openDatabase().catch(e => e as DatabaseVersionMismatchError)
+    const error = await openDatabase().then(() => { throw new Error('the database opened') }, e => e as DatabaseVersionMismatchError)
     expect(error).toBeInstanceOf(DatabaseVersionMismatchError)
     // The operator sees this number and must not read "0" as "nothing to lose".
     expect(error.unsyncedCount).toBeGreaterThanOrEqual(2)
@@ -181,7 +181,7 @@ describe('openDatabase version guard', () => {
 
     failNextOpenWithVersionError()
 
-    const error = await openDatabase().catch(e => e as DatabaseVersionMismatchError)
+    const error = await openDatabase().then(() => { throw new Error('the database opened') }, e => e as DatabaseVersionMismatchError)
     expect(error).toBeInstanceOf(DatabaseVersionMismatchError)
     // pending + failed, not the synced one.
     expect(error.unsyncedCount).toBe(2)
@@ -272,7 +272,7 @@ describe('openDatabase version guard', () => {
 
     failNextOpenWithVersionError()
 
-    const error = await openDatabase().catch(e => e as DatabaseVersionMismatchError)
+    const error = await openDatabase().then(() => { throw new Error('the database opened') }, e => e as DatabaseVersionMismatchError)
     expect(error.name).toBe('DatabaseVersionMismatchError')
     expect(error.message).toContain('جدیدتر')
   })

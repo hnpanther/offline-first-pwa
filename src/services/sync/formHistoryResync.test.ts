@@ -252,6 +252,27 @@ describe('a server restored from an older backup (R-66)', () => {
     expect(await getPendingFormDrafts(ME)).toMatchObject([{ localId: 'edited', formData: { a: 'mine' } }])
   })
 
+  it('sends the files of a filing the server still has again, whether its answers wait or not (S-63)', async () => {
+    for (const key of ['queued', 'settled', 'named-by-nobody', 'voided']) server.save(key, 'DRAFT', '1', 100)
+    await pullOwnFormHistory()
+    await db.formSubmissions.update('queued', { status: 'submitted', syncStatus: 'pending', clientActionId: 'KEY' })
+    for (const key of ['queued', 'settled', 'voided']) await photo(key, `of-${key}`)
+    await photo('queued', 'bytes-gone', { blob: undefined })
+    server.save('voided', 'VOIDED', '1', 200)
+    const restore = server.backup()
+    server.save('lost', 'DRAFT', '1')
+    await pullOwnFormHistory()
+    await photo('lost', 'of-lost')
+    restore()
+    await pullOwnFormHistory()
+    expect(Object.fromEntries((await db.attachments.toArray()).map(file => [file.id, file.syncStatus]))).toEqual({
+      'of-queued': 'pending', 'of-settled': 'pending', 'bytes-gone': 'synced', 'of-voided': 'synced',
+      // Its author decides first; continuing it queues its file.
+      'of-lost': 'synced'
+    })
+    expect(await getPendingFormFinals(ME)).toMatchObject([{ localId: 'queued', clientActionId: 'KEY' }])
+  })
+
   it('does not take another filing for this one when an id is given out again', async () => {
     const restore = server.backup()
     server.save('mine', 'DRAFT', 'mine')

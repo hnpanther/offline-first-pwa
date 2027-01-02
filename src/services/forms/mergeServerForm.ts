@@ -1,6 +1,7 @@
 import type { FormSubmissionDto } from '@/services/api'
 import { mapFormFieldSnapshots } from '@/services/forms/mapFormFields'
 import { approvalPolicyOf } from '@/utils/formVerification'
+import { filingNeeds } from '@/utils/filingNeeds'
 import { toIdString } from '@/utils/ids'
 import { coerceFormSubmissionServerStatus, type LocalFormSubmission } from '@/types'
 
@@ -32,6 +33,7 @@ export function mergeServerForm(
       serverUpdatedAt: dto.updatedAt,
       approvalPolicy: isDraft ? undefined : approvalPolicyOf(dto.approvalPolicy) ?? existing.approvalPolicy,
       verificationNumber: isDraft ? undefined : dto.verificationNumber ?? existing.verificationNumber,
+      needs: isDraft ? undefined : filingNeeds(dto.needs),
       lastSavedByName: dto.lastSavedByName === undefined ? existing.lastSavedByName : dto.lastSavedByName ?? undefined,
       reporterUnitId: toIdString(dto.reporterUnitId),
       subjectUnitId: toIdString(dto.subjectUnitId),
@@ -72,6 +74,7 @@ export function mergeServerForm(
     serverStatus,
     approvalPolicy: isDraft ? undefined : approvalPolicyOf(dto.approvalPolicy),
     verificationNumber: isDraft ? undefined : dto.verificationNumber ?? undefined,
+    needs: isDraft ? undefined : filingNeeds(dto.needs),
     formData: dto.formData ?? {},
     fieldDefinitionsSnapshot: fields,
     layoutSnapshot: dto.layoutSnapshot ?? undefined,

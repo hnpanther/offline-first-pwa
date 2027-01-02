@@ -23,6 +23,9 @@ import { useNavigate, useParams } from 'react-router-dom'
 import { useForm } from 'react-hook-form'
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard'
 import { t } from '@/i18n'
+import { assetCardFieldKeys } from '@/utils/formAssetCard'
+import { knownUnits } from '@/utils/unitValue'
+import { FilingNeedResults } from '@/components/forms/FilingNeedResults'
 import { DynamicClassForm } from '@/components/forms/DynamicClassForm'
 import { DiscardDraftDialog } from '@/components/forms/DiscardDraftDialog'
 import { FinalSubmitDialog } from '@/components/forms/FinalSubmitDialog'
@@ -134,6 +137,9 @@ export function FormFillPage() {
     () => submission?.fieldDefinitionsSnapshot ?? definition?.fields ?? [],
     [submission, definition]
   )
+  // Read from the form as it is now, not from the draft's frozen copy: it changes what is shown, never what is stored.
+  const assetCardFields = useMemo(() => assetCardFieldKeys(definition?.fields), [definition])
+  const unitChoices = useMemo(() => knownUnits(definition?.units, submission?.unitChoices), [definition, submission?.unitChoices])
   const layout = submission ? submission.layoutSnapshot : definition?.layout
 
   const issues = validationAttempt
@@ -395,6 +401,7 @@ export function FormFillPage() {
       subjectUnitId: reporterUnitId,
       fieldDefinitionsSnapshot: definition.fields,
       layoutSnapshot: definition.layout,
+      unitChoices: definition.units,
       formData: values
     })
     const saved = finalize
@@ -635,6 +642,12 @@ export function FormFillPage() {
       {submission?.lastSavedByName && (
         <Typography variant="body2" sx={{ mb: 2 }}>آخرین ذخیره‌کنندهٔ پاسخ‌ها: {submission.lastSavedByName}</Typography>
       )}
+      {submission?.needs && (
+        <Box sx={{ mb: 2 }}>
+          <Typography variant="subtitle2">نتیجهٔ پیگیری</Typography>
+          <FilingNeedResults needs={submission.needs} />
+        </Box>
+      )}
       {/* The form's guides (backend V60), listed with the catalogue; opened online only. */}
       <ReferenceDocumentList
         documents={shows.documents ? definition?.referenceDocuments ?? [] : []}
@@ -816,6 +829,8 @@ export function FormFillPage() {
         <DynamicClassForm
           fields={fields}
           formDefinitionId={definition?.id}
+          assetCardFields={assetCardFields}
+          units={unitChoices}
           layout={layout}
           control={form.control}
           errors={fieldErrors}

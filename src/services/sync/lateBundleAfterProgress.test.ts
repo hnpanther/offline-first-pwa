@@ -42,8 +42,8 @@ const bundle = (values: Record<string, { formData: Record<string, unknown>; upda
     dueAt: NOW + HOUR, createdAt: NOW - HOUR, updatedAt: NOW - HOUR, ...sheet
   },
   entries: [1, 2].map(assetId => ({
-    assetId, assetName: `پمپ ${assetId}`, classId: 2, formData: { temp: 65 },
-    createdAt: NOW - HOUR, updatedAt: NOW - HOUR, ...values[String(assetId)]
+    assetId, assetName: `پمپ ${assetId}`, classId: 2,
+    createdAt: NOW - HOUR, updatedAt: NOW - HOUR, ...(values[String(assetId)] ?? { formData: { temp: 65 } })
   })),
   context: null
 }) as unknown as LogSheetBundleDto

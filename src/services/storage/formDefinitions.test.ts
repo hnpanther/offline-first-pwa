@@ -16,7 +16,7 @@ function form(overrides: Partial<CachedFormDefinition> & Pick<CachedFormDefiniti
     fields: [],
     fetchedAt: 1,
     ...overrides
-  }
+  } as CachedFormDefinition
 }
 
 beforeEach(async () => {

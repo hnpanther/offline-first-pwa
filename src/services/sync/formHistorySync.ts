@@ -6,6 +6,7 @@ import { getSessionUserId } from '@/services/auth/sessionContext'
 import { mergeServerForm, type FormTitles } from '@/services/forms/mergeServerForm'
 import { getAllFormDefinitions } from '@/services/storage/formDefinitions'
 import { applyFormRemovals, isSameFiling, keepFormsTheServerLost, REMOVAL_STORES } from '@/services/storage/removedForms'
+import { queueFormFilesAgain } from './restoredServer'
 import { getSettings } from '@/services/storage'
 import { resolveRetentionWindows } from './deviceRetention'
 import { stopsThePass } from './failureClassifier'
@@ -151,6 +152,7 @@ async function finishRescan(
     const now = (await db.formSubmissions.bulkGet(lost)).filter(row => row != null)
     await keepFormsTheServerLost(now.filter(row =>
       unnamed(row) && row.serverId === asked.find(a => a.id === row.id)?.serverId))
+    await queueFormFilesAgain(asked.filter(row => !lost.includes(row.id)).map(row => row.localId))
   })
 }
 
@@ -159,7 +161,7 @@ export async function mergeOwnFormHistory(
   dtos: FormSubmissionDto[], titles: FormTitles, userId: string | null, cutoff = 0, rescanGeneration?: string
 ): Promise<void> {
   if (!userId || dtos.length === 0) return
-  await db.transaction('rw', db.formSubmissions, async () => {
+  await db.transaction('rw', db.formSubmissions, db.attachments, async () => {
     const keys = dtos.map(dto => dto.localId?.trim() || `server-form:${dto.id}`)
     const ids = dtos.map(dto => toIdString(dto.id))
     const namedRows = await db.formSubmissions.where('localId').anyOf(keys).toArray()
@@ -167,6 +169,7 @@ export async function mergeOwnFormHistory(
     const byLocal = new Map(namedRows.map(r => [r.localId, r]))
     const byServer = new Map(serverRows.map(r => [r.serverId, r]))
     const writes: LocalFormSubmission[] = []
+    const stillThere: string[] = []
     const write = (row: LocalFormSubmission) =>
       writes.push(rescanGeneration ? { ...row, namedInGeneration: rescanGeneration } : row)
     for (const [i, dto] of dtos.entries()) {
@@ -177,6 +180,8 @@ export async function mergeOwnFormHistory(
       if (existing?.createdByUserId && existing.createdByUserId !== userId) continue
       // Its author decides; the server's copy, if one is back, does not replace theirs.
       if (existing?.serverRemoved) continue
+      // The filing came back with the backup; the files this tablet delivered since may not have.
+      if (rescanGeneration && existing && dto.status !== 'VOIDED') stillThere.push(existing.localId)
       const older = existing?.serverUpdatedAt != null && dto.updatedAt != null && dto.updatedAt < existing.serverUpdatedAt
       if (older && !rescanGeneration) continue
       if (existing && formHistoryMustKeepLocal(existing)) {
@@ -196,6 +201,7 @@ export async function mergeOwnFormHistory(
       if (merged) write(merged)
     }
     if (writes.length) await db.formSubmissions.bulkPut(writes)
+    await queueFormFilesAgain(stillThere)
   })
 }
 

@@ -1,7 +1,10 @@
 # Open issues — review of 2026-11-16
 
-**Latest review.** [V89 review for the first tablet rollout](#v89-review-for-the-first-tablet-rollout)
-covers S-55 to S-60 and R-73 to R-84, including the 20-record offline workload.
+**Latest review.** [V91 follow-up review of 2027-01-02](#v91-follow-up-review-of-2027-01-02)
+held 12 findings across the backend (R-85 to R-91) and PWA (S-63 to S-67), all fixed the same day (backend V92).
+
+**Prior rollout review.** [V89 review for the first tablet rollout](#v89-review-for-the-first-tablet-rollout)
+covers S-55 to S-62 and R-73 to R-84, including the 20-record offline workload.
 
 **Previous review.** [December 30 review of offline data integrity and delivery](#december-30-review-of-offline-data-integrity-and-delivery)
 includes the shared priority list for S-42 to S-52 and R-66 to R-70.
@@ -2395,7 +2398,7 @@ reassessment trigger. A single record can race with a refresh, expose a secret o
 The queue cap reduces volume-related risk. The clean install removes the immediate mixed-version case.
 
 **Fixed on 2027-01-02:** R-73 to R-78 and S-55 to S-59 (backend V90); R-79 to R-84, S-60 and S-61 (backend V91), and S-62, found in the check after them. Each entry says how.
-Nothing of this review is open.
+The original cases are closed. The [V91 follow-up](#v91-follow-up-review-of-2027-01-02) found additional recovery and paging cases, since fixed.
 
 | Priority | Original | ID | Finding | Reason for this priority |
 |---|---:|---|---|---|
@@ -2634,3 +2637,202 @@ If scans dominate, index pending metadata and verify the totals against a full s
 archive restoration and account changes.
 
 **Code.** `src/services/sync/unsentByOwner.ts:40` and `backlogReport.ts:99`.
+
+## V91 follow-up review of 2027-01-02
+
+**Scope.** Backend `6c5858d` and PWA `524ec47`. All 12 findings below were **fixed on 2027-01-02**
+(backend V92 and the PWA of the same release); each entry says how. The table gives the repair order. The original number refers to the review report. Each ID links to the
+repository that owns the detailed entry. P1 affects recovery or replication correctness, P2 covers
+privacy, operational accuracy and tablet usability, and P3 covers scaling, consistency and test maintenance.
+
+| Priority | Original | ID | Finding | Evidence |
+|---|---:|---|---|---|
+| P1 | 1 | [S-63](#s-63) | A pending final can arrive without its previously uploaded photo | Live restore |
+| P1 | 2 | [S-64](#s-64) | A cleared round answer returns on the server | Live restore |
+| P1 | 3 | [R-85](../../backend-offline-first/docs/issue.md#r-85) | A restore can reuse an offline record ID | PostgreSQL 16 and sequence arithmetic |
+| P1 | 4 | [R-86](../../backend-offline-first/docs/issue.md#r-86) | Paging through changes can skip an unchanged round | PostgreSQL 16 query simulation |
+| P2 | 5 | [R-87](../../backend-offline-first/docs/issue.md#r-87) | Panel INFO logs retain personal identifiers | Synthetic logging test |
+| P2 | 6 | [S-65](#s-65) | A restored lookup still offers obsolete items | Dexie reproduction |
+| P2 | 10 | [R-88](../../backend-offline-first/docs/issue.md#r-88) | A replacement asset can fall out of scheduled rounds | Code review |
+| P2 | 9 | [R-89](../../backend-offline-first/docs/issue.md#r-89) | A resend can display the previous response | Code review |
+| P2 | 7 | [S-66](#s-66) | Lookup search reads the entire list for 30 results | Synthetic measurement |
+| P3 | 8 | [R-90](../../backend-offline-first/docs/issue.md#r-90) | Integration summaries load full entries and files to count them | Code review |
+| P3 | 11 | [R-91](../../backend-offline-first/docs/issue.md#r-91) | List and detail disagree on the live attachment count | Code and documented behavior |
+| P3 | 12 | [S-67](#s-67) | The Vitest TypeScript project reports 53 errors | Compiler output |
+
+**Verification at these revisions.** All 4,516 backend tests passed with offline Maven and disposable
+PostgreSQL. The standard PWA run passed 2,575 tests and skipped 55. Of those 55, all 35 in
+`liveSyncScenarios.test.ts` passed separately against a temporary backend and database, leaving 20
+unrun. Application TypeScript and ESLint passed. The test TypeScript project failed (S-67).
+S-63 and S-64 came from additional scenarios using the PWA delivery code, fake IndexedDB, a real
+backend and a restored PostgreSQL dump. No physical tablet, production installation, penetration
+test or concurrent plant-scale load test was part of this review.
+
+**Recovery work across both repositories.** Pair durable record identity (R-85) with receipts for
+each version of the answers and each file (S-63, S-64). A receipt should identify the record, the
+database life, the delivered version and the acknowledgement time. Compare it with the current
+local version before reporting success or reclaiming bytes. For older work without that evidence,
+retain the copy until the server confirms the match or a supervisor resolves it.
+
+**Proposed operator checks.** After a restore, reconcile missing attachment rows, missing bytes,
+unreferenced files, incomplete rounds and version conflicts. Include gaps in template coverage and
+stalled outbound deliveries in routine checks. Distinguish devices that have yet to reconnect.
+Restrict results by permission and unit, show IDs and reasons, and keep field values and files out
+of diagnostics. Investigate discrepancies before any cleanup.
+
+### S-63
+
+**A final already waiting to be sent can reach a restored server without its photo.**
+
+*P1 · Fixed 2027-01-02 · Original item 1 · Follow-up to [S-61](#s-61) and [S-62](#s-62)*
+
+**Fixed:** after a restore every file of a round or filing this device answers for is queued again by the file itself, also when its completion still waits. `restoredServer.test.ts`, `formHistorySync.test.ts`.
+
+**Live reproduction.** Take a dump with an open round. Upload its photo and confirm that the
+server has one attachment row. Queue the final locally and restore the earlier dump before sending
+the final. Pull the inbox and run three sync passes. The server accepted the round as `SUBMITTED`
+and its answer referenced the photo ID, but the attachment table held zero rows for the round.
+The tablet marked both the round and photo `synced`, still had the blob and warned of no unsent
+work at sign-out. The test established a missing database row. The subsequent loss of local bytes
+is a retention risk, not an observed seven-day wait.
+
+**Why.** Recovery selects files only for rounds it newly queued. A final already `pending` needs
+no change of status, so its local ID never enters that set. The normal upload queue skips its
+`synced` photo. The seven-day cleanup can then reclaim the remaining local bytes. S-62 rechecks
+file status during cleanup, but this photo never changed status.
+
+**Proposed fix.** Reconcile each referenced file independently of the parent queue transition.
+On a life change, protect recoverable blobs before cleanup, including those on pending finals and
+owner archives. Confirm file ID, parent and stored bytes in bounded, authorized server batches or
+retry the same ID idempotently. Keep missing or unverifiable evidence visible in the owner's
+backlog. Respect deletion intent and ownership. On the backend, report references with missing
+rows or bytes and allow a late matching upload. See [R-85](../../backend-offline-first/docs/issue.md#r-85)
+for identity after a restore.
+
+**Check.** Extend `restoredServer.test.ts`, `attachmentsDb.test.ts` and `liveSyncScenarios.test.ts`.
+Repeat with a pending final, an already delivered final, an archived round and a file the server
+still holds. Go offline, reopen, reconnect, lose the first acknowledgement and run cleanup past
+the retention boundary. Expect exactly one readable file per live reference and a warning until
+confirmed. A removed file must stay removed.
+
+**Code.** `src/services/sync/restoredServer.ts:38-67`, `src/services/sync/attachmentSync.ts:213`,
+`src/services/storage/attachments.ts:242,314-328` and backend `service/AttachmentService.java`.
+
+### S-64
+
+**A restored server can silently reinstate an answer the operator cleared.**
+
+*P1 · Fixed 2027-01-02 · Original item 2 · Follow-up to [S-61](#s-61)*
+
+**Fixed:** a clear the server had accepted is sent again as a clear. `restoredServer.test.ts`.
+
+**Live reproduction.** Save `{"shift":"old"}` in the round's own questions and take a dump.
+Clear the answers with an empty map, sync and confirm the server stored no answer. Restore the
+dump and pull again. After three sync passes the server still held `old`, the tablet showed a blank
+and sign-out reported no unsent work. A supervisor could act on a value the operator withdrew.
+
+**Why.** The recovery path tests whether the answer map contains a filled value. A delivered
+clear can come back as an absent map with a delivery timestamp. The merge can keep the blank
+locally because the server's answer is older, but the missing edit marker prevents redelivery.
+The server distinguishes an omitted map (leave unchanged) from `{}` (clear).
+
+**Proposed fix.** Persist explicit clear intent and the last confirmed answer version independently
+of the values. Requeue a proven clear as `{}` when recovery finds an older server copy. Never infer
+a clear from a missing field on an old client. Preserve a newer change by another author and flag
+ambiguous conflicts for comparison. Keep the delivery indicator and sign-out warning consistent
+until the two copies agree.
+
+**Check.** Add a live restore test for a deliberate clear, a never-answered question, a partially
+cleared map, zero and false, an older client row and a newer panel edit. Restart offline and lose a
+reply during retry. Assert the server values, tablet values and outstanding-work count together.
+
+**Code.** `src/services/sync/restoredServer.ts:79-92`, `src/services/sync/logSheetSync.ts:422-450`,
+`src/services/sync/progressSync.ts:182,293-299` and backend `service/RoundAnswerWriter.java`.
+
+### S-65
+
+**A full lookup refresh after a restore can retain obsolete people or equipment.**
+
+*P2 · Fixed 2027-01-02 · Original item 6 · Dexie and fake IndexedDB reproduction*
+
+**Fixed:** the list is read whole, its items marked by the pass, and the last page removes the rest; a page asked before the restore is not taken. `lookups.test.ts`.
+
+**Reproduced.** Store active staff IDs 1 and 2 at revision 2. Change the database life, then
+apply a complete revision 1 response containing only ID 1. Search still returned both IDs with
+`revision = 1` and `complete = true`. A stale name can remain searchable or be selected for a
+new answer. Existing answers have their own captured labels.
+
+**Why.** Recovery resets revision and cursor but retains the items and completion flag. Page
+application uses `bulkPut`, so a row absent from every page survives. Renewing the lease for the
+new list can keep that old row visible.
+
+**Proposed fix.** Mark the old generation unavailable for selection on restore. Stage a full
+replacement page by page under the correct site, user and grant. Atomically switch to the new
+generation only after its last page, then reclaim obsolete items. Bound temporary storage and
+handle quota failure visibly. Preserve ordinary incremental updates. Expiry, revocation and
+sign-out must also clear staging data. Keep captured answers intact.
+
+**Check.** Test the two-to-one example, an empty replacement, an interrupted multi-page download,
+restart, a second restore, a delta that omits unchanged items and a grant withdrawn mid-download.
+Verify both search results and stored rows, including after a user switch.
+
+**Code.** `src/services/sync/restoredServer.ts:60`, `src/services/lookups/lookupSync.ts` and
+`src/services/lookups/lookupStore.ts:69-91,107-142`.
+
+### S-66
+
+**Lookup search reads the entire list for at most 30 results.**
+
+*P2 · Fixed 2027-01-02 · Original item 7 · Synthetic measurement*
+
+**Fixed:** the active items of a list are read and ordered once and kept in memory, two lists at most, for as long as the stored copy is unchanged. `lookups.test.ts`.
+
+**Cost.** Each query materializes all rows of the list, filters active matches, sorts by Persian
+label and then applies the limit. The following single-run timings used Node, Dexie and
+`fake-indexeddb`, synthetic labels of the form `Staff 1` and a limit of 30. These observations
+describe the cost of the algorithm. Actual Android latency and memory use still need measurement.
+
+| Items | Empty query | Query `999` | Query `1` |
+|---:|---:|---:|---:|
+| 5,000 | 118 ms | 71 ms | 65 ms |
+| 50,000 | 803 ms | 640 ms | 662 ms |
+
+**Proposed fix.** Reuse a compact normalized index keyed by list generation and scope. Use a
+compound list/code index for exact matches and avoid sorting every match to show the first 30.
+Keep Persian ordering, substring matching and parent filters. Invalidate cached results on edits,
+lease expiry, restore and logout. Consider a bundled worker if profiling still shows UI stalls.
+
+**Check.** On a target tablet with external access blocked and the site offline, compare cold and
+repeated searches at both sizes, including Persian variants, parent restrictions and fast typing.
+Record median and tail latency, memory and UI responsiveness. Compare the exact ordered results
+against the current search and verify revoked items never return from a cache.
+
+**Code.** `src/services/lookups/lookupStore.ts:69-99` and `src/components/forms/LookupFieldInput.tsx:199`.
+
+### S-67
+
+**The Vitest TypeScript project reports 53 errors despite passing runtime tests.**
+
+*P3 · Fixed 2027-01-02 · Original item 12 · Compiler output*
+
+**Fixed:** the errors are fixed, and `npm test` checks the types of the tests first (`typecheck:tests`).
+
+**Reproduced.** `tsc -p tsconfig.vitest.json --noEmit` returned exit code 2 with 53 diagnostics
+across 22 files. Application type checking and lint passed. The test project includes imported
+application modules as well as tests. Examples include incompatible field type strings in
+`attachmentFieldValidation.test.ts:61-62`, a form control type mismatch in
+`CalculatedFieldPreview.test.ts:61` and a duplicate `formData` assignment in
+`lateBundleAfterProgress.test.ts:45`. Runtime success can hide drift between fixtures and wire types.
+
+**Proposed fix.** Include the applicable Vite and application declarations in the test project,
+type fixtures and overrides with the actual DTOs, and define each default value once. Resolve
+remaining diagnostics by category while retaining strict checks. Add the test type check to CI
+alongside application compilation, lint and Vitest.
+
+**Check.** Require zero diagnostics for both TypeScript projects. Rerun the affected tests with
+and without fixture overrides and verify the intended reading survives a delayed bundle.
+Run live restore tests only against disposable data.
+
+**Code.** `tsconfig.vitest.json`, `tsconfig.json`, `src/vite-env.d.ts`,
+`src/components/forms/attachmentFieldValidation.test.ts`, `src/components/forms/CalculatedFieldPreview.test.ts`
+and `src/services/sync/lateBundleAfterProgress.test.ts`.

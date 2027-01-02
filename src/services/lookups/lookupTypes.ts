@@ -22,6 +22,11 @@ export interface LookupListMeta {
   /** The half-open `(updatedAt, id)` cursor the next page continues from. */
   cursorSince: number
   cursorAfterId: number
+  /**
+   * Set while the whole list is read again after the server was restored: the pages mark what they name,
+   * and the last one removes every other item. The old items stay usable until then. Plain, non-indexed.
+   */
+  fullPass?: string
   /** Device-clock instant after which the copy must be deleted — renewed by every sync. */
   leaseUntil: number
   /** How long the server granted, so a renewal can be timed at half of it. */
@@ -46,6 +51,8 @@ export interface LookupItemRow {
   /** Code, label and searchable attributes, normalised (utils/persianSearch) — for matching only. */
   search: string
   updatedAt: number
+  /** The {@link LookupListMeta.fullPass} whose page last named this item. */
+  seenIn?: string
 }
 
 /** A choice as the field offers it. */

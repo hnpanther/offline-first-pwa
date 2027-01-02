@@ -57,7 +57,7 @@ describe('canSubmitLogSheet — the prevention gate', () => {
 
   it('refuses a sheet the server would reject, naming the field', () => {
     const result = canSubmitLogSheet(
-      sheet({ entries: [{ assetId: '7', assetName: 'پمپ ۱', classId: '2', formData: { note: 'x' } }] } as Partial<LogSheet>)
+      sheet({ entries: [{ assetId: '7', assetName: 'پمپ ۱', classId: '2', formData: { note: 'x' } }] } as unknown as Partial<LogSheet>)
     )
     expect(result.ok).toBe(false)
     expect(result.reason).toContain('دما')
@@ -73,7 +73,7 @@ describe('canSubmitLogSheet — the prevention gate', () => {
           { assetId: '7', assetName: 'پمپ ۱', classId: '2', formData: { temp: 42 } },
           { assetId: '8', assetName: 'پمپ ۲', classId: '2', formData: {} }
         ]
-      } as Partial<LogSheet>)
+      } as unknown as Partial<LogSheet>)
     )
     expect(result.ok).toBe(true)
   })
@@ -90,7 +90,7 @@ describe('canSubmitLogSheet — the prevention gate', () => {
       sheet({
         serverStatus: 'CANCELLED',
         entries: [{ assetId: '7', assetName: 'پمپ ۱', classId: '2', formData: { note: 'x' } }]
-      } as Partial<LogSheet>)
+      } as unknown as Partial<LogSheet>)
     )
     expect(cancelled.ok).toBe(false)
     expect(cancelled.reason).toBe(SYNC_OUTCOME_MESSAGES.CANCELLED)
@@ -101,7 +101,7 @@ describe('canSubmitLogSheet — the prevention gate', () => {
       sheet({
         dueAt: Date.now() - HOUR,
         entries: [{ assetId: '7', assetName: 'پمپ ۱', classId: '2', formData: { note: 'x' } }]
-      } as Partial<LogSheet>)
+      } as unknown as Partial<LogSheet>)
     )
     expect(expired.ok).toBe(false)
     expect(expired.reason).toBe(SYNC_OUTCOME_MESSAGES.EXPIRED)

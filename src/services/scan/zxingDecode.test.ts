@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { prepareZXingModule, readBarcodes } from 'zxing-wasm/reader'
 import {
+  type WriteInputBarcodeFormat,
   prepareZXingModule as prepareWriter,
   writeBarcode
 } from 'zxing-wasm/writer'
@@ -64,7 +65,7 @@ function toImageData(symbol: { data: Uint8ClampedArray; width: number; height: n
     rgba[i * 4 + 2] = luminance
     rgba[i * 4 + 3] = 255
   }
-  return { data: rgba, width: symbol.width, height: symbol.height }
+  return { data: rgba, width: symbol.width, height: symbol.height } as ImageData
 }
 
 /**
@@ -90,20 +91,20 @@ beforeAll(() => {
   prepareZXingModule({
     overrides: {
       wasmBinary: wasmBinary('zxing-wasm/reader/zxing_reader.wasm'),
-      locateFile: path => UNREACHABLE + path
+      locateFile: (path: string) => UNREACHABLE + path
     }
   })
   prepareWriter({
     overrides: {
       wasmBinary: wasmBinary('zxing-wasm/writer/zxing_writer.wasm'),
-      locateFile: path => UNREACHABLE + path
+      locateFile: (path: string) => UNREACHABLE + path
     }
   })
 })
 
 /** Draws a symbol and reads it back with the options a real frame gets. */
 async function roundTrip(
-  format: string,
+  format: WriteInputBarcodeFormat,
   payload: string,
   families: ('qr' | 'barcode')[]
 ) {
@@ -168,7 +169,7 @@ describe('the bundled decoder reads linear barcodes', () => {
     ['Code93', 'VALVE12'],
     ['EAN13', '4006381333931'],
     ['ITF', '1234567890']
-  ])('reads %s', async (format, payload) => {
+  ] as [WriteInputBarcodeFormat, string][])('reads %s', async (format, payload) => {
     const results = await roundTrip(format, payload, ['barcode'])
 
     expect(results).toHaveLength(1)

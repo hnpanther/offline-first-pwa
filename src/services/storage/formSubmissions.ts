@@ -242,6 +242,7 @@ export async function createLocalFormDraft(input: {
   subjectUnitId: string
   fieldDefinitionsSnapshot: FieldDefinition[]
   layoutSnapshot?: LocalFormSubmission['layoutSnapshot']
+  unitChoices?: LocalFormSubmission['unitChoices']
   formData?: Record<string, unknown>
 }): Promise<LocalFormSubmission> {
   const createdByUserId = await getSessionUserId()
@@ -262,6 +263,7 @@ export async function createLocalFormDraft(input: {
     formData: askedAnswers(input.formData ?? {}, input.fieldDefinitionsSnapshot),
     fieldDefinitionsSnapshot: input.fieldDefinitionsSnapshot,
     ...(input.layoutSnapshot && input.layoutSnapshot.length > 0 ? { layoutSnapshot: input.layoutSnapshot } : {}),
+    ...(input.unitChoices?.length ? { unitChoices: input.unitChoices } : {}),
     draftClientActionId: uuidv4(),
     syncStatus: 'pending',
     locallyEditedAt: now,

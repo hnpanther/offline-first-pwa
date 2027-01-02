@@ -38,6 +38,7 @@ import { isAwaitingApproval } from '@/utils/formVerification'
 import { syncManager } from '@/services/sync'
 import { hasPlantWideScope } from '@/types/auth'
 import type { CachedFormDefinition, LocalFormSubmission } from '@/types'
+import { FilingNeedResults } from '@/components/forms/FilingNeedResults'
 import { RefusedFormsNotice } from '@/components/forms/RefusedFormsNotice'
 import { isRefusedForm } from '@/services/sync/undelivered'
 import { DiscardDraftDialog } from '@/components/forms/DiscardDraftDialog'
@@ -313,6 +314,7 @@ export function FormListPage({ mode = 'active' }: { mode?: 'active' | 'history' 
                                     {row.syncError}
                                   </Typography>
                                 )}
+                                <FilingNeedResults needs={row.needs} />
                               </Box>
                               <Chip size="small" label={chip.label} color={chip.color} />
                             </Stack>
